@@ -54,7 +54,10 @@ k3s_kubelet_args:
   # Kubernetes daemons.  Eviction and image garbage collection protect the
   # node without throttling the whole k3s cgroup (which also contains pods).
   - system-reserved=cpu=500m,memory=1Gi,ephemeral-storage=5Gi
-  - kube-reserved=cpu=500m,memory=1Gi,ephemeral-storage=5Gi
+  # A k3s server (API server, etcd, controllers and kubelet in one process)
+  # holds 2-4 GiB; agents far less.  Reserve what it really uses so the
+  # scheduler cannot pack pods into it (NODE-003).
+  - kube-reserved=cpu=500m,memory={{ '3Gi' if 'masters' in group_names else '1Gi' }},ephemeral-storage=5Gi
   - eviction-hard=memory.available<1Gi,nodefs.available<10%,nodefs.inodesFree<5%,imagefs.available<10%,imagefs.inodesFree<5%
   - eviction-soft=memory.available<2Gi,nodefs.available<15%,nodefs.inodesFree<10%,imagefs.available<15%,imagefs.inodesFree<10%
   - eviction-soft-grace-period=memory.available=90s,nodefs.available=2m,nodefs.inodesFree=2m,imagefs.available=2m,imagefs.inodesFree=2m
@@ -64,3 +67,14 @@ k3s_kubelet_args:
   - image-gc-low-threshold=60
   - container-log-max-size=10Mi
   - container-log-max-files=3
+
+# Memory protection for the k3s process (NODE-003).  On 2026-11-27 metal1 ran
+# out of memory with no swap; the kubelet, which lives in the k3s process,
+# froze with everything else, so its eviction thresholds never ran and the node
+# thrashed for 2h16m until the kernel OOM killer acted.  MemoryMin/MemoryLow are
+# protection, not a cap: the kernel reclaims from pods first, the kubelet stays
+# responsive and evicts pods by priority as configured above.  OOMScoreAdjust
+# makes the kernel OOM killer choose a pod before k3s.
+k3s_memory_min: 1G
+k3s_memory_low: "{{ '3G' if 'masters' in group_names else '1G' }}"
+k3s_oom_score_adjust: -999
