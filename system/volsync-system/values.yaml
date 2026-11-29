@@ -20,6 +20,11 @@ volsync:
     disableAuth: true
 
 backups:
+  # Local Longhorn snapshots (type: snap) for every Snapshot-copy source. The
+  # default class exported each one as a full backup to the backup target first.
+  # Trial on disney-alerts-data, 2026-11-29: snapshot ready in seconds, source
+  # PVC bound at once, sync 1m01s instead of 3m22s.
+  volumeSnapshotClassName: longhorn-snap
   enabled: true
   # Admit the initial backup backlog in small batches. A completed volume is
   # then explicitly enabled on its staggered recurring schedule below.
@@ -223,9 +228,6 @@ backups:
           type: RuntimeDefault
     - namespace: disney-alerts
       pvc: disney-alerts-data
-      # Trial of local Longhorn snapshots (longhorn-snap) before moving every
-      # source off full backup-target exports; see system/longhorn templates.
-      volumeSnapshotClassName: longhorn-snap
       schedule: "2 2,8,14,20 * * *"
       paused: false
       moverSecurityContext:
