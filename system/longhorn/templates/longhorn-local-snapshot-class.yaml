@@ -1,0 +1,13 @@
+# Local Longhorn snapshots for VolSync. The default "longhorn" class has no type,
+# so Longhorn exports every VolSync snapshot as a full backup to the backup
+# target (bak://) before restic even reads it: double the I/O on the etcd nodes'
+# shared NVMe, and a purge of those backups (2026-11-18) stalled every source.
+# A "snap" snapshot stays in the cluster and is cloned for the mover.
+apiVersion: snapshot.storage.k8s.io/v1
+kind: VolumeSnapshotClass
+metadata:
+  name: longhorn-snap
+driver: driver.longhorn.io
+deletionPolicy: Delete
+parameters:
+  type: snap

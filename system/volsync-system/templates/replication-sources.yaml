@@ -25,6 +25,9 @@ spec:
   restic:
     repository: {{ .pvc }}-volsync-restic
     copyMethod: {{ default $.Values.backups.copyMethod .copyMethod }}
+    {{- with (default $.Values.backups.volumeSnapshotClassName .volumeSnapshotClassName) }}
+    volumeSnapshotClassName: {{ . }}
+    {{- end }}
     {{- with .cacheCapacity }}
     cacheCapacity: {{ . | quote }}
     {{- end }}

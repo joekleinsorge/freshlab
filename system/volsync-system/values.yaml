@@ -223,6 +223,9 @@ backups:
           type: RuntimeDefault
     - namespace: disney-alerts
       pvc: disney-alerts-data
+      # Trial of local Longhorn snapshots (longhorn-snap) before moving every
+      # source off full backup-target exports; see system/longhorn templates.
+      volumeSnapshotClassName: longhorn-snap
       schedule: "2 2,8,14,20 * * *"
       paused: false
       moverSecurityContext:
