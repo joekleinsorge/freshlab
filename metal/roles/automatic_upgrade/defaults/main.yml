@@ -1,0 +1,11 @@
+---
+# Unattended upgrades write a lot (dpkg, man-db, initramfs) and every node's
+# etcd shares one NVMe with that work. Stock timers start all nodes together
+# around 06:00 UTC, where etcd's slow-apply warnings jumped on all three etcd
+# nodes on 2026-11-27. Start each node at its own fixed time instead, with no
+# random delay, so at most one etcd member is upgrading at once.
+automatic_upgrade_times:
+  metal1: "03:15"
+  metal2: "03:45"
+  metal3: "04:15"
+  metal0: "04:45"

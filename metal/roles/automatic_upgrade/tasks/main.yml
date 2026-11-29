@@ -41,6 +41,25 @@
       Unattended-Upgrade::Remove-Unused-Dependencies "true";
       Unattended-Upgrade::Automatic-Reboot "false";
 
+- name: Create the apt-daily-upgrade timer drop-in directory
+  when: inventory_hostname in automatic_upgrade_times
+  ansible.builtin.file:
+    path: /etc/systemd/system/apt-daily-upgrade.timer.d
+    state: directory
+    mode: '0755'
+
+- name: Stagger the unattended upgrade start across nodes
+  when: inventory_hostname in automatic_upgrade_times
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/apt-daily-upgrade.timer.d/freshlab-stagger.conf
+    mode: '0644'
+    content: |
+      [Timer]
+      OnCalendar=
+      OnCalendar=*-*-* {{ automatic_upgrade_times[inventory_hostname] }}:00 UTC
+      RandomizedDelaySec=0
+  notify: Reload systemd for apt timers
+
 - name: Enable apt upgrade timers
   ansible.builtin.systemd_service:
     name: "{{ item }}"
