@@ -1,5 +1,5 @@
-# Pinned digest for the OpenFI build f518789 (assistant labels).
-image: "ghcr.io/joekleinsorge/openfi@sha256:58e3becb2158e81ccff3c36c4a645ae5207ae2c21150ab734c515811b5d77f63"
+# Pinned digest for the OpenFI build 69aab05 (one earliest search).
+image: "ghcr.io/joekleinsorge/openfi@sha256:1aec55e169fda5ce1d1f71ea3d0fef7222202ec3c641468e05e102cd152a2b02"
 imagePullSecrets: []
 storageClass: longhorn
 storageSize: 2Gi
