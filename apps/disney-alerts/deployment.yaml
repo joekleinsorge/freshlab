@@ -75,7 +75,7 @@ spec:
               readOnly: true
       containers:
         - name: app
-          image: ghcr.io/joekleinsorge/disney-availability-alerts@sha256:5da4f464a480aaa8c5b07523cd9348d06f9733bd80ff94161001495ba98aa0c2
+          image: ghcr.io/joekleinsorge/disney-availability-alerts@sha256:e00816951fd4a788802c4a34c2e2ef73b31d49d7893f38cb769313a623442a42
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
