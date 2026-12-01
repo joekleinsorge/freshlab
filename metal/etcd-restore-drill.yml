@@ -1,0 +1,79 @@
+---
+# Use a separate inventory containing one disposable Linux VM in recovery_drill.
+# This playbook never connects to or resets a Freshlab cluster member.
+- name: Restore a copied etcd snapshot in an isolated disposable VM
+  hosts: recovery_drill
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  vars_files:
+    - roles/k3s/defaults/main.yml
+  vars:
+    etcd_drill_snapshot_file: ""
+    etcd_drill_token_file: ""
+  tasks:
+    - name: Refuse cluster nodes and require explicit local recovery inputs
+      ansible.builtin.assert:
+        that:
+          - groups['recovery_drill'] | length == 1
+          - inventory_hostname not in ['metal0', 'metal1', 'metal2', 'metal3']
+          - ansible_facts['hostname'] not in ['metal0', 'metal1', 'metal2', 'metal3']
+          - etcd_drill_snapshot_file | length > 0
+          - etcd_drill_token_file | length > 0
+
+    - name: Inspect existing cluster configuration
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: [/var/lib/rancher/k3s, /etc/rancher/k3s]
+      register: existing_cluster
+
+    - name: Require a disposable unconfigured host
+      ansible.builtin.assert:
+        that: not item.stat.exists
+      loop: "{{ existing_cluster.results }}"
+
+    - name: Require the matching preinstalled k3s binary
+      ansible.builtin.command: k3s --version
+      register: recovery_k3s
+      changed_when: false
+
+    - name: Verify k3s version
+      ansible.builtin.assert:
+        that: k3s_version in recovery_k3s.stdout
+
+    - name: Create a protected temporary recovery directory
+      ansible.builtin.tempfile:
+        state: directory
+        path: /var/tmp
+        prefix: freshlab-etcd-drill.
+      register: recovery_directory
+
+    - name: Run isolated recovery and remove sensitive copies afterward
+      block:
+        - name: Copy the snapshot and server token without logging contents
+          ansible.builtin.copy:
+            src: "{{ item.src }}"
+            dest: "{{ recovery_directory.path }}/{{ item.name }}"
+            mode: '0600'
+          loop:
+            - {src: "{{ etcd_drill_snapshot_file }}", name: snapshot}
+            - {src: "{{ etcd_drill_token_file }}", name: server-token}
+          no_log: true
+
+        - name: Copy the isolated recovery verifier
+          ansible.builtin.copy:
+            src: ../scripts/etcd-restore-drill.sh
+            dest: "{{ recovery_directory.path }}/verify"
+            mode: '0700'
+
+        - name: Restore with no network interfaces or running workload controllers
+          ansible.builtin.command:
+            argv: [unshare, --net, "{{ recovery_directory.path }}/verify", "{{ recovery_directory.path }}", "{{ k3s_version }}"]
+          async: 900
+          poll: 10
+          changed_when: true
+      always:
+        - name: Remove copied token, recovered credentials, snapshot, and logs
+          ansible.builtin.file:
+            path: "{{ recovery_directory.path }}"
+            state: absent

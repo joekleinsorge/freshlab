@@ -38,7 +38,7 @@ metadata:
     pod-security.kubernetes.io/warn-version: latest
 ---
 {{- end }}
-{{- if not .protected }}
+{{- if and (not .protected) (not .retired) (not .customRoute) }}
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:

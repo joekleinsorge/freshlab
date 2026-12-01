@@ -1,6 +1,10 @@
 name: Cluster smoke test
 
 on:
+  workflow_run:
+    workflows: [Validate GitOps manifests]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
   schedule:
     - cron: "23 * * * *"
@@ -8,14 +12,29 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: freshlab-cluster-smoke-main
+  cancel-in-progress: true
+
 jobs:
   smoke:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push'))
     runs-on: [self-hosted, freshlab-ops]
-    timeout-minutes: 20
+    timeout-minutes: 35
     env:
       KUBECONFIG: /var/lib/freshlab-ops/.kube/config
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Wait for the tested Git revision to reconcile
+        env:
+          EXPECTED_REVISION: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: python3 scripts/check-app-revisions.py "$EXPECTED_REVISION"
       - name: Verify the live cluster and every published route
         run: ./scripts/cluster-smoke-test

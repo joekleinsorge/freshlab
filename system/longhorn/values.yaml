@@ -1,3 +1,8 @@
+# Populate only after physical installation and UUID verification. Preserve the
+# live disk names/specs; disable scheduling on the old disk before evacuation.
+# An empty map deliberately leaves existing nodes and replicas unchanged.
+storageNodes: {}
+
 longhorn:
   preUpgradeChecker:
     jobEnabled: true

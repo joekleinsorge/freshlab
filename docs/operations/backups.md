@@ -47,10 +47,10 @@ Restores always create a new PVC. They never replace the source automatically.
 
 ```shell
 make restore \
-  NAMESPACE=mealie \
-  SOURCE_PVC=mealie-data \
-  RESTORE_PVC=mealie-data-restore-20260914 \
-  CAPACITY=5Gi
+  NAMESPACE=paperless \
+  SOURCE_PVC=paperless-data \
+  RESTORE_PVC=paperless-data-restore-example \
+  CAPACITY=50Gi
 ```
 
 After the workflow succeeds:
@@ -64,34 +64,65 @@ After the workflow succeeds:
 Database volumes are crash-consistent filesystem snapshots. Add native logical
 dumps if transaction-consistent recovery becomes a requirement.
 
-The NAS is off-node, but not independent of itself. Enable NAS snapshots or
-replication for `/volume1/kube/restic`.
-
 ## Restore drills
 
-The `freshlab-backup-restore-drill` Argo CronWorkflow runs monthly, on the first
-at 14:17 America/New_York, using a dedicated ServiceAccount restricted to the
-Mealie restore namespace. It restores to a unique disposable PVC, mounts only
-that clone in a validation Job, runs SQLite integrity checks, and verifies the
-Mealie `recipes` and `users` tables. Its exit handler removes only its uniquely
-named Job, ReplicationDestination, and restored PVC. The live PVC is never mounted
-or altered by the drill. Failed/aborted workflows run the same cleanup handler.
+Two monthly CronWorkflows restore into unique disposable PVCs, using the
+existing NAS repositories. They run at 14:17 America/New_York on separate days:
 
-The GitHub `Verify monthly backup restore drill` workflow independently checks
-that the latest drill succeeded and is less than 35 days old. It runs on the
-host operations runner with read-only Kubernetes credentials. Trigger an actual
-new drill with `scripts/run-restore-drill.py` from an authorized workstation.
-Run one after VolSync/storage changes as well as on the monthly schedule.
+| Application | Day | Verification |
+|---|---|---|
+| Paperless | 2 | SQLite integrity, application tables, and every referenced document original |
+| Immich PostgreSQL | 3 | PostgreSQL 18 crash recovery, Immich tables, and a full logical dump |
+
+Both share one Argo mutex, including manually submitted runs. Each gets only
+namespace-scoped PVC, ReplicationDestination, and Job permissions. A validation
+Job mounts only its restored clone. It has no API credential or network egress;
+PostgreSQL listens on a Unix socket only. Cleanup removes the uniquely named Job,
+ReplicationDestination, and PVC even after failure. The original PVC is retained.
+These drills do not verify Immich's separate NFS photo library.
+
+The GitHub verification workflow runs daily and requires the latest run of every
+declared drill to have succeeded within 35 days. A newer failure overrides an
+older success. Start an actual drill from an authorized workstation with:
+
+```shell
+python3 scripts/run-restore-drill.py --application paperless
+python3 scripts/run-restore-drill.py --application immich
+```
+
+Run a relevant drill after storage, backup, or database changes. Additional clones
+need free Longhorn capacity: Paperless and Immich each request 50 GiB, with the StorageClass's replica overhead.
 
 Important PVCs, required replicas, and maximum backup ages are declared in
 `reliability-policy.json`. `scripts/check-cluster-state.py` detects missing,
 paused, stale, failed, or incorrectly targeted backup sources. New backup sources
-are initially paused until their first backup can be admitted serially during
-recovery; a paused required source deliberately fails the health policy. Complete
-initial synchronization and commit its unpaused state before claiming coverage.
+start paused until their first backup is admitted serially. A paused required
+source deliberately fails the policy. Commit its unpaused state after success.
 
-NAS filesystem snapshots and a second/off-site copy remain external requirements.
-Longhorn replicas and local snapshots do not replace those copies. Application
-configuration databases, photo libraries on NFS, and off-node etcd snapshots all
-need explicit coverage; disposable caches and reconstructible telemetry do not
-need the same retention or replica policy.
+The chosen homelab recovery scope is the existing off-node NAS copy. No additional
+off-site destination or independent-copy infrastructure is required. Longhorn
+replicas are availability copies; the NAS repositories are the restore source.
+
+## Isolated etcd recovery drill
+
+Use `metal/etcd-restore-drill.yml` with a **separate inventory** containing exactly
+one disposable Linux VM in the `recovery_drill` group. Preinstall the version of
+`k3s` pinned in `metal/roles/k3s/defaults/main.yml`, plus `unshare` and `ip`.
+Do not install/configure a k3s service on that VM. Copy an existing off-node etcd
+snapshot and its matching server token to protected, uncommitted local files.
+
+```shell
+ansible-playbook -i /tmp/recovery-inventory.yml metal/etcd-restore-drill.yml \
+  -e etcd_drill_snapshot_file=/tmp/etcd-snapshot \
+  -e etcd_drill_token_file=/tmp/k3s-server-token
+```
+
+The playbook rejects Freshlab hostnames and existing k3s directories. It restores
+inside a private Linux network namespace with only loopback, a separate data
+directory, no agent, and no scheduler/workload controllers. Success requires a
+ready restored API and nonempty Argo CD applications. An empty new cluster cannot
+pass. Temporary snapshot/token copies, recovered credentials, and logs are
+removed afterward; remove the operator's temporary input files too.
+
+This is an explicit manual drill, not a scheduled cluster-reset operation.
+A passing application restore does not count as an etcd restore result.

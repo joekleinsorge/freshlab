@@ -115,7 +115,7 @@ values.fetch("appRoutes").each do |route|
     end
     end
   end
-  if route["protected"]
+  if route["protected"] || route["retired"]
     check(!routes.any? { |d| d["kind"] == "HTTPRoute" && d["metadata"]["namespace"] == route["namespace"] },
           "Protected app has a route bypassing authentication")
   end
@@ -138,10 +138,10 @@ config = argo.find { |d| d["kind"] == "ConfigMap" && d["metadata"]["name"].end_w
 check(YAML.safe_load(config["data"]["config"]).dig("workflowDefaults", "spec", "serviceAccountName") == "freshlab-workflow-executor",
       "Workflows without an explicit account need the executor default")
 
-%w[apps/hajimari apps/kube-ops-view apps/librespeed apps/uptime-kuma platform/dex platform/grafana apps/frigate].each do |path|
+%w[apps/hajimari apps/kube-ops-view apps/librespeed platform/dex platform/grafana apps/frigate].each do |path|
   check(render(path).none? { |d| d["kind"] == "Ingress" }, "#{path} reintroduces obsolete Ingress")
 end
-%w[apps/budget apps/excalidraw apps/flask apps/grocy apps/kitchenowl apps/mealie apps/tools platform/authelia].each do |path|
+%w[apps/budget apps/excalidraw platform/authelia].each do |path|
   Dir.glob("#{path}/*.yaml").each do |file|
     check(YAML.load_stream(File.read(file)).compact.none? { |d| d["kind"] == "Ingress" }, "#{file} reintroduces obsolete Ingress")
   end
@@ -185,3 +185,83 @@ manual_backup_ignore = root_applicationset.dig("spec", "template", "spec", "igno
 end
 check(manual_backup_ignore && manual_backup_ignore["jsonPointers"] == ["/spec/trigger/manual"],
       "Preserve only operational backup triggers; schedules and pause state must remain reconciled")
+
+# Retirement must stop workloads without dropping their data or namespace owner.
+retired_names = %w[freshrss uptime-kuma]
+retained_claims = {
+  "freshrss" => ["freshrss-pvc", "2Gi"],
+  "uptime-kuma" => ["uptime-kuma-data", "2Gi"]
+}
+backup_values = YAML.load_file("system/volsync-system/values.yaml", aliases: true)
+reliability = YAML.load_file("docs/operations/reliability-policy.json")
+retired_names.each do |name|
+  output, status = Open3.capture2("kubectl", "kustomize", "apps/#{name}")
+  check(status.success?, "Cannot render retired app #{name}")
+  resources = YAML.load_stream(output).compact
+  check(resources.all? { |d| %w[ConfigMap PersistentVolumeClaim].include?(d["kind"]) },
+        "Retired app #{name} must not render serving workloads or Services")
+  check(values.fetch("appRoutes").any? { |r| r["namespace"] == name && r["retired"] },
+        "Retired app #{name} must retain namespace ownership without routing")
+  check(routes.none? { |d| d["kind"] == "HTTPRoute" && d.dig("metadata", "namespace") == name },
+        "Retired app #{name} still has a public route")
+  next unless retained_claims.key?(name)
+
+  claim_name, capacity = retained_claims.fetch(name)
+  claim = resources.find { |d| d["kind"] == "PersistentVolumeClaim" }
+  check(claim&.dig("metadata", "name") == claim_name &&
+        claim.dig("spec", "resources", "requests", "storage") == capacity &&
+        claim.dig("spec", "storageClassName") == "longhorn",
+        "Retirement must preserve the existing #{name} claim identity, capacity, and storage class")
+  check(claim.dig("metadata", "annotations", "argocd.argoproj.io/sync-options") == "Prune=false,Delete=false",
+        "Retired #{name} data must be protected from Application deletion and pruning")
+  check(backup_values.dig("backups", "volumes").any? { |v| v["namespace"] == name && v["paused"] },
+        "Retired #{name} backup source must remain paused and recoverable")
+  check(reliability.fetch("volumes").none? { |v| v["namespace"] == name },
+        "Retired #{name} must not generate active backup-age failures")
+end
+puts "Application retirement safety checks passed."
+
+demo_rollout = YAML.load_stream(File.read("apps/rollout-demo/app.yaml")).compact.find do |resource|
+  resource["kind"] == "Rollout" && resource.dig("metadata", "name") == "rollout-demo"
+end
+demo_route = YAML.load_stream(File.read("apps/rollout-demo/app.yaml")).compact.find do |resource|
+  resource["kind"] == "HTTPRoute" && resource.dig("metadata", "name") == "rollout-demo"
+end
+check(demo_rollout&.dig("spec", "strategy", "canary", "trafficRouting", "plugins", "argoproj-labs/gatewayAPI", "httpRoute") == "rollout-demo",
+      "Rollout demo must delegate HTTPRoute weighting to the Gateway API traffic router")
+check(demo_route&.dig("spec", "parentRefs", 0, "name") == "freshlab" &&
+      demo_route.dig("spec", "parentRefs", 0, "namespace") == "istio-system" &&
+      demo_route.dig("spec", "hostnames") == ["rollout-demo.kleinsorge.dev"],
+      "Rollout demo must use Freshlab's Istio Gateway and public hostname")
+check(demo_route.dig("metadata", "annotations", "external-dns.kubernetes.io/hostname") == "rollout-demo.kleinsorge.dev",
+      "Rollout demo hostname must be discoverable by ExternalDNS")
+weights = demo_route.dig("spec", "rules", 0, "backendRefs").to_h { |ref| [ref["name"], ref["weight"]] }
+check(weights == {"rollout-demo-stable" => 100, "rollout-demo-canary" => 0},
+      "Rollout demo route must start with all traffic on stable")
+demo_steps = demo_rollout.dig("spec", "strategy", "canary", "steps")
+check(demo_steps.filter_map { |step| step["setWeight"] } == [10, 50, 90, 100] &&
+      demo_steps.select { |step| step["pause"] }.all? { |step| step["pause"] == {} } &&
+      demo_steps.count { |step| step["pause"] } == 3,
+      "Rollout demo must expose visible weighted canary stages")
+check(demo_rollout.dig("spec", "progressDeadlineAbort") == true,
+      "Rollout demo must abort automatically if a revision stalls")
+check(demo_rollout.dig("spec", "template", "spec", "containers", 0, "image").include?("@sha256:"),
+      "Rollout demo image must be pinned by digest")
+demo_route_config = values.fetch("appRoutes").find { |route| route["namespace"] == "rollout-demo" }
+check(demo_route_config&.dig("customRoute") == true && demo_route_config["hostname"] == "rollout-demo.kleinsorge.dev",
+      "Istio app route configuration must preserve the rollout-managed HTTPRoute hostname")
+check(routes.none? { |resource| resource["kind"] == "HTTPRoute" && resource.dig("metadata", "name") == "rollout-demo" },
+      "Istio route chart must leave the Rollout demo HTTPRoute under application ownership")
+rbac_role = YAML.load_stream(File.read("apps/rollout-demo/app.yaml")).compact.find do |resource|
+  resource["kind"] == "Role" && resource.dig("metadata", "name") == "rollout-demo-traffic-router"
+end
+check(rbac_role&.dig("rules")&.any? { |rule| rule["apiGroups"] == ["gateway.networking.k8s.io"] && rule["resources"] == ["httproutes"] && rule["resourceNames"] == ["rollout-demo"] },
+      "Rollout demo traffic router RBAC must be limited to its HTTPRoute")
+check(rbac_role&.dig("rules")&.any? { |rule| rule["apiGroups"] == [""] && rule["resources"] == ["services"] && rule["resourceNames"].sort == %w[rollout-demo-canary rollout-demo-stable] },
+      "Rollout demo traffic router RBAC must be limited to its Services")
+rollout_app_ignore = root_applicationset.dig("spec", "template", "spec", "ignoreDifferences").find do |rule|
+  rule["group"] == "gateway.networking.k8s.io" && rule["kind"] == "HTTPRoute" && rule["name"] == "rollout-demo"
+end
+check(rollout_app_ignore&.dig("jqPathExpressions") == [".spec.rules[]?.backendRefs[]?.weight"],
+      "Only the Rollout demo route weights should be ignored by Argo CD")
+puts "Istio weighted rollout demo checks passed."

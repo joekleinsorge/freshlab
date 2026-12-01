@@ -1,0 +1,3 @@
+---
+longhorn_storage_uuid: ""
+longhorn_storage_mount: /var/lib/longhorn-storage

@@ -14,6 +14,11 @@ argo-rollouts:
       enabled: true
       serviceMonitor:
         enabled: true
+    # The Gateway API plugin lets Rollouts adjust HTTPRoute backend weights
+    # for services exposed through Freshlab's Istio Gateway API Gateway.
+    trafficRouterPlugins:
+      - name: argoproj-labs/gatewayAPI
+        location: https://github.com/argoproj-labs/rollouts-plugin-trafficrouter-gatewayapi/releases/download/v0.18.0/gatewayapi-plugin-linux-amd64
   podSecurityContext:
     runAsNonRoot: true
     seccompProfile:
@@ -27,10 +32,10 @@ argo-rollouts:
   dashboard:
     enabled: true
     # The v1.10 dashboard spins indefinitely when its default namespace has
-    # no Rollouts. Start on weather; Flask remains available in the selector.
+    # no Rollouts. Start in the demo namespace.
     extraArgs:
       - --namespace
-      - kindle-weather
+      - rollout-demo
     httproute:
       enabled: true
       annotations:

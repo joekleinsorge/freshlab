@@ -1,4 +1,4 @@
-# Paperless-ngx, PairDrop, and Ollama
+# Paperless-ngx and Ollama
 
 ## Paperless-ngx
 
@@ -14,12 +14,6 @@ make paperless-password
 
 Change that password after first login. PostgreSQL is preferable if concurrent
 use or database-level recovery becomes important.
-
-## PairDrop
-
-PairDrop is available at `https://drop.kleinsorge.dev`. It is stateless and does
-not require a backup. Relay and WebSocket fallback infrastructure remain
-disabled until needed.
 
 ## Ollama
 

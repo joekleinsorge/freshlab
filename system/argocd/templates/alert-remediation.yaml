@@ -252,7 +252,7 @@ spec:
             case "$ACTION" in
               restart-pod)
                 case "$NAMESPACE" in
-                  plex|freshrss|frigate|grocy|immich|kitchenowl|mealie|romm|uptime-kuma) ;;
+                  plex|frigate|immich|romm) ;;
                   *) echo "refusing pod restart in unapproved namespace: $NAMESPACE"; exit 1 ;;
                 esac
                 case "$POD" in

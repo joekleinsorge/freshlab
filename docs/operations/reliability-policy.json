@@ -56,37 +56,9 @@
       "max_backup_age_hours": 8
     },
     {
-      "namespace": "mealie",
-      "pvc": "mealie-data",
-      "backup_source": "mealie-data",
-      "min_replicas": 2,
-      "max_backup_age_hours": 8
-    },
-    {
       "namespace": "paperless",
       "pvc": "paperless-data",
       "backup_source": "paperless-data",
-      "min_replicas": 2,
-      "max_backup_age_hours": 8
-    },
-    {
-      "namespace": "kitchenowl",
-      "pvc": "kitchenowl-data",
-      "backup_source": "kitchenowl-data",
-      "min_replicas": 2,
-      "max_backup_age_hours": 8
-    },
-    {
-      "namespace": "grocy",
-      "pvc": "grocy-data",
-      "backup_source": "grocy-data",
-      "min_replicas": 2,
-      "max_backup_age_hours": 8
-    },
-    {
-      "namespace": "freshrss",
-      "pvc": "freshrss-pvc",
-      "backup_source": "freshrss-pvc",
       "min_replicas": 2,
       "max_backup_age_hours": 8
     },
@@ -173,14 +145,11 @@
       "backup_source": "autobrr-config",
       "min_replicas": 2,
       "max_backup_age_hours": 8
-    },
-    {
-      "namespace": "uptime-kuma",
-      "pvc": "uptime-kuma-data",
-      "backup_source": "uptime-kuma-data",
-      "min_replicas": 2,
-      "max_backup_age_hours": 8
     }
   ],
-  "min_node_free_fraction": 0.25
+  "min_node_free_fraction": 0.25,
+  "restore_drills": [
+    "freshlab-paperless-restore-drill",
+    "freshlab-immich-restore-drill"
+  ]
 }

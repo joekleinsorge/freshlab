@@ -25,6 +25,9 @@ lint:
 validate:
 	FAIL_ON_UNPINNED_IMAGES=true ./scripts/check-image-pinning.sh
 
+validate-manifests:
+	./scripts/validate-manifests
+
 verify-images:
 	./scripts/check-rendered-images
 
@@ -69,6 +72,7 @@ help:
 		'  make smoke-test   Verify live nodes, Argo applications, and HTTPS routes' \
 		'  make lint         Run the pre-commit checks on every file' \
 		'  make validate     Check repository policy (image digest pinning)' \
+		'  make validate-manifests Render and schema-check Helm, Kustomize, and raw manifests' \
 		'  make backup-status Show the latest and next VolSync backup runs' \
 		'  make restore ...   Restore a backup into a new PVC' \
 		'  make paperless-password Show the generated Paperless admin password' \

@@ -4,6 +4,11 @@
 
 The validation workflow renders and lints Helm charts, checks Ansible syntax,
 validates Renovate configuration, and rejects obvious plaintext secrets.
+`make validate-manifests` additionally renders Helm, Kustomize, and raw component
+resources and applies strict Kubernetes 1.36 schemas. Custom-resource schemas come
+from pinned chart CRDs; Argo Workflows schemas come from its chart-matched release.
+Missing schemas fail validation. Generated Argo resource manifests are expanded
+with validation parameter values and checked as Kubernetes objects too.
 Supply-chain workflows add vulnerability, configuration, SBOM, and dependency
 checks.
 
@@ -35,8 +40,9 @@ See [the benchmark runbook](../../test/benchmark/README.md) for commands.
 `metal/operations.yml` provisions an unprivileged `freshlab-ops` GitHub runner and
 an independent five-minute systemd health timer on metal0. This avoids relying on
 ARC or Kubernetes scheduling to detect an API outage. The worker host is still a
-shared physical failure domain; a GitHub-hosted watchdog fails if no successful
-hourly smoke check has arrived for two hours.
+shared physical failure domain; a GitHub-hosted watchdog requires the latest
+completed main-branch smoke check to have succeeded within two hours. A newer
+failed/cancelled run cannot be hidden by an older success.
 
 Provision its narrow API identity without printing credentials:
 
@@ -75,3 +81,37 @@ one node loss. Upgrade one critical component/node at a time, verify its functio
 recovery and restore path, then observe it for 24 hours before the next unrelated
 infrastructure upgrade. Database upgrades need a backup and a tested migration/
 rollback plan; do not treat them as routine image replacements.
+
+## Reconciliation verification
+
+A successful main-branch manifest-validation run triggers a smoke workflow on the
+host operations runner. It first waits up to 15 minutes for Freshlab main-branch
+Applications to report the exact tested commit, `Synced`, and `Healthy`, then
+checks workloads and HTTPS routes. Scheduled and manual runs verify their own
+main revision too. Third-party charts and the separate secrets repository retain
+their own version semantics. Newer smoke runs cancel superseded runs.
+
+The infrastructure PR gate and independent watchdog use the same tested
+`check-health-run.py` policy. Running checks cannot replace a completed failure.
+Only scheduled, manual, or post-validation runs on main qualify as evidence.
+
+## One-node maintenance rehearsal
+
+```shell
+python3 scripts/node-maintenance-drill.py metal1
+python3 scripts/node-maintenance-drill.py metal1 --execute --require-backup-load
+```
+
+The default is read-only preflight. Execution requires every node Ready without
+pressure, no existing cordons, two surviving control-plane members, a passing
+smoke test, and aggregate capacity after loss of the target. It cordons and drains
+one node, respects disruption budgets, verifies service recovery while cordoned,
+and always attempts to uncordon afterward. The backup-load option requires running
+VolSync movers both before evacuation and at verification. It does not trigger
+extra backups. The final record reports elapsed recovery time and mover counts.
+
+This is a graceful drain rehearsal, not proof of recovery after power loss.
+It exercises real scheduling and volume reattachment rather than predicting them
+from aggregate requests. Use `metal/rolling-node-maintenance.sh` for physical disk
+work that also requires Longhorn replica evacuation. A hard-failure exercise
+still requires a separate, one-node physical shutdown and recovery observation.

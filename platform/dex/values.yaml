@@ -62,12 +62,6 @@ dex:
         redirectURIs:
           - 'https://disney-alerts.kleinsorge.dev/auth/callback'
         secretEnv: DISNEY_ALERTS_SSO_CLIENT_SECRET
-      - id: mealie-sso
-        name: Mealie
-        redirectURIs:
-          - 'https://mealie.kleinsorge.dev/login'
-          - 'https://mealie.kleinsorge.dev/login?direct=1'
-        secretEnv: MEALIE_SSO_CLIENT_SECRET
       - id: paperless-sso
         name: Paperless-ngx
         redirectURIs:

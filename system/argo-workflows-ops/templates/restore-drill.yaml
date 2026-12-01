@@ -3,12 +3,13 @@ kind: ServiceAccount
 metadata:
   name: freshlab-restore-drill
   namespace: argocd
+{{- range $drill := .Values.restoreDrills }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: freshlab-restore-drill
-  namespace: mealie
+  namespace: {{ $drill.namespace }}
 rules:
   - apiGroups: [""]
     resources: [persistentvolumeclaims]
@@ -24,7 +25,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: freshlab-restore-drill
-  namespace: mealie
+  namespace: {{ $drill.namespace }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -34,33 +35,24 @@ subjects:
     name: freshlab-restore-drill
     namespace: argocd
 ---
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: freshlab-restore-drill-results
-  namespace: argocd
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: freshlab-workflow-executor
-subjects:
-  - kind: ServiceAccount
-    name: freshlab-restore-drill
-    namespace: argocd
----
 apiVersion: argoproj.io/v1alpha1
 kind: CronWorkflow
 metadata:
-  name: freshlab-backup-restore-drill
+  name: {{ $drill.name }}
   namespace: argocd
+  labels:
+    freshlab.kleinsorge.dev/restore-drill: "true"
 spec:
-  schedules: ["17 14 1 * *"]
+  schedules: [{{ $drill.schedule | quote }}]
   timezone: America/New_York
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 3600
   successfulJobsHistoryLimit: 2
   failedJobsHistoryLimit: 2
   workflowSpec:
+    synchronization:
+      mutexes:
+        - name: freshlab-restore-drills
     entrypoint: drill
     onExit: cleanup
     serviceAccountName: freshlab-restore-drill
@@ -71,16 +63,16 @@ spec:
       secondsAfterCompletion: 3888000
     arguments:
       parameters:
-        - {name: namespace, value: mealie}
-        - {name: source-pvc, value: mealie-data}
+        - {name: namespace, value: {{ $drill.namespace }}}
+        - {name: source-pvc, value: {{ $drill.sourcePVC }}}
         - name: restore-pvc
           value: '{{ "{{workflow.name}}" }}-data'
-        - {name: capacity, value: 5Gi}
+        - {name: capacity, value: {{ $drill.capacity }}}
         - {name: storage-class, value: longhorn}
         # Match the application and backup owner. Root without CHOWN capability
         # cannot restore another UID's files; unprivileged Restic skips chown.
-        - {name: mover-user, value: "1001"}
-        - {name: mover-group, value: "1001"}
+        - {name: mover-user, value: {{ $drill.uid | quote }}}
+        - {name: mover-group, value: {{ $drill.gid | quote }}}
     templates:
       - name: drill
         steps:
@@ -88,8 +80,7 @@ spec:
               template: restore
           - - name: inspect-database
               template: inspect-database
-      # Keep the drill self-contained and restricted to its disposable Mealie
-      # resources. Generic restores use the parameterized ClusterWorkflowTemplate.
+      # Keep the drill restricted to its disposable resources. Generic restores use the parameterized ClusterWorkflowTemplate.
       - name: restore
         steps:
           - - name: create-empty-pvc
@@ -104,7 +95,7 @@ spec:
             kind: PersistentVolumeClaim
             metadata:
               name: {{ "{{workflow.parameters.restore-pvc}}" }}
-              namespace: mealie
+              namespace: {{ $drill.namespace }}
               labels:
                 freshlab.kleinsorge.dev/restore: {{ "{{workflow.name}}" }}
             spec:
@@ -112,7 +103,7 @@ spec:
               accessModes: [ReadWriteOnce]
               resources:
                 requests:
-                  storage: 5Gi
+                  storage: {{ $drill.capacity }}
       - name: restore-backup
         resource:
           action: create
@@ -123,20 +114,20 @@ spec:
             kind: ReplicationDestination
             metadata:
               name: {{ "{{workflow.name}}" }}
-              namespace: mealie
+              namespace: {{ $drill.namespace }}
               labels:
                 freshlab.kleinsorge.dev/restore: {{ "{{workflow.name}}" }}
             spec:
               trigger:
                 manual: {{ "{{workflow.name}}" }}
               restic:
-                repository: mealie-data-volsync-restic
+                repository: {{ $drill.sourcePVC }}-volsync-restic
                 destinationPVC: {{ "{{workflow.parameters.restore-pvc}}" }}
                 copyMethod: Direct
                 moverSecurityContext:
-                  runAsUser: 1001
-                  runAsGroup: 1001
-                  fsGroup: 1001
+                  runAsUser: {{ $drill.uid }}
+                  runAsGroup: {{ $drill.gid }}
+                  fsGroup: {{ $drill.gid }}
                   fsGroupChangePolicy: OnRootMismatch
                   seccompProfile:
                     type: RuntimeDefault
@@ -150,36 +141,46 @@ spec:
             kind: Job
             metadata:
               name: {{ "{{workflow.name}}" }}-check
-              namespace: mealie
+              namespace: {{ $drill.namespace }}
               labels:
                 freshlab.kleinsorge.dev/restore: {{ "{{workflow.name}}" }}
             spec:
               backoffLimit: 0
-              activeDeadlineSeconds: 300
+              activeDeadlineSeconds: 1200
               template:
+                metadata:
+                  labels:
+                    freshlab.kleinsorge.dev/restore-check: "true"
                 spec:
                   restartPolicy: Never
                   automountServiceAccountToken: false
+                  securityContext:
+                    runAsUser: {{ $drill.uid }}
+                    runAsGroup: {{ $drill.gid }}
+                    fsGroup: {{ $drill.gid }}
+                    fsGroupChangePolicy: OnRootMismatch
+                    seccompProfile: {type: RuntimeDefault}
                   containers:
-                    - name: sqlite-integrity
-                      image: ghcr.io/mealie-recipes/mealie:v3.28.0@sha256:8b02290f4d1806f02acac6f25f6d48a3c965612fda1f8e914d5af533276f8688
-                      command: [python, -c]
-                      args:
-                        - |
-                          import pathlib, sqlite3
-                          paths = list(pathlib.Path('/restore').rglob('mealie.db'))
-                          assert len(paths) == 1, 'Expected one restored Mealie database'
-                          db = sqlite3.connect(paths[0])
-                          assert db.execute('PRAGMA integrity_check').fetchall() == [('ok',)]
-                          tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-                          assert {'recipes', 'users'} <= tables, 'Missing application tables'
-                          print('Restored Mealie database passes integrity and schema checks')
+                    - name: application-integrity
+                      image: {{ $drill.image }}
+                      command: {{ $drill.command | toJson }}
+                      args: {{ $drill.args | default list | toJson }}
+                      securityContext:
+                        allowPrivilegeEscalation: false
+                        capabilities: {drop: [ALL]}
                       resources:
-                        requests: {cpu: 50m, memory: 128Mi}
-                        limits: {cpu: 250m, memory: 512Mi}
+                        requests: {cpu: 100m, memory: {{ $drill.memory }}}
+                        limits: {cpu: "1", memory: {{ $drill.memory }}}
                       volumeMounts:
                         - {name: restored, mountPath: /restore}
+                        - {name: checks, mountPath: /checks, readOnly: true}
+                        - {name: scratch, mountPath: /tmp}
                   volumes:
+                    - name: checks
+                      configMap:
+                        name: freshlab-restore-checks
+                    - name: scratch
+                      emptyDir: {sizeLimit: 5Gi}
                     - name: restored
                       persistentVolumeClaim:
                         claimName: {{ "{{workflow.parameters.restore-pvc}}" }}
@@ -195,14 +196,53 @@ spec:
                 kind: Job
                 metadata:
                   name: {{ "{{workflow.name}}" }}-check
-                  namespace: mealie
+                  namespace: {{ $drill.namespace }}
               - apiVersion: volsync.backube/v1alpha1
                 kind: ReplicationDestination
                 metadata:
                   name: {{ "{{workflow.name}}" }}
-                  namespace: mealie
+                  namespace: {{ $drill.namespace }}
               - apiVersion: v1
                 kind: PersistentVolumeClaim
                 metadata:
                   name: {{ "{{workflow.parameters.restore-pvc}}" }}
-                  namespace: mealie
+                  namespace: {{ $drill.namespace }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: freshlab-restore-checks
+  namespace: {{ $drill.namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      freshlab.kleinsorge.dev/restore-check: "true"
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress: []
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: freshlab-restore-checks
+  namespace: {{ $drill.namespace }}
+data:
+  check-sqlite.py: |
+{{ $.Files.Get "files/check-sqlite.py" | indent 4 }}
+  check-postgres.sh: |
+{{ $.Files.Get "files/check-postgres.sh" | indent 4 }}
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: freshlab-restore-drill-results
+  namespace: argocd
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: freshlab-workflow-executor
+subjects:
+  - kind: ServiceAccount
+    name: freshlab-restore-drill
+    namespace: argocd
