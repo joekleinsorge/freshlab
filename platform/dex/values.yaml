@@ -87,6 +87,17 @@ dex:
         public: true
         redirectURIs:
           - 'https://hermes.kleinsorge.dev/auth/callback'
+      # Kargo signs in with PKCE, so both clients are public.
+      - id: kargo
+        name: Kargo
+        public: true
+        redirectURIs:
+          - 'https://kargo.kleinsorge.dev/login'
+      - id: kargo-cli
+        name: Kargo CLI
+        # Used by `kargo login --sso`; Dex accepts any localhost port for
+        # public clients.
+        public: true
   envFrom:
     - secretRef:
         name: dex-secrets

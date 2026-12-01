@@ -1,0 +1,81 @@
+# Kargo promotion pipeline for Kindle Weather.
+#
+# The Warehouse records each new digest published as `latest` by the
+# joekleinsorge/kindle-weather CI. Promoting that Freight to the production
+# Stage commits the digest to deployment.yaml on main and waits for Argo CD to
+# sync and the blue-green Rollout to report Healthy. Promotion is manual: the
+# `latest` tag can point at a build that was deliberately rolled back in Git.
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Project
+metadata:
+  name: kargo-kindle-weather
+  annotations:
+    # The Namespace is created by freshlab-secrets, which also holds the Git
+    # credentials. Deleting the Project must not delete them.
+    kargo.akuity.io/keep-namespace: "true"
+    argocd.argoproj.io/sync-wave: "-1"
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: kindle-weather
+  namespace: kargo-kindle-weather
+spec:
+  interval: 5m0s
+  subscriptions:
+    - image:
+        repoURL: ghcr.io/joekleinsorge/kindle-weather/kindle-weather
+        # CI tags each build with its short commit and moves `latest`; track
+        # the digest behind `latest`.
+        imageSelectionStrategy: Digest
+        constraint: latest
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: production
+  namespace: kargo-kindle-weather
+spec:
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: kindle-weather
+      sources:
+        direct: true
+  promotionTemplate:
+    spec:
+      vars:
+        - name: gitRepo
+          value: https://github.com/joekleinsorge/freshlab
+        - name: imageRepo
+          value: ghcr.io/joekleinsorge/kindle-weather/kindle-weather
+      steps:
+        - uses: git-clone
+          config:
+            repoURL: ${{ vars.gitRepo }}
+            checkout:
+              - branch: main
+                path: ./repo
+        - uses: yaml-update
+          config:
+            path: ./repo/apps/kindle-weather/deployment.yaml
+            updates:
+              - key: spec.template.spec.containers.0.image
+                value: ${{ vars.imageRepo }}@${{ imageFrom(vars.imageRepo).Digest }}
+        - uses: git-commit
+          config:
+            path: ./repo
+            message: "deploy(kindle-weather): promote ${{ imageFrom(vars.imageRepo).Digest }}"
+        - uses: git-push
+          as: push
+          config:
+            path: ./repo
+            targetBranch: main
+        - uses: argocd-update
+          config:
+            apps:
+              - name: kindle-weather
+                sources:
+                  - repoURL: ${{ vars.gitRepo }}
+                    desiredRevision: ${{ outputs.push.commit }}
