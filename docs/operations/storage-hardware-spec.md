@@ -27,10 +27,12 @@ Keep three control-plane members. Each node gets two separate physical devices:
 
 - M.2 NVMe: Ubuntu, k3s/container images, and local etcd where applicable.
 - Internal SATA SSD: Longhorn data only, mounted by filesystem UUID at
-  `/var/lib/longhorn` before Longhorn starts.
+  `/var/lib/longhorn-storage`, keeping the existing replica path visible during migration.
 
-An unmounted storage disk must prevent Longhorn startup/scheduling; otherwise
-an empty mount directory could silently send replicas back onto the root disk.
+The unmounted storage directory must reject writes; otherwise an empty mount
+directory could silently send replicas back onto the root disk. The Ansible role
+marks the empty underlying root directory immutable before mounting. A missing SSD
+therefore cannot create new Longhorn data on root, while etcd can still start.
 Partitions on one drive do not isolate I/O or physical-device failures.
 
 The control-plane root replacement candidate is the
@@ -134,3 +136,32 @@ failure drill before claiming N+1 operation. No RAM has been purchased.
 Hardware installation, a UPS/power inspection, NAS snapshot/off-site policy,
 and reseating/airflow work remain physical or external-system tasks. This spec
 does not claim those tasks have been completed.
+
+## Declarative mount and migration controls
+
+After installing and verifying a separate, already-formatted disk, set that host's
+`longhorn_storage_uuid` in `metal/inventories/prod.yml` from actual `lsblk` output.
+Do not use a device name or copy another host's UUID. Then run one host at a time:
+
+```shell
+ansible-playbook -i metal/inventories/prod.yml metal/storage.yml --limit metal1
+```
+
+The role verifies the filesystem UUID and ext4/xfs type, traces physical-device
+ancestry to reject partitions on the root/etcd disk, and refuses to hide existing
+data under the new mount. It never formats, copies, or deletes replica data. The
+new path is `/var/lib/longhorn-storage`; `/var/lib/longhorn` stays visible until
+supported Longhorn evacuation is complete. `nofail` lets the OS/etcd boot without
+the SSD; the immutable underlying mountpoint prevents fallback replica writes.
+
+After checking the actual mount and reboot behavior, capture the existing
+Longhorn Node's **complete spec and disk names** and add it to
+`system/longhorn/values.yaml` under `storageNodes.<hostname>`. Preserve existing
+spec fields and old disk entries; add the SSD path, then disable scheduling and
+request eviction on the old disk. Observe healthy replicas on the SSD before
+retiring an old disk entry. Do not delete an entry holding the last healthy copy.
+The empty default `storageNodes` map manages no live disk definitions.
+
+The mount role deliberately does not join the ordinary multi-host provisioning
+playbook. Hardware UUIDs, disk definitions, installation, reboot verification,
+and actual migration remain pending until verified on each physical host.

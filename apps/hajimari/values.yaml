@@ -107,23 +107,11 @@ hajimari:
           - name: Longhorn
             url: https://longhorn.kleinsorge.dev
             icon: mdi:harddisk
-          - name: Uptime Kuma
-            url: https://status.kleinsorge.dev
-            icon: mdi:heart-pulse
           - name: Kube Ops View
             url: https://view.kleinsorge.dev
             icon: mdi:server
       - group: Utilities
         apps:
-          - name: FreshRSS
-            url: https://rss.kleinsorge.dev
-            icon: mdi:rss
-          - name: Mealie
-            url: https://mealie.kleinsorge.dev
-            icon: mdi:chef-hat
-          - name: Grocy
-            url: https://grocy.kleinsorge.dev
-            icon: mdi:cart
           - name: Paperless
             url: https://paperless.kleinsorge.dev
             icon: mdi:file-document
@@ -140,15 +128,9 @@ hajimari:
           - name: Excalidraw
             url: https://draw.kleinsorge.dev
             icon: mdi:pencil
-          - name: PairDrop
-            url: https://drop.kleinsorge.dev
-            icon: mdi:share-variant
           - name: LibreSpeed
             url: https://speed.kleinsorge.dev
             icon: mdi:speedometer
-          - name: KitchenOwl
-            url: https://kitchenowl.kleinsorge.dev
-            icon: mdi:food-apple
           - name: Actual Budget
             url: https://budget.kleinsorge.dev
             icon: mdi:wallet
@@ -158,15 +140,6 @@ hajimari:
           - name: Kindle Weather
             url: https://kindle-weather.kleinsorge.dev
             icon: mdi:weather-partly-cloudy
-          - name: Tools
-            url: https://tools.kleinsorge.dev
-            icon: mdi:tools
-          - name: NGINX Web
-            url: https://web.kleinsorge.dev
-            icon: mdi:web
-          - name: Flask Cache
-            url: https://flask.kleinsorge.dev
-            icon: mdi:flask
       - group: System
         apps:
           - name: Media Auth

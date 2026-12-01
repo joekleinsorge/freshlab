@@ -1,0 +1,82 @@
+---
+- name: Require a verified filesystem UUID and a separate new mount path
+  ansible.builtin.assert:
+    that:
+      - longhorn_storage_uuid is match('^[0-9a-fA-F-]{8,36}$')
+      - longhorn_storage_mount == '/var/lib/longhorn-storage'
+    fail_msg: Set longhorn_storage_uuid from verified lsblk output for this host; this role never formats disks.
+
+- name: Verify physical separation from the root and etcd disk
+  ansible.builtin.script:
+    cmd: "{{ playbook_dir }}/../scripts/check-storage-device.py {{ longhorn_storage_uuid }}"
+    executable: python3
+  changed_when: false
+  check_mode: false
+
+- name: Inspect existing mount target
+  ansible.builtin.command:
+    argv: [findmnt, -rn, --mountpoint, "{{ longhorn_storage_mount }}", --output, UUID]
+  register: storage_mount
+  changed_when: false
+  failed_when: storage_mount.rc not in [0, 1]
+  check_mode: false
+
+- name: Refuse to replace a different mounted filesystem
+  ansible.builtin.assert:
+    that: storage_mount.rc == 1 or storage_mount.stdout == longhorn_storage_uuid
+
+- name: Read the existing mount guard record
+  ansible.builtin.command:
+    argv: [cat, /etc/freshlab-longhorn-storage.uuid]
+  register: storage_guard
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Refuse an already-mounted filesystem without a verified underlying guard
+  ansible.builtin.assert:
+    that: storage_mount.rc == 1 or (storage_guard.rc == 0 and storage_guard.stdout == longhorn_storage_uuid)
+    fail_msg: Unmount this unused new filesystem during maintenance and let this role establish the root-directory guard first.
+
+- name: Prepare a guarded empty directory before its first mount
+  when: storage_mount.rc == 1
+  block:
+    - name: Create the dedicated mountpoint
+      ansible.builtin.file:
+        path: "{{ longhorn_storage_mount }}"
+        state: directory
+        mode: '0755'
+
+    - name: Inspect the underlying directory
+      ansible.builtin.find:
+        paths: "{{ longhorn_storage_mount }}"
+        hidden: true
+        file_type: any
+      register: storage_directory
+
+    - name: Refuse to hide existing data behind a new mount
+      ansible.builtin.assert:
+        that: storage_directory.matched == 0
+        fail_msg: The new mountpoint contains data. Evacuate through Longhorn; do not copy live replicas.
+
+    # The empty underlying root directory remains immutable when the SSD is
+    # absent. Longhorn cannot create a disk config or replicas on root instead.
+    # Unlike a k3s service dependency, this does not stop etcd if an SSD fails.
+    - name: Prevent fallback writes to the unmounted root filesystem
+      ansible.builtin.file:
+        path: "{{ longhorn_storage_mount }}"
+        attributes: '+i'
+
+    - name: Record which filesystem has a guarded underlying directory
+      ansible.builtin.copy:
+        content: "{{ longhorn_storage_uuid }}\n"
+        dest: /etc/freshlab-longhorn-storage.uuid
+        mode: '0600'
+
+- name: Mount the existing storage filesystem by UUID
+  ansible.posix.mount:
+    src: "UUID={{ longhorn_storage_uuid }}"
+    path: "{{ longhorn_storage_mount }}"
+    fstype: auto
+    opts: defaults,nofail,x-systemd.device-timeout=10s
+    state: mounted

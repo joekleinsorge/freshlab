@@ -1,0 +1,9 @@
+---
+# Explicit per-host opt-in after physical installation and filesystem verification.
+- name: Mount isolated Longhorn storage without touching existing replica paths
+  hosts: metal
+  serial: 1
+  any_errors_fatal: true
+  become: true
+  roles:
+    - longhorn_storage

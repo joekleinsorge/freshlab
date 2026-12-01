@@ -1,0 +1,10 @@
+{{- range $name, $node := .Values.storageNodes }}
+---
+apiVersion: longhorn.io/v1beta2
+kind: Node
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+{{ toYaml $node | indent 2 }}
+{{- end }}

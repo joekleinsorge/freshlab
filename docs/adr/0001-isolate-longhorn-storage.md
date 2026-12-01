@@ -15,7 +15,9 @@ growth on metal2 can consume most of that disk despite a much smaller nominal PV
 
 Preserve the three-member embedded-etcd k3s topology. Give Longhorn a separate
 internal SSD on storage-participating hosts, keep root/etcd on a reliable NVMe
-device, and require UUID-based mount guards. Budget actual physical consumption,
+device, and require UUID-based mounts with guarded underlying directories.
+Use `/var/lib/longhorn-storage` for the new disk so migration cannot hide old
+replicas under a mount at `/var/lib/longhorn`. Budget actual physical consumption,
 snapshot maintenance, and one-host failure headroom. Important PVCs require two
 independent replicas and off-node backup coverage; disposable data has explicit
 lower requirements. Use existing Longhorn, VolSync, Argo, and host Ansible tooling.

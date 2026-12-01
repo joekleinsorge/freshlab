@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+command -v kubeconform >/dev/null || { echo 'Missing kubeconform; run nix develop.' >&2; exit 1; }
+scratch="$(mktemp -d)"
+trap 'rm -rf "$scratch"' EXIT
+ruby "${repo_root}/scripts/render-manifests.rb" "$scratch"
+# Match the pinned k3s Kubernetes minor. Missing CR schemas deliberately fail.
+kubeconform -strict -summary -kubernetes-version 1.36.0 \
+  -schema-location "${scratch}/schemas/{{.Group}}-{{.ResourceKind}}-{{.ResourceAPIVersion}}.json" \
+  -schema-location default \
+  "${scratch}/resources/"

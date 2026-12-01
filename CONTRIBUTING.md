@@ -33,6 +33,7 @@ and the linters. It points `KUBECONFIG` at `metal/kubeconfig.yaml` and
    ```shell
    make lint                         # pre-commit over every file
    make validate                     # image digest pinning policy
+   make validate-manifests            # Helm/Kustomize/raw schemas and CRDs
    helm template <release> <chart>   # or `kustomize build <dir>` for what you touched
    ```
 

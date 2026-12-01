@@ -49,19 +49,10 @@ limited to the Argo Workflows administrative group.
 
 ## Progressive delivery
 
-`kindle-weather` and `flask-cache` (in namespace `flask`) are managed as Argo
-Rollouts using the blue-green strategy. The dashboard at
-https://rollouts.kleinsorge.dev defaults to `kindle-weather`; use its namespace
-selector to switch to `flask`. An explicit default avoids the v1.10 UI loading
-indefinitely in the empty `argo-rollouts` namespace.
+`kindle-weather` uses Argo Rollouts with the blue-green strategy. The dashboard
+at https://rollouts.kleinsorge.dev defaults to its namespace.
 
-Flask uses `flask-cache` as its active Service and the private
-`flask-cache-preview` Service for validation. Its image is pinned to a digest,
-and readiness/startup probes prevent promotion before the app is listening.
-Both applications promote healthy previews automatically after 60 seconds and
-retain the previous revision for another 30 seconds.
-
-Weather follows the same process:
+During a rollout:
 The public `kindle-weather-service` remains on the active revision while the
 next revision is made available through the private
 `kindle-weather-preview` Service. After the preview is healthy, Rollouts waits
@@ -82,8 +73,41 @@ While a new revision is waiting for promotion, the port-forward above serves
 the preview revision at `http://localhost:8080`; the public hostname continues
 to serve the active revision.
 
-For Flask, use `kubectl argo rollouts get rollout flask-cache -n flask --watch`
-and `kubectl -n flask port-forward service/flask-cache-preview 8081:80`.
-The same `promote` and `abort` commands above apply with name `flask-cache` and
-namespace `flask`. For migration, create and verify the Rollout alongside the
-existing Deployment before allowing GitOps to prune the Deployment.
+### Istio weighted traffic demo
+
+The example at https://rollout-demo.kleinsorge.dev uses the existing Istio
+Gateway and Argo Rollouts' Gateway API traffic router. Change the pinned image
+in `apps/rollout-demo/app.yaml` from the blue demo image to the
+green image below, then commit. Argo CD syncs the new Rollout revision; Istio
+starts with 10% canary traffic and pauses. Promote one step to move to 50%,
+then 90%; each stage pauses for manual review before the next promotion.
+The Rollouts dashboard at https://rollouts.kleinsorge.dev is already scoped to
+`rollout-demo`; use its namespace selector to switch to `kindle-weather`.
+
+| Canary stage | Stable route weight | Canary route weight |
+| --- | ---: | ---: |
+| 10% | 90 | 10 |
+| 50% | 50 | 50 |
+| 90% | 10 | 90 |
+| Complete | 0 | 100 |
+
+Weights influence request distribution; a small number of refreshes will not
+produce an exact percentage split.
+
+```yaml
+image: argoproj/rollouts-demo:green@sha256:2f14f355179c729dadc64cd61a8a9ae2bcdfc56ad607aaf50200fce4396fc242
+```
+
+Watch the revision and route weights, then promote one step at a time:
+
+```shell
+kubectl argo rollouts get rollout rollout-demo -n rollout-demo --watch
+kubectl get httproute rollout-demo -n rollout-demo -o jsonpath='{range .spec.rules[0].backendRefs[*]}{.name}={.weight}{"\n"}{end}'
+kubectl argo rollouts promote rollout-demo -n rollout-demo
+```
+
+At each pause, open the demo and inspect the route weights. Promote again to
+advance each stage. The final 100% step completes the rollout. Restore the blue
+image digest in Git to run another demo. A rollout that fails to make progress
+past its deadline aborts automatically. Argo CD ignores only HTTPRoute backend
+weights, because the Rollouts controller owns them during a canary.

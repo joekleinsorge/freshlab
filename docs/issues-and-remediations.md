@@ -100,3 +100,51 @@ long-lived risk; add or update an entry here when a durable Git change is made.
 Record the triggering evidence, the deployed commit, verification performed,
 and any condition that prevents declaring the incident resolved. Never include
 credentials, access keys, or decrypted secret values.
+
+## 2026-11-03 validation and workload recovery
+
+Local manifest validation now supplies the Cilium policy schema from the version
+pinned by Ansible and the CRD schema from Kubernetes 1.36.0 OpenAPI. Generated
+custom-resource schemas accept Kubernetes' implicit `apiVersion`, `kind`, and
+`metadata` fields while retaining strict application-field validation. Dependency
+builds run on temporary chart copies so validation cannot remove vendored archives.
+An ignored local Node Feature Discovery lock still referenced 0.18.3; regenerating
+it with `helm dependency update system/node-feature-discovery` aligned it with the
+declared 0.19.0 dependency.
+
+Live checks found Frigate's direct media backup pending for more than two days:
+it must share metal3 with Frigate, but memory requests occupied 99% of that node.
+The prepared Argo CD controller request is 2 GiB per replica (previously 4 GiB),
+with the 8 GiB limit retained. Observed usage was approximately 1 GiB on the active
+controller and 42 MiB on the other replica. This releases scheduling capacity
+without changing PVCs, replica counts, backup retention, or stored data.
+
+qBittorrent's VPN passed an HTTPS request to a literal IP through a Netherlands
+exit, while DNS queries to its local resolver timed out. Internal tunnel reconnects
+continued without recovering DNS. The prepared Gluetun startup and liveness probes
+restart the sidecar after sustained failure; readiness still excludes an unhealthy
+VPN from service. Startup allows five minutes; liveness allows two minutes of
+failure before restarting.
+
+The two application configuration fixes were published as `95c83d5` after
+operator approval. Frigate media backup resumed on metal3. The failing CSI
+attacher was replaced; its replacement on metal1 is Ready without restarts.
+One Argo repo-server also had a crashing Kustomize binary whose checksum differed
+from the working replica. Replacing that Pod restored manifest generation.
+
+Further investigation found kernel memory-management corruption on metal0:
+invalid swap entries despite no active swap, invalid RSS counters, and runtime
+crashes in multiple workloads. At 11:11:10 EST, systemd logged a segmentation
+fault and froze execution, preventing Pod termination, SSH session setup, and
+service control despite the node lease still updating. The worker was cordoned
+with approval. A service restart could not reach systemd. The operator then
+approved a reboot of metal0 only, after flushing filesystem writes; all three
+control-plane members remained Ready. The underlying hardware or kernel cause
+of the corruption is not yet established. Preserve this distinction when
+assessing recovery; a successful reboot alone does not explain the corruption.
+
+Metal2 remains cordoned from earlier storage recovery. Its root filesystem has
+135 GiB available and the original 5,236,352 reserved ext4 blocks are restored.
+All four nodes report Ready. Confirm snapshot purge completion and current storage
+health before returning metal2 to scheduling. Re-run the smoke test and verify a
+fresh Frigate media backup after reconciliation before closing this incident.

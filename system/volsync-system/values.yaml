@@ -161,18 +161,6 @@ backups:
       schedule: "17 0,6,12,18 * * *"
       paused: false
       moverSecurityContext: *uid0
-    - namespace: mealie
-      pvc: mealie-data
-      schedule: "32 0,6,12,18 * * *"
-      paused: false
-      moverSecurityContext:
-        runAsUser: 1001
-        runAsGroup: 1001
-        runAsNonRoot: true
-        fsGroup: 1001
-        fsGroupChangePolicy: OnRootMismatch
-        seccompProfile:
-          type: RuntimeDefault
     - namespace: paperless
       pvc: paperless-data
       schedule: "47 0,6,12,18 * * *"
@@ -185,27 +173,10 @@ backups:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
-    - namespace: kitchenowl
-      pvc: kitchenowl-data
-      schedule: "2 1,7,13,19 * * *"
-      paused: false
-      moverSecurityContext: *uid0
-    - namespace: grocy
-      pvc: grocy-data
-      schedule: "17 1,7,13,19 * * *"
-      paused: false
-      moverSecurityContext:
-        runAsUser: 1001
-        runAsGroup: 1001
-        runAsNonRoot: true
-        fsGroup: 1001
-        fsGroupChangePolicy: OnRootMismatch
-        seccompProfile:
-          type: RuntimeDefault
     - namespace: freshrss
       pvc: freshrss-pvc
       schedule: "32 1,7,13,19 * * *"
-      paused: false
+      paused: true
       moverSecurityContext:
         runAsUser: 1001
         runAsGroup: 1001
@@ -342,5 +313,5 @@ backups:
     - namespace: uptime-kuma
       pvc: uptime-kuma-data
       schedule: "47 4,10,16,22 * * *"
-      paused: false
+      paused: true
       moverSecurityContext: *uid0
