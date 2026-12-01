@@ -1,0 +1,58 @@
+[
+  {
+    "name": "pods",
+    "title": "Pods",
+    "tab": "Resources",
+    "graphs": [
+      {
+        "name": "pod_cpu",
+        "title": "CPU (cores)",
+        "graphType": "line",
+        "metricName": "pod",
+        "queryExpression": "sum(rate(container_cpu_usage_seconds_total{namespace=\"{{.namespace}}\", pod=~\"{{.name}}\", container!=\"\", container!=\"POD\"}[5m])) by (pod)"
+      },
+      {
+        "name": "pod_memory",
+        "title": "Memory working set",
+        "graphType": "line",
+        "metricName": "pod",
+        "queryExpression": "sum(container_memory_working_set_bytes{namespace=\"{{.namespace}}\", pod=~\"{{.name}}\", container!=\"\", container!=\"POD\"}) by (pod)"
+      },
+      {
+        "name": "pod_restarts",
+        "title": "Container restarts",
+        "graphType": "line",
+        "metricName": "pod",
+        "queryExpression": "sum(kube_pod_container_status_restarts_total{namespace=\"{{.namespace}}\", pod=~\"{{.name}}\"}) by (pod)"
+      }
+    ]
+  },
+  {
+    "name": "containers",
+    "title": "Containers",
+    "tab": "Resources",
+    "graphs": [
+      {
+        "name": "container_cpu",
+        "title": "CPU (cores)",
+        "graphType": "line",
+        "metricName": "container",
+        "queryExpression": "sum(rate(container_cpu_usage_seconds_total{namespace=\"{{.namespace}}\", pod=~\"{{.name}}\", container!=\"\", container!=\"POD\"}[5m])) by (container)"
+      },
+      {
+        "name": "container_memory",
+        "title": "Memory working set",
+        "graphType": "line",
+        "metricName": "container",
+        "queryExpression": "sum(container_memory_working_set_bytes{namespace=\"{{.namespace}}\", pod=~\"{{.name}}\", container!=\"\", container!=\"POD\"}) by (container)"
+      },
+      {
+        "name": "container_throttling",
+        "title": "CPU throttled (s/s)",
+        "graphType": "line",
+        "metricName": "container",
+        "queryExpression": "sum(rate(container_cpu_cfs_throttled_seconds_total{namespace=\"{{.namespace}}\", pod=~\"{{.name}}\", container!=\"\", container!=\"POD\"}[5m])) by (container)"
+      }
+    ]
+  }
+]

@@ -73,6 +73,26 @@ While a new revision is waiting for promotion, the port-forward above serves
 the preview revision at `http://localhost:8080`; the public hostname continues
 to serve the active revision.
 
+### Argo CD UI extensions
+
+The Argo CD API server loads two UI extensions at start-up (see
+`server.extensions` in `system/argocd/values.yaml`):
+
+- **Rollout** (`argoproj-labs/rollout-extension`): selecting a Rollout
+  resource in an application shows a Rollout tab with its steps, revisions,
+  and analysis runs. Promote, abort, and restart are on the resource's Actions
+  menu, which Argo CD provides natively.
+- **Metrics** (`argoproj-labs/argocd-extension-metrics`): Pod, Deployment, and
+  Rollout resources get a Metrics tab with CPU, memory, restart, and
+  throttling graphs. The API server proxies these requests to the
+  `argocd-metrics-server` Deployment, which queries the kube-prometheus-stack
+  Prometheus. Graphs show "Metric unavailable" while Prometheus is down.
+  Dashboards are defined in `system/argocd/files/metrics-dashboard-rows.json`;
+  a config change rolls the metrics server automatically.
+
+The installer init containers download the extensions from GitHub, so an
+`argocd-server` pod cannot start without outbound access to GitHub.
+
 ### Istio weighted traffic demo
 
 The example at https://rollout-demo.kleinsorge.dev uses the existing Istio

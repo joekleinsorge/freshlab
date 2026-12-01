@@ -10,12 +10,22 @@ argo-cd:
       server.insecure: true
       controller.diff.server.side: false
       applicationsetcontroller.enable.progressive.syncs: true
+      # Lets the API server proxy UI extension requests to their backends
+      # (the metrics extension below).
+      server.enable.proxy.extension: true
     cm:
       # The MCP server uses a dedicated API-only account. Create its token
       # with `argocd account generate-token --account mcp` and store it in the
       # Secret referenced by argocdMcp.credentialsSecretName.
       accounts.mcp: apiKey
       kustomize.buildOptions: --enable-alpha-plugins --enable-exec
+      # Backend for the metrics UI extension; see argocdMetrics below.
+      extension.config: |
+        extensions:
+          - name: metrics
+            backend:
+              services:
+                - url: http://argocd-metrics-server.argocd.svc.cluster.local:9003
       oidc.config: |
         name: Dex
         issuer: https://dex.kleinsorge.dev
@@ -37,6 +47,7 @@ argo-cd:
       policy.csv: |
         g, freshlab-admins, role:admin
         g, mcp, role:readonly
+        p, role:readonly, extensions, invoke, metrics, allow
     scopes: '[groups, email]'
   server:
     replicas: 2
@@ -53,6 +64,32 @@ argo-cd:
         hajimari.io/appName: Argo CD
         hajimari.io/icon: simple-icons:kubernetes
       tls: true
+    # UI extensions are downloaded into the API server pods at start-up by
+    # the chart's argocd-extension-installer init containers.
+    extensions:
+      enabled: true
+      image:
+        tag: v1.1.0@sha256:6cc786ba4dc96ba81d5010fbf92adabef15aff89753a55e22b8d829cd8b6e2a8
+      resources:
+        requests:
+          cpu: 10m
+          memory: 32Mi
+        limits:
+          memory: 128Mi
+      extensionList:
+        # Rollout tab on Rollout resources: steps, revisions, analysis runs.
+        # Upstream publishes no checksum file for this release.
+        - name: extension-rollout
+          env:
+            - name: EXTENSION_URL
+              value: https://github.com/argoproj-labs/rollout-extension/releases/download/v0.4.1/extension.tar
+        # Metrics tab on Pod, Deployment and Rollout resources.
+        - name: extension-metrics
+          env:
+            - name: EXTENSION_URL
+              value: https://github.com/argoproj-labs/argocd-extension-metrics/releases/download/v1.1.1/extension.tar.gz
+            - name: EXTENSION_CHECKSUM_URL
+              value: https://github.com/argoproj-labs/argocd-extension-metrics/releases/download/v1.1.1/extension_checksums.txt
     resources:
       requests:
         cpu: 250m
@@ -219,6 +256,13 @@ argocdMcp:
   argocdBaseUrl: http://argocd-server.argocd.svc.cluster.local
   host: argocd-mcp.kleinsorge.dev
   gatewayAddress: 192.168.1.230
+# Backend for the Argo CD metrics UI extension. It queries the
+# kube-prometheus-stack Prometheus with the dashboards in
+# templates/metrics-server.yaml.
+argocdMetrics:
+  enabled: true
+  image: quay.io/argoprojlabs/argocd-extension-metrics:v1.1.1@sha256:5cf8c0cfc1bf813d93fc080590b21b941fb8769e20b272559b2a911cedc86c73
+  prometheusUrl: http://kube-prometheus-stack-prometheus.kube-prometheus-stack.svc.cluster.local:9090
 argocd-apps:
   projects:
     system:
