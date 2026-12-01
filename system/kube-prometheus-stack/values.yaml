@@ -242,21 +242,6 @@ kube-prometheus-stack:
       - name: Loki
         type: loki
         url: http://loki.loki:3100
-      - name: Tempo
-        type: tempo
-        url: http://tempo.tempo:3200
-        access: proxy
-        basicAuth: false
-        jsonData:
-          httpMethod: GET
-          serviceMap:
-            datasourceUid: prometheus
-          tracesToLogsV2:
-            datasourceUid: Loki
-            filterByTraceID: true
-            filterBySpanID: false
-          tracesToMetrics:
-            datasourceUid: prometheus
     grafana.ini:
       server:
         root_url: https://monitoring.kleinsorge.dev
@@ -360,7 +345,6 @@ kube-prometheus-stack:
                 - https://monitoring.kleinsorge.dev
                 - https://home.kleinsorge.dev
                 - https://kindle-weather.kleinsorge.dev
-                - https://kiali.kleinsorge.dev
                 - https://photos.kleinsorge.dev
                 - https://plex.kleinsorge.dev/identity
                 - https://speed.kleinsorge.dev

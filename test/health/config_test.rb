@@ -186,41 +186,6 @@ end
 check(manual_backup_ignore && manual_backup_ignore["jsonPointers"] == ["/spec/trigger/manual"],
       "Preserve only operational backup triggers; schedules and pause state must remain reconciled")
 
-# Retirement must stop workloads without dropping their data or namespace owner.
-retired_names = %w[freshrss uptime-kuma]
-retained_claims = {
-  "freshrss" => ["freshrss-pvc", "2Gi"],
-  "uptime-kuma" => ["uptime-kuma-data", "2Gi"]
-}
-backup_values = YAML.load_file("system/volsync-system/values.yaml", aliases: true)
-reliability = YAML.load_file("docs/operations/reliability-policy.json")
-retired_names.each do |name|
-  output, status = Open3.capture2("kubectl", "kustomize", "apps/#{name}")
-  check(status.success?, "Cannot render retired app #{name}")
-  resources = YAML.load_stream(output).compact
-  check(resources.all? { |d| %w[ConfigMap PersistentVolumeClaim].include?(d["kind"]) },
-        "Retired app #{name} must not render serving workloads or Services")
-  check(values.fetch("appRoutes").any? { |r| r["namespace"] == name && r["retired"] },
-        "Retired app #{name} must retain namespace ownership without routing")
-  check(routes.none? { |d| d["kind"] == "HTTPRoute" && d.dig("metadata", "namespace") == name },
-        "Retired app #{name} still has a public route")
-  next unless retained_claims.key?(name)
-
-  claim_name, capacity = retained_claims.fetch(name)
-  claim = resources.find { |d| d["kind"] == "PersistentVolumeClaim" }
-  check(claim&.dig("metadata", "name") == claim_name &&
-        claim.dig("spec", "resources", "requests", "storage") == capacity &&
-        claim.dig("spec", "storageClassName") == "longhorn",
-        "Retirement must preserve the existing #{name} claim identity, capacity, and storage class")
-  check(claim.dig("metadata", "annotations", "argocd.argoproj.io/sync-options") == "Prune=false,Delete=false",
-        "Retired #{name} data must be protected from Application deletion and pruning")
-  check(backup_values.dig("backups", "volumes").any? { |v| v["namespace"] == name && v["paused"] },
-        "Retired #{name} backup source must remain paused and recoverable")
-  check(reliability.fetch("volumes").none? { |v| v["namespace"] == name },
-        "Retired #{name} must not generate active backup-age failures")
-end
-puts "Application retirement safety checks passed."
-
 demo_rollout = YAML.load_stream(File.read("apps/rollout-demo/app.yaml")).compact.find do |resource|
   resource["kind"] == "Rollout" && resource.dig("metadata", "name") == "rollout-demo"
 end

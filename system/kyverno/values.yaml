@@ -12,3 +12,30 @@ kyverno:
     # than adding API load and a permanent crash loop. Admission, background,
     # and cleanup controllers remain enabled and enforce policy normally.
     enabled: false
+
+# User-app namespaces that should prefer the worker node over etcd nodes
+# (see templates/app-placement.yaml). Plex, Immich, Frigate, and qBittorrent
+# are left out: they move enough data that metal0's 100 Mbit/s link would
+# throttle them.
+workerPreferredNamespaces:
+  - autobrr
+  - budget
+  - disney-alerts
+  - excalidraw
+  - hajimari
+  - hermes
+  - kindle-weather
+  - kube-ops-view
+  - librespeed
+  - mqtt
+  - openfi
+  - paperless
+  - prowlarr
+  - radarr
+  - recyclarr
+  - remind
+  - rollout-demo
+  - romm
+  - seerr
+  - sonarr
+  - tautulli

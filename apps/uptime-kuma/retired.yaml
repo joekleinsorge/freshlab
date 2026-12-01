@@ -1,7 +1,0 @@
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: retired-application
-data:
-  status: retired
-  reason: "Removed from Freshlab; retained data requires explicit deletion."
