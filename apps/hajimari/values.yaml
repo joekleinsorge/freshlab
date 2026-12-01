@@ -25,20 +25,26 @@ hajimari:
     title: Home
     lightTheme: chalk
     darkTheme: horizon
-    showGreeting: false
-    showAppGroups: true
-    showAppUrls: false
-    showAppInfo: false
-    showAppStatus: false
-    showGlobalBookmarks: false
-    defaultSearchProvider: ''
-    searchProviders: []
-    groups: []
     customThemes:
       - name: danger
         backgroundColor: '#0c0e0c'
         primaryColor: '#eaebea'
         accentColor: '#d8323c'
+    showSearch: false
+    showGreeting: false
+    showApps: true
+    showAppGroups: true
+    showAppUrls: false
+    showAppInfo: true
+    showAppStatus: true
+    defaultAppIcon: mdi:application
+    showBookmarks: true
+    showGlobalBookmarks: false
+    showBookmarkGroups: false
+    alwaysTargetBlank: false
+    defaultSearchProvider: ''
+    searchProviders: []
+    bookmarks: []
     defaultEnable: false
     namespaceSelector:
       matchNames:
