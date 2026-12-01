@@ -47,7 +47,7 @@ end
 
 docs = documents(command("helm", "template", "argo-workflows-ops", "system/argo-workflows-ops", "-n", "argocd"))
 drills = docs.select { |d| d["kind"] == "CronWorkflow" }
-check(drills.length == 3, "Expected three declared application restore drills")
+check(drills.length == 2, "Expected two declared application restore drills (Paperless, Immich)")
 drills.each do |drill|
   resources = workflow_resources(drill)
   pvc = resources.find { |d| d["kind"] == "PersistentVolumeClaim" }
