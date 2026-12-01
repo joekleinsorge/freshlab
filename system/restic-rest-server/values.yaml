@@ -13,7 +13,6 @@ backupNamespaces:
   - autobrr
   - bazarr
   - disney-alerts
-  - freshrss
   - frigate
   - hermes
   - immich
@@ -28,4 +27,3 @@ backupNamespaces:
   - seerr
   - sonarr
   - tautulli
-  - uptime-kuma

@@ -1,9 +1,0 @@
-dependencies:
-- name: opentelemetry-operator
-  repository: https://open-telemetry.github.io/opentelemetry-helm-charts
-  version: 0.126.0
-- name: opentelemetry-collector
-  repository: https://open-telemetry.github.io/opentelemetry-helm-charts
-  version: 0.176.0
-digest: sha256:439c69e1db04f76de1bd498b035bb76bc72b91b6aafdb581382c5377a1b0d445
-generated: "2026-10-15T15:42:28.370253-04:00"
