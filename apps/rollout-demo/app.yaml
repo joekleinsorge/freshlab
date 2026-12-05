@@ -43,7 +43,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: rollout-demo
-          image: argoproj/rollouts-demo:blue@sha256:3225193a6415b14b3fcdd160c40248b2bfd62f8c77326480559b91a41ced6e20
+          image: argoproj/rollouts-demo:blue@sha256:5af2465e60c4fe50e6761a2546b6201507f006df2595b68b3250f3302dde4a98
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
