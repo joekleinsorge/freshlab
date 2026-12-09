@@ -127,11 +127,23 @@ spec:
         - alert: FreshlabLonghornVolumeFaulted
           expr: max by (volume, pvc, pvc_namespace) (longhorn_volume_robustness{state="faulted"}) == 1
           for: 2m
+          # The metric comes from the Longhorn manager on the volume's node; when
+          # that pod is evicted the series vanishes and the alert would resolve
+          # while the volume is still faulted (NODE-004).
+          keep_firing_for: 1h
           labels:
             severity: critical
           annotations:
             summary: "Longhorn volume {{ `{{ $labels.pvc_namespace }}` }}/{{ `{{ $labels.pvc }}` }} is faulted"
             description: "The volume is unavailable or at immediate risk of data loss."
+        - alert: FreshlabLonghornManagerMissing
+          expr: max by (namespace, daemonset) (kube_daemonset_status_number_unavailable{namespace="longhorn", daemonset="longhorn-manager"}) > 0
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: "A Longhorn manager pod is not running on {{ `{{ $value }}` }} node(s)"
+            description: "Volumes whose replicas or engines are on that node are unmanaged and stop reporting health, so a faulted volume there can go unalerted. Check the node for DiskPressure or MemoryPressure evictions (NODE-004)."
         - alert: FreshlabLonghornDiskUnschedulable
           expr: longhorn_disk_status{condition="schedulable"} == 0
           for: 5m
@@ -244,3 +256,13 @@ spec:
           annotations:
             summary: "Longhorn physical usage exceeds 150% of the nominal volume size"
             description: "Review retained snapshots, purge progress, trim, and host headroom before increasing capacity."
+    - name: freshlab.backups
+      rules:
+        - alert: FreshlabBackupStale
+          expr: (time() - max by (namespace, name) (freshlab_volsync_source_last_sync_timestamp_seconds)) > 26 * 3600
+          for: 30m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Backup {{ `{{ $labels.namespace }}` }}/{{ `{{ $labels.name }}` }} has not succeeded in {{ `{{ $value | humanizeDuration }}` }}"
+            description: "The VolSync ReplicationSource has no successful sync for over a day (sources run every 6 hours). It may be paused (spec.paused), stuck in progress, or failing; check its status and mover job. Frigate media went 10 days without a backup this way (NODE-004)."
