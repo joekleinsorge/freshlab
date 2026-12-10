@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Reject new Trivy configuration findings and findings in changed source files."""
+"""Reject new Trivy configuration findings and findings in changed source files.
+
+Findings in a vendored Helm chart can be accepted only through a reviewed
+exceptions file (--exceptions). Each exception names the chart archive and its
+SHA-256, so a chart upgrade invalidates it and the findings need review again.
+"""
 import argparse
 from collections import Counter
 import hashlib
@@ -56,19 +61,75 @@ def assess(previous, current, previous_root, current_root):
     return after - before, after & before
 
 
+def load_exceptions(document, root):
+    """Return the accepted counts per (target, rule, archive digest), and warnings."""
+    entries = document.get('exceptions')
+    if not isinstance(entries, list):
+        raise ValueError('Exceptions file needs an "exceptions" list')
+    root = root.resolve()
+    allowed, warnings = Counter(), []
+    for entry in entries:
+        archive = (root / entry['archive']).resolve()
+        if not archive.is_relative_to(root) or archive.suffix != '.tgz':
+            raise ValueError(f'Exception must name a vendored chart archive: {entry["archive"]}')
+        reasons = entry['reasons']
+        if not entry.get('reviewed') or not isinstance(reasons, dict):
+            raise ValueError(f'Exception for {entry["archive"]} needs a review date and reasons')
+        if not archive.is_file():
+            warnings.append(f'{entry["archive"]} no longer exists; remove its exception')
+            continue
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        if digest != entry['sha256']:
+            warnings.append(f'{entry["archive"]} changed since its exception was reviewed; '
+                            'its findings are no longer accepted')
+            continue
+        chart_dir = archive.parent
+        for finding in entry['findings']:
+            target = (root / finding['target']).resolve()
+            if not target.is_relative_to(chart_dir) or not str(reasons.get(finding['id'], '')).strip():
+                raise ValueError(f'Exception finding must sit in {entry["archive"]} and have a reason: {finding}')
+            if not isinstance(finding['count'], int) or finding['count'] < 1:
+                raise ValueError(f'Exception count must be a positive integer: {finding}')
+            allowed[(target.relative_to(root).as_posix(), finding['id'], digest)] += finding['count']
+    return allowed, warnings
+
+
+def apply_exceptions(regressions, allowed):
+    """Split regressions into those still failing and those an exception accepts."""
+    budget, failing, accepted = Counter(allowed), Counter(), Counter()
+    for key in sorted(regressions):
+        target, ident, _, digest = key
+        take = min(regressions[key], budget[(target, ident, digest)])
+        budget[(target, ident, digest)] -= take
+        if take:
+            accepted[key] = take
+        if regressions[key] > take:
+            failing[key] = regressions[key] - take
+    return failing, accepted
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('baseline', type=Path)
     parser.add_argument('current', type=Path)
     parser.add_argument('--base-root', type=Path, required=True)
     parser.add_argument('--head-root', type=Path, required=True)
+    parser.add_argument('--exceptions', type=Path,
+                        help='reviewed exceptions for vendored chart findings (read from the head checkout)')
     args = parser.parse_args()
     try:
         regressions, existing = assess(json.loads(args.baseline.read_text()),
                                       json.loads(args.current.read_text()), args.base_root, args.head_root)
+        allowed, warnings = Counter(), []
+        if args.exceptions:
+            allowed, warnings = load_exceptions(json.loads(args.exceptions.read_text()), args.head_root)
+        regressions, accepted = apply_exceptions(regressions, allowed)
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise SystemExit(f'Configuration scan could not be verified: {error}') from error
+    for warning in warnings:
+        print(f'Warning: {warning}')
     print(f'Existing findings in byte-identical files: {sum(existing.values())}')
+    print(f'New findings accepted by reviewed exceptions: {sum(accepted.values())}')
     print(f'New findings or findings in changed files: {sum(regressions.values())}')
     for (target, ident, message, _), count in sorted(regressions.items()):
         print(f'{target}: {ident}: {message} (count={count})')

@@ -1,0 +1,145 @@
+{
+  "_about": "Reviewed Trivy configuration findings accepted by the supply-chain gate (scripts/check-config-regressions.py). Each entry is bound to a vendored chart archive's SHA-256: upgrading the chart invalidates it, and the new chart's findings must be reviewed and listed again. Only vendored charts can be excepted; fix findings in our own manifests instead.",
+  "exceptions": [
+    {
+      "archive": "system/kargo/charts/kargo-1.12.7.tgz",
+      "sha256": "b3bc091c9d19aa549b8244bdfe2fa28c79358e31e0380924bdf94d18f8b65f92",
+      "reviewed": "2026-12-10",
+      "reasons": {
+        "KSV-0014": "Upstream Kargo templates do not set readOnlyRootFilesystem. Trivy scans the raw templates, so values cannot change the finding.",
+        "KSV-0118": "Same cause as KSV-0014: the upstream templates set no securityContext, and Trivy scans them raw. Revisit once Kargo runs: check its pods' effective user and harden through chart values where supported.",
+        "KSV-0041": "Kargo manages Git and registry credentials as Secrets in project namespaces, so its controllers and the project admin/secrets-reader roles need Secret access by design.",
+        "KSV-0045": "Kargo's own roles use wildcard verbs on Kargo-owned resources (Stages, Freight, Promotions); this is how the upstream chart defines them.",
+        "KSV-0050": "The management controller and webhook server create and bind per-project Roles, and kargo-project-admin delegates them; this is Kargo's project RBAC model.",
+        "KSV-0109": "False positive: the key is the SECRET_MANAGEMENT_ENABLED feature flag, not a stored secret."
+      },
+      "findings": [
+        {
+          "target": "system/kargo/charts/kargo/templates/api/configmap.yaml",
+          "id": "KSV-0109",
+          "count": 1
+        },
+        {
+          "target": "system/kargo/charts/kargo/templates/api/deployment.yaml",
+          "id": "KSV-0014",
+          "count": 1
+        },
+        {
+          "target": "system/kargo/charts/kargo/templates/api/deployment.yaml",
+          "id": "KSV-0118",
+          "count": 2
+        },
+        {
+          "target": "system/kargo/charts/kargo/templates/api/roles.yaml",
+          "id": "KSV-0045",
+          "count": 1
+        },
+        {
+          "target": "system/kargo/charts/kargo/templates/common/cluster-roles.yaml",
+          "id": "KSV-0041",
+          "count": 2
+        },
+        {
+          "target": "system/kargo/charts/kargo/templates/common/cluster-roles.yaml",
+          "id": "KSV-0045",
+          "count": 2
+        },
+        {
+          "target": "system/kargo/charts/kargo/templates/common/cluster-roles.yaml",
+          "id": "KSV-0050",
+          "count": 1
+        },
+        {
+          "target": "system/kargo/charts/kargo/templates/controller/cluster-roles.yaml",
+          "id": "KSV-0041",
+          "count": 1
+        },
+        {
+          "target": "system/kargo/charts/kargo/templates/controller/deployment.yaml",
+          "id": "KSV-0014",
+          "count": 1
+        },
+        {
+          "target": "system/kargo/charts/kargo/templates/controller/deployment.yaml",
+          "id": "KSV-0118",
+          "count": 2
+        },
+        {
+          "target": "system/kargo/charts/kargo/templates/garbage-collector/cron-job.yaml",
+          "id": "KSV-0014",
+          "count": 1
+        },
+        {
+          "target": "system/kargo/charts/kargo/templates/garbage-collector/cron-job.yaml",
+          "id": "KSV-0118",
+          "count": 2
+        },
+        {
+          "target": "system/kargo/charts/kargo/templates/kubernetes-webhooks-server/cluster-role.yaml",
+          "id": "KSV-0041",
+          "count": 1
+        },
+        {
+          "target": "system/kargo/charts/kargo/templates/kubernetes-webhooks-server/cluster-role.yaml",
+          "id": "KSV-0045",
+          "count": 2
+        },
+        {
+          "target": "system/kargo/charts/kargo/templates/kubernetes-webhooks-server/cluster-role.yaml",
+          "id": "KSV-0050",
+          "count": 1
+        },
+        {
+          "target": "system/kargo/charts/kargo/templates/kubernetes-webhooks-server/deployment.yaml",
+          "id": "KSV-0014",
+          "count": 1
+        },
+        {
+          "target": "system/kargo/charts/kargo/templates/kubernetes-webhooks-server/deployment.yaml",
+          "id": "KSV-0118",
+          "count": 2
+        },
+        {
+          "target": "system/kargo/charts/kargo/templates/management-controller/cluster-roles.yaml",
+          "id": "KSV-0041",
+          "count": 1
+        },
+        {
+          "target": "system/kargo/charts/kargo/templates/management-controller/cluster-roles.yaml",
+          "id": "KSV-0045",
+          "count": 2
+        },
+        {
+          "target": "system/kargo/charts/kargo/templates/management-controller/cluster-roles.yaml",
+          "id": "KSV-0050",
+          "count": 1
+        },
+        {
+          "target": "system/kargo/charts/kargo/templates/management-controller/deployment.yaml",
+          "id": "KSV-0014",
+          "count": 1
+        },
+        {
+          "target": "system/kargo/charts/kargo/templates/management-controller/deployment.yaml",
+          "id": "KSV-0118",
+          "count": 2
+        },
+        {
+          "target": "system/kargo/charts/kargo/templates/shared-resources-namespace/roles.yaml",
+          "id": "KSV-0045",
+          "count": 1
+        },
+        {
+          "target": "system/kargo/charts/kargo/templates/system-resources-namespace/roles.yaml",
+          "id": "KSV-0045",
+          "count": 1
+        },
+        {
+          "target": "system/kargo/charts/kargo/templates/users/roles.yaml",
+          "id": "KSV-0045",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}

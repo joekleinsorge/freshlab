@@ -71,3 +71,85 @@ class ConfigRegressionTest(unittest.TestCase):
             self.assertEqual(first, module.source_digest(root, target))
             archive(b'changed workload')
             self.assertNotEqual(first, module.source_digest(root, target))
+
+
+class ConfigExceptionTest(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name)
+        charts = self.root / 'system/example/charts'
+        charts.mkdir(parents=True)
+        self.archive = charts / 'example-1.0.tgz'
+        self.write_archive(b'workload')
+        self.target = 'system/example/charts/example/templates/deployment.yaml'
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def write_archive(self, content):
+        with tarfile.open(self.archive, 'w:gz') as output:
+            member = tarfile.TarInfo('example/templates/deployment.yaml')
+            member.size = len(content)
+            output.addfile(member, io.BytesIO(content))
+
+    def report(self, count):
+        problem = {'ID': 'KSV-0014', 'Message': 'writable root', 'Severity': 'HIGH', 'Status': 'FAIL'}
+        return {'SchemaVersion': 2, 'Results': [{'Target': self.target, 'Misconfigurations': [problem] * count}]}
+
+    def exceptions(self, count=1, **overrides):
+        entry = {'archive': 'system/example/charts/example-1.0.tgz',
+                 'sha256': module.hashlib.sha256(self.archive.read_bytes()).hexdigest(),
+                 'reviewed': '2026-12-10', 'reasons': {'KSV-0014': 'upstream template'},
+                 'findings': [{'target': self.target, 'id': 'KSV-0014', 'count': count}]}
+        entry.update(overrides)
+        return {'exceptions': [entry]}
+
+    def regressions(self, count):
+        empty = {'SchemaVersion': 2, 'Results': []}
+        added, _ = module.assess(empty, self.report(count), self.root, self.root)
+        return added
+
+    def test_reviewed_findings_are_accepted_up_to_their_count(self):
+        allowed, warnings = module.load_exceptions(self.exceptions(count=2), self.root)
+        self.assertFalse(warnings)
+        failing, accepted = module.apply_exceptions(self.regressions(2), allowed)
+        self.assertFalse(failing)
+        self.assertEqual(sum(accepted.values()), 2)
+        failing, accepted = module.apply_exceptions(self.regressions(3), allowed)
+        self.assertEqual(sum(failing.values()), 1)
+
+    def test_a_changed_chart_invalidates_its_exception(self):
+        exceptions = self.exceptions()
+        self.write_archive(b'upgraded workload')
+        allowed, warnings = module.load_exceptions(exceptions, self.root)
+        self.assertTrue(warnings)
+        failing, _ = module.apply_exceptions(self.regressions(1), allowed)
+        self.assertEqual(sum(failing.values()), 1)
+
+    def test_other_rules_and_files_are_not_covered(self):
+        allowed, _ = module.load_exceptions(self.exceptions(), self.root)
+        report = self.report(1)
+        report['Results'][0]['Misconfigurations'][0]['ID'] = 'KSV-0017'
+        added, _ = module.assess({'SchemaVersion': 2, 'Results': []}, report, self.root, self.root)
+        failing, _ = module.apply_exceptions(added, allowed)
+        self.assertEqual(sum(failing.values()), 1)
+
+    def test_malformed_exceptions_are_rejected(self):
+        bad = [
+            self.exceptions(reasons={}),
+            self.exceptions(reviewed=''),
+            self.exceptions(archive='apps/plain.yaml'),
+            self.exceptions(findings=[{'target': 'apps/app.yaml', 'id': 'KSV-0014', 'count': 1}]),
+            self.exceptions(findings=[{'target': self.target, 'id': 'KSV-0014', 'count': 0}]),
+            {'exceptions': {}},
+        ]
+        for document in bad:
+            with self.subTest(document=document), self.assertRaises((ValueError, KeyError)):
+                module.load_exceptions(document, self.root)
+
+    def test_repository_exceptions_match_their_archives(self):
+        repo = Path(__file__).resolve().parents[2]
+        document = module.json.loads((repo / '.github/config-exceptions.json').read_text())
+        allowed, warnings = module.load_exceptions(document, repo)
+        self.assertFalse(warnings, 'An excepted chart changed: review its findings and update the digest')
+        self.assertTrue(allowed)
