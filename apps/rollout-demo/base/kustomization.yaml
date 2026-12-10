@@ -7,3 +7,4 @@ resources:
   - analysis.yaml
   - networking.yaml
   - observability.yaml
+  - portal-access.yaml

@@ -112,3 +112,12 @@ canary back to stable. The setup checklist and demo scripts are in
 
 Argo CD ignores only the `rollout-demo` HTTPRoute backend weights, because the
 Rollouts controller owns them during a canary.
+
+### Rollout portal
+
+https://deploy.kleinsorge.dev (no login, like the Rollouts dashboard) puts each Kargo pipeline and its live canary on one page: steps,
+traffic split, analysis results, and buttons to pause, resume, skip a step,
+promote fully, abort, retry, promote Freight, or roll back to the previous
+Freight. Rollbacks and promotions go through Kargo, so they land in Git.
+Pipelines are listed in `platform/rollout-portal/config.json`; each grants the
+portal a narrow Role. See `images/rollout-portal/README.md`.

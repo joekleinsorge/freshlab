@@ -1,0 +1,26 @@
+{
+  "kargoURL": "https://kargo.kleinsorge.dev",
+  "argocdURL": "https://argocd.kleinsorge.dev",
+  "apps": [
+    {
+      "name": "rollout-demo",
+      "project": "kargo-rollout-demo",
+      "stages": [
+        {
+          "name": "dev",
+          "namespace": "rollout-demo-dev",
+          "rollout": "rollout-demo",
+          "argocdApp": "rollout-demo-dev",
+          "url": "https://rollout-demo-dev.kleinsorge.dev"
+        },
+        {
+          "name": "prod",
+          "namespace": "rollout-demo",
+          "rollout": "rollout-demo",
+          "argocdApp": "rollout-demo",
+          "url": "https://rollout-demo.kleinsorge.dev"
+        }
+      ]
+    }
+  ]
+}

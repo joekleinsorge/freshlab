@@ -125,6 +125,8 @@ appRoutes:
   - {namespace: qbittorrent, name: qbittorrent, hostname: qbittorrent.kleinsorge.dev, service: qbittorrent, port: 8080, dataplaneMode: none, protected: true}
   - {namespace: radarr, name: radarr, hostname: radarr.kleinsorge.dev, service: radarr, port: 7878, dataplaneMode: none, protected: true}
   - {namespace: romm, name: romm, hostname: romm.kleinsorge.dev, service: romm, port: 80}
+  # Rollout controls with no login, like the Argo Rollouts dashboard.
+  - {namespace: rollout-portal, name: rollout-portal, hostname: deploy.kleinsorge.dev, service: rollout-portal, port: 80}
   # Seerr is scaled to zero. Restore its route here when re-enabling the app.
   - {namespace: sonarr, name: sonarr, hostname: sonarr.kleinsorge.dev, service: sonarr, port: 8989, dataplaneMode: none, protected: true}
   - {namespace: tautulli, name: tautulli, hostname: tautulli.kleinsorge.dev, service: tautulli, port: 8181, dataplaneMode: none, protected: true}

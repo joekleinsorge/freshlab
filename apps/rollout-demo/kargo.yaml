@@ -149,6 +149,40 @@ spec:
       - name: namespace
         value: rollout-demo
 ---
+# Lets the rollout portal (platform/rollout-portal) show this pipeline and
+# create Promotions, including rollbacks to earlier Freight. Kargo's webhook
+# requires the custom `promote` verb on the target Stage.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: rollout-portal
+  namespace: kargo-rollout-demo
+rules:
+  - apiGroups: [kargo.akuity.io]
+    resources: [stages]
+    resourceNames: [dev, prod]
+    verbs: [get, promote]
+  - apiGroups: [kargo.akuity.io]
+    resources: [freights]
+    verbs: [get, list]
+  - apiGroups: [kargo.akuity.io]
+    resources: [promotions]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rollout-portal
+  namespace: kargo-rollout-demo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: rollout-portal
+subjects:
+  - kind: ServiceAccount
+    name: rollout-portal
+    namespace: rollout-portal
+---
 # Post-promotion check for a whole Stage, after its Rollout has finished:
 # every pod in the namespace is now the promoted version, so this measures the
 # release as users see it. Kargo runs it through the Argo Rollouts controller.

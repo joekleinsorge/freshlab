@@ -1,0 +1,38 @@
+# Lets the rollout portal (platform/rollout-portal) show and steer this
+# stage's canary: read the Rollout and its analysis, pause / resume / skip /
+# promote / abort it, and leave an Event saying who did so.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: rollout-portal
+rules:
+  - apiGroups: [argoproj.io]
+    resources: [rollouts]
+    resourceNames: [rollout-demo]
+    verbs: [get, patch]
+  - apiGroups: [argoproj.io]
+    resources: [rollouts/status]
+    resourceNames: [rollout-demo]
+    verbs: [patch]
+  - apiGroups: [argoproj.io]
+    resources: [analysisruns]
+    verbs: [get, list]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [list]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [list, create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rollout-portal
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: rollout-portal
+subjects:
+  - kind: ServiceAccount
+    name: rollout-portal
+    namespace: rollout-portal

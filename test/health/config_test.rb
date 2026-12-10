@@ -1,5 +1,6 @@
 require "yaml"
 require "open3"
+require "json"
 
 def render(path)
   output, status = Open3.capture2("helm", "template", File.basename(path), path, "-n", File.basename(path))
@@ -314,3 +315,57 @@ check(promote_keys == %w[images.0.newName images.0.digest],
 check(bootstrap_namespaces.any? { |n| n["kind"] == "Namespace" && n.dig("metadata", "name") == "kargo-rollout-demo" },
       "freshlab-secrets must own the kargo-rollout-demo namespace that holds its Git credentials")
 puts "Rollout demo canary and Kargo pipeline checks passed."
+
+# The rollout portal acts on Rollouts and creates Kargo Promotions with no
+# login (by choice, like the Rollouts dashboard), so its rights and network
+# exposure must stay narrow.
+output, status = Open3.capture2("kubectl", "kustomize", "platform/rollout-portal")
+check(status.success?, "Rollout portal must render")
+portal = YAML.load_stream(output).compact
+portal_find = ->(kind, name) { portal.find { |r| r["kind"] == kind && r.dig("metadata", "name").to_s.start_with?(name) } }
+portal_deploy = portal_find.call("Deployment", "rollout-portal")
+portal_image = portal_deploy.dig("spec", "template", "spec", "containers", 0, "image")
+check(portal_image.include?("@sha256:"), "Rollout portal image must be pinned by digest")
+check(!portal_image.end_with?("0" * 64) || portal_deploy.dig("spec", "replicas") == 0,
+      "Publish the rollout portal image and pin its digest before scaling it up")
+portal_args = portal_deploy.dig("spec", "template", "spec", "containers", 0, "args")
+check(portal_args.include?("-auth=none"),
+      "Rollout portal runs without login; -auth=proxy would trust headers any visitor can send")
+portal_policy = portal_find.call("NetworkPolicy", "rollout-portal-ingress")
+portal_sources = portal_policy.dig("spec", "ingress").flat_map { |rule| rule["from"] }
+check(portal_sources.filter_map { |s| s.dig("namespaceSelector", "matchLabels", "kubernetes.io/metadata.name") } == ["istio-system"] &&
+        portal_sources.all? { |s| s["namespaceSelector"] || s["ipBlock"] },
+      "Only the shared Gateway (and node probes) may reach the rollout portal")
+check(!portal.any? { |r| %w[ClusterRole ClusterRoleBinding].include?(r["kind"]) },
+      "Rollout portal must not carry cluster-wide RBAC")
+portal_route = values.fetch("appRoutes").find { |r| r["namespace"] == "rollout-portal" }
+portal_http = routes.find { |d| d["kind"] == "HTTPRoute" && d.dig("metadata", "namespace") == "rollout-portal" }
+check(portal_http&.dig("spec", "hostnames") == [portal_route&.dig("hostname")] &&
+        portal_http.dig("spec", "rules", 0, "backendRefs", 0, "name") == "rollout-portal",
+      "Rollout portal must be served by the Istio route chart at its appRoutes hostname")
+platform_project = argo.find { |d| d["kind"] == "AppProject" && d.dig("metadata", "name") == "platform" }
+check(platform_project&.dig("spec", "destinations")&.any? { |d| d["namespace"] == "rollout-portal" },
+      "The platform AppProject must allow the rollout-portal namespace")
+
+portal_config = JSON.parse(portal_find.call("ConfigMap", "rollout-portal-config").dig("data", "config.json"))
+portal_config.fetch("apps").each do |app|
+  app.fetch("stages").each do |stage|
+    dir = demo_stages.key?(stage["namespace"]) ? "apps/#{stage['namespace']}" : nil
+    check(dir, "Rollout portal stage #{stage['namespace']} has no known manifests to grant access")
+    rendered = YAML.load_stream(Open3.capture2("kubectl", "kustomize", dir).first).compact
+    # Argo CD places namespace-less objects in the stage's namespace; the prod
+    # render also holds the Kargo project's Role of the same name.
+    local = ->(r) { [nil, stage["namespace"]].include?(r.dig("metadata", "namespace")) }
+    role = rendered.find { |r| r["kind"] == "Role" && r.dig("metadata", "name") == "rollout-portal" && local.call(r) }
+    check(role && role["rules"].any? { |rule| rule["resources"] == ["rollouts/status"] && rule["resourceNames"] == [stage["rollout"]] },
+          "#{stage['namespace']} must grant the rollout portal its Rollout #{stage['rollout']} only")
+    binding = rendered.find { |r| r["kind"] == "RoleBinding" && r.dig("metadata", "name") == "rollout-portal" && local.call(r) }
+    check(binding&.dig("subjects") == [{"kind" => "ServiceAccount", "name" => "rollout-portal", "namespace" => "rollout-portal"}],
+          "#{stage['namespace']} must bind the rollout portal ServiceAccount")
+  end
+  kargo_role = kargo.find { |r| r["kind"] == "Role" && r.dig("metadata", "name") == "rollout-portal" && r.dig("metadata", "namespace") == app["project"] }
+  promote_rule = kargo_role&.dig("rules")&.find { |rule| rule["resources"] == ["stages"] }
+  check(promote_rule && promote_rule["verbs"].include?("promote") && promote_rule["resourceNames"].sort == app["stages"].map { |s| s["name"] }.sort,
+        "#{app['project']} must let the rollout portal promote exactly its configured Stages")
+end
+puts "Rollout portal exposure and RBAC checks passed."

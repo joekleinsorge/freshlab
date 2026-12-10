@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rollout portal</title>
+<link rel="stylesheet" href="app.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <h1>Rollout portal</h1>
+  <select id="app-select" aria-label="App"></select>
+  <span class="grow"></span>
+  <a id="kargo-link" target="_blank" rel="noopener">Kargo</a>
+  <span id="me" class="muted"></span>
+</header>
+<main>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <section class="card">
+    <h2>Pipeline</h2>
+    <div id="pipeline" class="pipeline"></div>
+  </section>
+  <section class="card" id="stage"></section>
+  <section class="card">
+    <h2>Freight</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Version</th><th>Alias</th><th>Discovered</th><th>Verified in</th><th>Running in</th></tr></thead>
+        <tbody id="freight"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+</body>
+</html>
