@@ -1,5 +1,5 @@
-# Pinned digest for the OpenFI build 10a9ba6 (transaction imports and kept destinations).
-image: "ghcr.io/joekleinsorge/openfi@sha256:42a7376a949a95f6f910aa6d8a272b59497bb5bea874dbdd7d2ba16e961317d4"
+# Pinned digest for the OpenFI build d668a5c (Spending Review redesign and light default).
+image: "ghcr.io/joekleinsorge/openfi@sha256:c998407135db5cd113a22c638dd67e45956a8fdf8f14f3bbcaca46e25d42cecc"
 imagePullSecrets: []
 storageClass: longhorn
 storageSize: 2Gi
