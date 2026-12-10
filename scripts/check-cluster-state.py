@@ -46,6 +46,38 @@ def retained_head_parent(snapshot, volume, engines):
     return False
 
 
+def deletion_pending_until_attach(snapshot, volume, engines, now, max_age_hours):
+    """Recognize a snapshot deletion Longhorn defers until a detached volume attaches.
+
+    Backups take a short-lived snapshot of every protected volume, including
+    those of apps scaled to zero. When the volume detaches, the deletion waits
+    with the same "upgrading from image  to ..." message, because a stopped
+    engine reports no running image. The next backup attaches the volume and
+    finishes it, so a deletion older than the backup interval is still a fault.
+    """
+    deleting = snapshot.get("metadata", {}).get("deletionTimestamp")
+    if not deleting or volume.get("status", {}).get("state") != "detached":
+        return False
+    try:
+        if (now - timestamp(deleting)).total_seconds() > max_age_hours * 3600:
+            return False
+    except (TypeError, ValueError):
+        return False
+    image = volume.get("spec", {}).get("image")
+    if not image or image != volume.get("status", {}).get("currentImage"):
+        return False
+    for engine in engines:
+        spec, current = engine.get("spec", {}), engine.get("status", {})
+        if spec.get("volumeName") != snapshot.get("spec", {}).get("volume"):
+            continue
+        expected = (f"snapshot deletion delayed: volume engine {engine['metadata']['name']} "
+                    f"is upgrading from image  to {image}")
+        if (spec.get("image") == image and current.get("currentState") == "stopped"
+                and snapshot.get("status", {}).get("error") == expected):
+            return True
+    return False
+
+
 def assess(state, policy, now):
     failures = []
     nodes = {n["metadata"]["name"]: n for n in state["nodes"]}
@@ -59,7 +91,7 @@ def assess(state, policy, now):
     claims = {(p["metadata"]["namespace"], p["metadata"]["name"]): p for p in state["pvc"]}
     volumes = {v["metadata"]["name"]: v for v in state["volumes.longhorn.io"]}
     sources = {(s["metadata"]["namespace"], s["metadata"]["name"]): s for s in state["replicationsources.volsync.backube"]}
-    required_volumes = set()
+    required_volumes = {}
     for item in policy["volumes"]:
         key = (item["namespace"], item["pvc"])
         label = "/".join(key)
@@ -68,7 +100,7 @@ def assess(state, policy, now):
             failures.append(f"Required PVC {label} is missing or unbound")
             continue
         volume_name = claim.get("spec", {}).get("volumeName")
-        required_volumes.add(volume_name)
+        required_volumes[volume_name] = item["max_backup_age_hours"]
         volume = volumes.get(volume_name, {})
         minimum = item["min_replicas"]
         if volume.get("spec", {}).get("numberOfReplicas", 0) < minimum:
@@ -108,8 +140,11 @@ def assess(state, policy, now):
         error = snapshot.get("status", {}).get("error")
         volume_name = snapshot.get("spec", {}).get("volume")
         active = volumes.get(volume_name, {}).get("status", {}).get("state") == "attached"
+        volume = volumes.get(volume_name, {})
         if (error and (active or volume_name in required_volumes)
-                and not retained_head_parent(snapshot, volumes.get(volume_name, {}), state["engines.longhorn.io"])):
+                and not retained_head_parent(snapshot, volume, state["engines.longhorn.io"])
+                and not (volume_name in required_volumes and deletion_pending_until_attach(
+                    snapshot, volume, state["engines.longhorn.io"], now, required_volumes[volume_name]))):
             failures.append(f"Snapshot {snapshot['metadata']['name']}: {error}")
     for engine in state["engines.longhorn.io"]:
         for purge in (engine.get("status", {}).get("purgeStatus") or {}).values():
