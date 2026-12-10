@@ -22,21 +22,10 @@ Deleting a namespace deletes its PVCs and, with the `longhorn` StorageClass's
 `Delete` reclaim policy, the underlying volume data. Restic repositories on the
 NAS (`/volume1/kube`) are not removed automatically.
 
-## Retired (data retained)
+## Removed 2026-12-01
 
-FreshRSS and Uptime Kuma remain as Kustomize retirement manifests. Syncing these
-nonempty manifests prunes their Deployments, Services, and policies while keeping
-the Application available to reconcile.
-
-The shared gateway retains namespace declarations with `retired: true` and renders
-no HTTPRoute for them. Do not remove these namespace declarations while retained
-PVCs or Secrets still matter: pruning a Namespace deletes its contents.
-
-Their PVCs retain their original names, sizes, and StorageClasses and explicitly
-disable Argo pruning/deletion. Existing SOPS Secrets, NAS backup repositories, and
-restore access are preserved. Their VolSync sources are paused and removed from
-active backup-age requirements.
-
-After publishing, verify each retirement Application is Synced/Healthy, its
-namespace has no serving workloads, retained PVCs remain Bound, and retired routes
-and blackbox targets are absent.
+FreshRSS and Uptime Kuma (including their retained PVCs, VolSync sources, and
+SOPS secrets), Tetragon, Tempo, the OpenTelemetry operator/collectors, and Kiali
+were removed to simplify the platform. Istio no longer exports traces, and
+Grafana no longer has a Tempo datasource. The same manual namespace deletion
+applies after Argo CD drops their Applications.

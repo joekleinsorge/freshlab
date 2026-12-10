@@ -61,6 +61,10 @@ longhorn:
     # it (NODE-002).  Orphans on failed or unknown nodes are never auto-deleted.
     orphanResourceAutoDeletion: "replica-data;instance"
     orphanResourceAutoDeletionGracePeriod: 86400
+    # Restore lost replicas of detached volumes too.  Apps scaled to zero (the
+    # arr stack) kept one copy each after a node's replicas were evicted, and a
+    # detached volume otherwise never rebuilds (2026-12-09, NODE-004).
+    offlineReplicaRebuilding: true
     autoSalvage: true
     autoDeletePodWhenVolumeDetachedUnexpectedly: true
     disableSchedulingOnCordonedNode: true

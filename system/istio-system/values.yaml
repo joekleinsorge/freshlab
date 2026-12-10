@@ -21,11 +21,6 @@ istiod:
     ingressService: istio-ingressgateway
     defaultConfig:
       tracing: {}
-    extensionProviders:
-      - name: otel
-        opentelemetry:
-          service: opentelemetry-collector.opentelemetry.svc.cluster.local
-          port: 4317
   pilot:
     cni:
       enabled: true
@@ -102,7 +97,6 @@ appRoutes:
   # These workloads use kubelet TCP probes. Keep them outside ambient mode:
   # pod-IP probe traffic is not reliably delivered through the Cilium/Istio
   # chained datapath on this cluster.
-  - {namespace: freshrss, retired: true}
   - {namespace: frigate, name: frigate, hostname: frigate.kleinsorge.dev, service: frigate, port: 5000}
   - {namespace: grafana, name: grafana, hostname: grafana.kleinsorge.dev, service: grafana, port: 80}
   - {namespace: kube-prometheus-stack, name: grafana-monitoring, hostname: monitoring.kleinsorge.dev, service: kube-prometheus-stack-grafana, port: 80}
@@ -113,7 +107,6 @@ appRoutes:
   - {namespace: kindle-weather, name: kindle-weather, hostname: kindle-weather.kleinsorge.dev, service: kindle-weather-service, port: 80}
   - {namespace: rollout-demo, name: rollout-demo, hostname: rollout-demo.kleinsorge.dev, service: rollout-demo-stable, port: 80, customRoute: true}
   - {namespace: rollout-demo-dev, name: rollout-demo, hostname: rollout-demo-dev.kleinsorge.dev, service: rollout-demo-stable, port: 80, customRoute: true}
-  - {namespace: kiali, name: kiali, hostname: kiali.kleinsorge.dev, service: kiali, port: 20001}
   - {namespace: kargo, name: kargo, hostname: kargo.kleinsorge.dev, service: kargo-api, port: 80}
   - {namespace: kube-ops-view, name: kube-ops-view, hostname: view.kleinsorge.dev, service: kube-ops-view, port: 8080, dataplaneMode: none}
   - {namespace: librespeed, name: librespeed, hostname: speed.kleinsorge.dev, service: librespeed, port: 80}
@@ -130,4 +123,3 @@ appRoutes:
   # Seerr is scaled to zero. Restore its route here when re-enabling the app.
   - {namespace: sonarr, name: sonarr, hostname: sonarr.kleinsorge.dev, service: sonarr, port: 8989, dataplaneMode: none, protected: true}
   - {namespace: tautulli, name: tautulli, hostname: tautulli.kleinsorge.dev, service: tautulli, port: 8181, dataplaneMode: none, protected: true}
-  - {namespace: uptime-kuma, retired: true}

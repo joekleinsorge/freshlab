@@ -45,11 +45,6 @@ grafana:
           type: loki
           access: proxy
           url: http://loki.loki:3100
-        - name: Tempo
-          uid: Tempo
-          type: tempo
-          access: proxy
-          url: http://tempo.tempo:3200
   envFromSecret: grafana-secrets
   grafana.ini:
     server:

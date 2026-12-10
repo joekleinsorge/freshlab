@@ -94,7 +94,10 @@ backups:
       # I/O pressure near 70%, etcd requests took over a minute and k3s lost etcd
       # leadership while metal1 was down. Resume once the volume has a replica off
       # the etcd nodes (or Frigate runs on metal0) and all three etcd members are up.
-      paused: true
+      # Resumed 2026-12-07: the only replica is on metal0 (a worker) and all three
+      # etcd members are healthy.  This copy is needed before metal0's root
+      # filesystem (675 ext4 errors since the 2026-11-27 power-cycle) is checked.
+      paused: false
       # Initial snapshot export is complete. Direct Restic copies make recurring
       # media backups incremental without another Longhorn snapshot export.
       copyMethod: Direct
@@ -170,18 +173,6 @@ backups:
         runAsGroup: 1000
         runAsNonRoot: true
         fsGroup: 1000
-        fsGroupChangePolicy: OnRootMismatch
-        seccompProfile:
-          type: RuntimeDefault
-    - namespace: freshrss
-      pvc: freshrss-pvc
-      schedule: "32 1,7,13,19 * * *"
-      paused: true
-      moverSecurityContext:
-        runAsUser: 1001
-        runAsGroup: 1001
-        runAsNonRoot: true
-        fsGroup: 1001
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
@@ -309,9 +300,4 @@ backups:
       pvc: autobrr-config
       schedule: "32 4,10,16,22 * * *"
       paused: false
-      moverSecurityContext: *uid0
-    - namespace: uptime-kuma
-      pvc: uptime-kuma-data
-      schedule: "47 4,10,16,22 * * *"
-      paused: true
       moverSecurityContext: *uid0

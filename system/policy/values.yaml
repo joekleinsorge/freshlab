@@ -10,7 +10,6 @@ networkPolicyNamespaces:
   - budget
   - disney-alerts
   - excalidraw
-  - freshrss
   - frigate
   - hajimari
   - hermes
@@ -31,4 +30,3 @@ networkPolicyNamespaces:
   - seerr
   - sonarr
   - tautulli
-  - uptime-kuma

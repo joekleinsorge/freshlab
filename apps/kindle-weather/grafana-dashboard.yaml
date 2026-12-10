@@ -94,13 +94,6 @@ data:
           "gridPos": {"h": 8, "w": 12, "x": 12, "y": 13},
           "targets": [{"expr": "sum(container_memory_working_set_bytes{namespace=\"kindle-weather\",pod=~\"kindle-weather-.*\",container=\"kindle-weather\"})", "legendFormat": "working set"}],
           "fieldConfig": {"defaults": {"unit": "bytes"}, "overrides": []}
-        },
-        {
-          "id": 9,
-          "type": "text",
-          "title": "Traces",
-          "gridPos": {"h": 5, "w": 24, "x": 0, "y": 21},
-          "options": {"mode": "markdown", "content": "Open **Explore → Tempo** and filter by `service.name = kindle-weather`. Use the public endpoint and rollout panels above to correlate traces with availability and deployments."}
         }
       ]
     }

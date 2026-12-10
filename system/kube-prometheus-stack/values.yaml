@@ -205,6 +205,43 @@ kube-prometheus-stack:
         # Full Kubernetes object-state scrapes can exceed the chart's default
         # 10-second timeout while the cluster is reconciling many resources.
         scrapeTimeout: 30s
+    # Export each VolSync ReplicationSource's last successful sync time, so a
+    # paused, stuck or failing backup alerts (FreshlabBackupStale).  VolSync's
+    # own metrics report nothing for a paused source and "in sync" for one stuck
+    # mid-copy: Frigate media went unbacked-up 2026-11-27..12-07 with no alert.
+    rbac:
+      extraRules:
+        - apiGroups: ["volsync.backube"]
+          resources: ["replicationsources"]
+          verbs: ["list", "watch"]
+    customResourceState:
+      enabled: true
+      config:
+        kind: CustomResourceStateMetrics
+        spec:
+          resources:
+            - groupVersionKind:
+                group: volsync.backube
+                version: v1alpha1
+                kind: ReplicationSource
+              metricNamePrefix: freshlab_volsync_source
+              labelsFromPath:
+                namespace: [metadata, namespace]
+                name: [metadata, name]
+              metrics:
+                - name: last_sync_timestamp_seconds
+                  help: Unix time of the source's last successful sync.
+                  each:
+                    type: Gauge
+                    gauge:
+                      path: [status, lastSyncTime]
+                - name: paused
+                  help: 1 when the source is paused.
+                  each:
+                    type: Gauge
+                    gauge:
+                      path: [spec, paused]
+                      nilIsZero: true
   grafana:
     admin:
       existingSecret: grafana-admin-credentials
@@ -242,21 +279,6 @@ kube-prometheus-stack:
       - name: Loki
         type: loki
         url: http://loki.loki:3100
-      - name: Tempo
-        type: tempo
-        url: http://tempo.tempo:3200
-        access: proxy
-        basicAuth: false
-        jsonData:
-          httpMethod: GET
-          serviceMap:
-            datasourceUid: prometheus
-          tracesToLogsV2:
-            datasourceUid: Loki
-            filterByTraceID: true
-            filterBySpanID: false
-          tracesToMetrics:
-            datasourceUid: prometheus
     grafana.ini:
       server:
         root_url: https://monitoring.kleinsorge.dev
@@ -360,7 +382,6 @@ kube-prometheus-stack:
                 - https://monitoring.kleinsorge.dev
                 - https://home.kleinsorge.dev
                 - https://kindle-weather.kleinsorge.dev
-                - https://kiali.kleinsorge.dev
                 - https://photos.kleinsorge.dev
                 - https://plex.kleinsorge.dev/identity
                 - https://speed.kleinsorge.dev

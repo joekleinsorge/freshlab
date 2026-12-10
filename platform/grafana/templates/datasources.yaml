@@ -23,10 +23,3 @@ data:
         uid: Loki
         url: http://loki.loki:3100
         access: proxy
-      - name: Tempo
-        type: tempo
-        uid: Tempo
-        url: http://tempo.tempo:3200
-        access: proxy
-        jsonData:
-          httpMethod: GET
