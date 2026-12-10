@@ -1,0 +1,75 @@
+# One dashboard for both stages; pick the namespace at the top. Shows what the
+# canary analysis sees: traffic, success rate, and p95 latency per version.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rollout-demo-grafana-dashboard
+  labels:
+    grafana_dashboard: "1"
+  annotations:
+    grafana_folder: Rollout Demo
+data:
+  rollout-demo.json: |
+    {
+      "uid": "rollout-demo-canary",
+      "title": "Rollout Demo / Canary",
+      "tags": ["rollout-demo", "argo-rollouts", "kargo"],
+      "timezone": "browser",
+      "schemaVersion": 39,
+      "version": 1,
+      "refresh": "10s",
+      "time": {"from": "now-30m", "to": "now"},
+      "templating": {
+        "list": [
+          {
+            "name": "namespace",
+            "label": "Stage",
+            "type": "custom",
+            "query": "rollout-demo,rollout-demo-dev",
+            "current": {"text": "rollout-demo", "value": "rollout-demo"},
+            "options": [
+              {"text": "rollout-demo", "value": "rollout-demo", "selected": true},
+              {"text": "rollout-demo-dev", "value": "rollout-demo-dev", "selected": false}
+            ]
+          }
+        ]
+      },
+      "panels": [
+        {
+          "id": 1,
+          "type": "timeseries",
+          "title": "Requests per second by version",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 9, "w": 12, "x": 0, "y": 0},
+          "targets": [{"expr": "sum by (version) (rate(demo_http_requests_total{namespace=\"$namespace\",path=\"/api/info\"}[1m]))", "legendFormat": "{{version}}", "refId": "A"}],
+          "fieldConfig": {"defaults": {"unit": "reqps", "custom": {"stacking": {"mode": "normal"}, "fillOpacity": 60}}, "overrides": []}
+        },
+        {
+          "id": 2,
+          "type": "timeseries",
+          "title": "Success rate by version (analysis fails below 95%)",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 9, "w": 12, "x": 12, "y": 0},
+          "targets": [{"expr": "sum by (version) (rate(demo_http_requests_total{namespace=\"$namespace\",path=\"/api/info\",code!~\"5..\"}[1m])) / sum by (version) (rate(demo_http_requests_total{namespace=\"$namespace\",path=\"/api/info\"}[1m]))", "legendFormat": "{{version}}", "refId": "A"}],
+          "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0, "max": 1, "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": null}, {"color": "green", "value": 0.95}]}, "custom": {"thresholdsStyle": {"mode": "line"}}}, "overrides": []}
+        },
+        {
+          "id": 3,
+          "type": "timeseries",
+          "title": "p95 latency by version (analysis fails above 500 ms)",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 9, "w": 12, "x": 0, "y": 9},
+          "targets": [{"expr": "histogram_quantile(0.95, sum by (version, le) (rate(demo_http_request_duration_seconds_bucket{namespace=\"$namespace\",path=\"/api/info\"}[1m])))", "legendFormat": "{{version}}", "refId": "A"}],
+          "fieldConfig": {"defaults": {"unit": "s", "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 0.5}]}, "custom": {"thresholdsStyle": {"mode": "line"}}}, "overrides": []}
+        },
+        {
+          "id": 4,
+          "type": "timeseries",
+          "title": "Pods serving each version",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 9, "w": 12, "x": 12, "y": 9},
+          "targets": [{"expr": "count by (version) (demo_build_info{namespace=\"$namespace\"})", "legendFormat": "{{version}}", "refId": "A"}],
+          "fieldConfig": {"defaults": {"unit": "short", "decimals": 0, "custom": {"stacking": {"mode": "normal"}, "fillOpacity": 60}}, "overrides": []}
+        }
+      ]
+    }

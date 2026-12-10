@@ -1,0 +1,54 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Dev stage of the rollout demo: https://rollout-demo-dev.kleinsorge.dev
+# Kargo auto-promotes every new image here; prod only takes Freight that
+# passed dev. See apps/rollout-demo/kargo.yaml.
+resources:
+  - ../rollout-demo/base
+# Kargo's `promote` task rewrites newName and digest when Freight is promoted
+# to the dev Stage.
+images:
+  - name: argoproj/rollouts-demo
+    newName: argoproj/rollouts-demo
+    digest: sha256:3225193a6415b14b3fcdd160c40248b2bfd62f8c77326480559b91a41ced6e20
+patches:
+  - target:
+      kind: Rollout
+      name: rollout-demo
+    patch: |
+      - op: test
+        path: /spec/template/spec/containers/0/env/0/name
+        value: STAGE
+      - op: replace
+        path: /spec/template/spec/containers/0/env/0/value
+        value: dev
+      - op: replace
+        path: /spec/strategy/canary/trafficRouting/plugins/argoproj-labs~1gatewayAPI/namespace
+        value: rollout-demo-dev
+      # Dev runs lean; two pods still show a split between ReplicaSets.
+      - op: replace
+        path: /spec/replicas
+        value: 2
+  - target:
+      kind: HTTPRoute
+      name: rollout-demo
+    patch: |
+      - op: replace
+        path: /spec/hostnames/0
+        value: rollout-demo-dev.kleinsorge.dev
+      - op: replace
+        path: /metadata/annotations/external-dns.kubernetes.io~1hostname
+        value: rollout-demo-dev.kleinsorge.dev
+      - op: replace
+        path: /metadata/annotations/external-dns.alpha.kubernetes.io~1hostname
+        value: rollout-demo-dev.kleinsorge.dev
+  - target:
+      kind: Deployment
+      name: rollout-demo-loadgen
+    patch: |
+      - op: test
+        path: /spec/template/spec/containers/0/env/0/name
+        value: HOST
+      - op: replace
+        path: /spec/template/spec/containers/0/env/0/value
+        value: rollout-demo-dev.kleinsorge.dev

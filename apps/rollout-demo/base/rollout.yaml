@@ -1,0 +1,109 @@
+# Canary Rollout shared by the dev and prod stages. The base carries the prod
+# values; apps/rollout-demo-dev patches only what differs.
+#
+# Traffic moves through the shared Istio Gateway in five steps. Background
+# analysis starts at the first pause and checks the canary's success rate and
+# p95 latency every 30 seconds. One failed measurement aborts the rollout and
+# returns all traffic to the stable revision, with no one at the keyboard.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: rollout-demo
+  labels:
+    app.kubernetes.io/name: rollout-demo
+spec:
+  replicas: 3
+  revisionHistoryLimit: 3
+  progressDeadlineSeconds: 600
+  progressDeadlineAbort: true
+  selector:
+    matchLabels:
+      app: rollout-demo
+  strategy:
+    canary:
+      stableService: rollout-demo-stable
+      canaryService: rollout-demo-canary
+      # Keep the aborted canary around briefly so its failure can be inspected.
+      abortScaleDownDelaySeconds: 120
+      trafficRouting:
+        plugins:
+          argoproj-labs/gatewayAPI:
+            httpRoute: rollout-demo
+            namespace: rollout-demo
+      analysis:
+        startingStep: 1
+        templates:
+          - templateName: rollout-demo-canary-health
+        args:
+          - name: canary-hash
+            valueFrom:
+              podTemplateHashValue: Latest
+          - name: namespace
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.namespace
+      steps:
+        - setWeight: 10
+        - pause: {duration: 60s}
+        - setWeight: 25
+        - pause: {duration: 60s}
+        - setWeight: 50
+        - pause: {duration: 60s}
+        - setWeight: 75
+        - pause: {duration: 60s}
+        - setWeight: 100
+  template:
+    metadata:
+      labels:
+        app: rollout-demo
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: rollout-demo
+          # Bootstrap image only. Each stage's kustomization.yaml overrides it,
+          # and Kargo rewrites that override when it promotes new Freight.
+          image: argoproj/rollouts-demo:blue@sha256:3225193a6415b14b3fcdd160c40248b2bfd62f8c77326480559b91a41ced6e20
+          imagePullPolicy: IfNotPresent
+          env:
+            # Keep STAGE first: the dev overlay patches it by index.
+            - name: STAGE
+              value: prod
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          # `/` is served by both the bootstrap image and the demo app.
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10

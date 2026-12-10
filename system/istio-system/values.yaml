@@ -112,6 +112,7 @@ appRoutes:
   - {namespace: immich, name: immich, hostname: photos.kleinsorge.dev, service: immich-server, port: 2283}
   - {namespace: kindle-weather, name: kindle-weather, hostname: kindle-weather.kleinsorge.dev, service: kindle-weather-service, port: 80}
   - {namespace: rollout-demo, name: rollout-demo, hostname: rollout-demo.kleinsorge.dev, service: rollout-demo-stable, port: 80, customRoute: true}
+  - {namespace: rollout-demo-dev, name: rollout-demo, hostname: rollout-demo-dev.kleinsorge.dev, service: rollout-demo-stable, port: 80, customRoute: true}
   - {namespace: kiali, name: kiali, hostname: kiali.kleinsorge.dev, service: kiali, port: 20001}
   - {namespace: kargo, name: kargo, hostname: kargo.kleinsorge.dev, service: kargo-api, port: 80}
   - {namespace: kube-ops-view, name: kube-ops-view, hostname: view.kleinsorge.dev, service: kube-ops-view, port: 8080, dataplaneMode: none}

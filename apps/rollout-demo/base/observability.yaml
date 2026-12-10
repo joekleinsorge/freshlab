@@ -1,0 +1,81 @@
+# Scrape the demo pods directly. The pod template hash label distinguishes
+# the canary ReplicaSet from stable in canary analysis.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: rollout-demo
+  labels:
+    app.kubernetes.io/name: rollout-demo
+spec:
+  selector:
+    matchLabels:
+      app: rollout-demo
+  podTargetLabels:
+    - rollouts-pod-template-hash
+  podMetricsEndpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+---
+# Canary analysis needs a steady request stream even when nobody has the page
+# open. Requests go through the public Gateway (by its in-cluster Service), so
+# they are split by the same HTTPRoute weights as browser traffic.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rollout-demo-loadgen
+  labels:
+    app.kubernetes.io/name: rollout-demo-loadgen
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: rollout-demo-loadgen
+  template:
+    metadata:
+      labels:
+        app: rollout-demo-loadgen
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: loadgen
+          image: curlimages/curl:8.17.0@sha256:935d9100e9ba842cdb060de42472c7ca90cfe9a7c96e4dacb55e79e560b3ff40
+          imagePullPolicy: IfNotPresent
+          env:
+            # Keep HOST first: the dev overlay patches it by index.
+            - name: HOST
+              value: rollout-demo.kleinsorge.dev
+            - name: GATEWAY
+              value: freshlab-istio.istio-system.svc.cluster.local
+          # About five requests per second. Failures are expected during a
+          # bad canary, so curl's exit status is ignored.
+          command:
+            - /bin/sh
+            - -c
+            - |
+              while true; do
+                curl -s -o /dev/null --max-time 5 \
+                  --connect-to "${HOST}:443:${GATEWAY}:443" "https://${HOST}/api/info" || true
+                sleep 0.2
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault

@@ -93,41 +93,22 @@ The Argo CD API server loads two UI extensions at start-up (see
 The installer init containers download the extensions from GitHub, so an
 `argocd-server` pod cannot start without outbound access to GitHub.
 
-### Istio weighted traffic demo
+### Canary and Kargo demo
 
-The example at https://rollout-demo.kleinsorge.dev uses the existing Istio
-Gateway and Argo Rollouts' Gateway API traffic router. Change the pinned image
-in `apps/rollout-demo/app.yaml` from the blue demo image to the
-green image below, then commit. Argo CD syncs the new Rollout revision; Istio
-starts with 10% canary traffic and pauses. Promote one step to move to 50%,
-then 90%; each stage pauses for manual review before the next promotion.
-The Rollouts dashboard at https://rollouts.kleinsorge.dev is already scoped to
-`rollout-demo`; use its namespace selector to switch to `kindle-weather`.
+`rollout-demo` is a purpose-built app for exercising automated canaries and
+Kargo promotions. It runs as two Kargo Stages built from one Kustomize base:
 
-| Canary stage | Stable route weight | Canary route weight |
-| --- | ---: | ---: |
-| 10% | 90 | 10 |
-| 50% | 50 | 50 |
-| 90% | 10 | 90 |
-| Complete | 0 | 100 |
+| Stage | URL | Argo CD app | Promotion |
+| --- | --- | --- | --- |
+| dev | https://rollout-demo-dev.kleinsorge.dev | `rollout-demo-dev` | automatic |
+| prod | https://rollout-demo.kleinsorge.dev | `rollout-demo` | manual, after dev verifies |
 
-Weights influence request distribution; a small number of refreshes will not
-produce an exact percentage split.
+Publish a release with the **Rollout demo image** workflow (Actions → Run
+workflow). Set `error_rate` above 0.05 or `latency_ms` to 500 or more to publish
+a deliberately bad build. Kargo promotes it to dev, the Rollout shifts Gateway
+traffic 10% → 25% → 50% → 75% → 100%, and Prometheus analysis aborts a bad
+canary back to stable. The setup checklist and demo scripts are in
+`apps/rollout-demo/README.md`.
 
-```yaml
-image: argoproj/rollouts-demo:green@sha256:2f14f355179c729dadc64cd61a8a9ae2bcdfc56ad607aaf50200fce4396fc242
-```
-
-Watch the revision and route weights, then promote one step at a time:
-
-```shell
-kubectl argo rollouts get rollout rollout-demo -n rollout-demo --watch
-kubectl get httproute rollout-demo -n rollout-demo -o jsonpath='{range .spec.rules[0].backendRefs[*]}{.name}={.weight}{"\n"}{end}'
-kubectl argo rollouts promote rollout-demo -n rollout-demo
-```
-
-At each pause, open the demo and inspect the route weights. Promote again to
-advance each stage. The final 100% step completes the rollout. Restore the blue
-image digest in Git to run another demo. A rollout that fails to make progress
-past its deadline aborts automatically. Argo CD ignores only HTTPRoute backend
-weights, because the Rollouts controller owns them during a canary.
+Argo CD ignores only the `rollout-demo` HTTPRoute backend weights, because the
+Rollouts controller owns them during a canary.
