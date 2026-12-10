@@ -100,6 +100,43 @@ class ReliabilityTest(unittest.TestCase):
                 if mutation == 'different_error': self.state['snapshots.longhorn.io'][0]['status']['error'] = 'I/O error'
                 self.assertTrue(self.assess())
 
+    def pending_on_detached(self):
+        image = 'longhorn-engine:v1.13.0'
+        volume = self.state['volumes.longhorn.io'][0]
+        volume['spec']['image'] = image
+        volume['status'] = {'state': 'detached', 'robustness': 'unknown', 'currentImage': image}
+        # As seen on the scaled-to-zero arr volumes: not yet marked removed,
+        # still the volume head's parent, engine stopped with no running image.
+        self.state['snapshots.longhorn.io'] = [{
+            'metadata': {'name': 'backup', 'deletionTimestamp': '2026-10-19T15:03:34Z'},
+            'spec': {'volume': 'v'}, 'status': {'markRemoved': False,
+                'children': {'volume-head': True},
+                'error': f'snapshot deletion delayed: volume engine e is upgrading from image  to {image}'}}]
+        self.state['engines.longhorn.io'] = [{'metadata': {'name': 'e'},
+            'spec': {'volumeName': 'v', 'image': image},
+            'status': {'currentState': 'stopped', 'currentImage': '', 'snapshots': {}}}]
+
+    def test_backup_snapshot_deletion_waits_for_the_next_attach(self):
+        self.pending_on_detached()
+        self.assertEqual(self.assess(), [])
+
+    def test_deferred_deletion_is_only_tolerated_while_it_can_still_finish(self):
+        for mutation in ['older_than_backup_interval', 'attached', 'running_engine', 'image_mismatch',
+                         'volume_upgrading', 'different_error', 'not_deleting']:
+            with self.subTest(mutation=mutation):
+                self.pending_on_detached()
+                snapshot = self.state['snapshots.longhorn.io'][0]
+                volume = self.state['volumes.longhorn.io'][0]
+                engine = self.state['engines.longhorn.io'][0]
+                if mutation == 'older_than_backup_interval': snapshot['metadata']['deletionTimestamp'] = '2026-10-19T09:00:00Z'
+                if mutation == 'attached': volume['status']['state'] = 'attached'
+                if mutation == 'running_engine': engine['status']['currentState'] = 'running'
+                if mutation == 'image_mismatch': engine['spec']['image'] = 'longhorn-engine:v1.12.1'
+                if mutation == 'volume_upgrading': volume['status']['currentImage'] = 'longhorn-engine:v1.12.1'
+                if mutation == 'different_error': snapshot['status']['error'] = 'I/O error'
+                if mutation == 'not_deleting': del snapshot['metadata']['deletionTimestamp']
+                self.assertTrue(self.assess())
+
     def test_completed_manual_trigger_blocks_the_schedule(self):
         source = self.state['replicationsources.volsync.backube'][0]
         source['spec']['trigger'] = {'manual': 'once', 'schedule': '0 */6 * * *'}
