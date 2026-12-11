@@ -4,8 +4,11 @@
 #
 # Thresholds: at least 95% of /api/info requests succeed, and p95 latency stays
 # under 500 ms. Before the canary has served traffic, a query returns no
-# samples; `default` treats that as healthy so a quiet first interval does not
-# abort the rollout. The load generator keeps traffic flowing after that.
+# samples, which Argo Rollouts 1.10 counts as a measurement error (not a
+# failure). Up to 4 consecutive errors are tolerated, so a quiet first
+# interval does not abort the rollout; the load generator keeps traffic
+# flowing after that. (Rollouts 1.10 cannot evaluate `default(result[0], …)`
+# on a vector result, so the conditions index the result directly.)
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
@@ -19,7 +22,8 @@ spec:
       initialDelay: 30s
       interval: 30s
       failureLimit: 0
-      successCondition: default(result[0], 1) >= 0.95
+      consecutiveErrorLimit: 4
+      successCondition: result[0] >= 0.95
       provider:
         prometheus:
           address: http://kube-prometheus-stack-prometheus.kube-prometheus-stack.svc:9090
@@ -31,7 +35,8 @@ spec:
       initialDelay: 30s
       interval: 30s
       failureLimit: 0
-      successCondition: default(result[0], 0) < 0.5
+      consecutiveErrorLimit: 4
+      successCondition: result[0] < 0.5
       provider:
         prometheus:
           address: http://kube-prometheus-stack-prometheus.kube-prometheus-stack.svc:9090
