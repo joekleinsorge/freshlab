@@ -9,8 +9,8 @@ resources:
 # to the dev Stage.
 images:
   - name: argoproj/rollouts-demo
-    newName: argoproj/rollouts-demo
-    digest: sha256:3225193a6415b14b3fcdd160c40248b2bfd62f8c77326480559b91a41ced6e20
+    newName: ghcr.io/joekleinsorge/rollout-demo
+    digest: sha256:12986da1e1ba8f5a8538a0f9c379cf6b70772570f220a38b6358e98daf1afd33
 patches:
   - target:
       kind: Rollout

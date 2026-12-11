@@ -17,9 +17,7 @@ metadata:
   labels:
     app.kubernetes.io/name: rollout-portal
 spec:
-  # Stays at 0 until the first image is published and its digest pinned
-  # below (see images/rollout-portal/README.md). test/health enforces this.
-  replicas: 0
+  replicas: 1
   revisionHistoryLimit: 3
   selector:
     matchLabels:
@@ -40,7 +38,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: rollout-portal
-          image: ghcr.io/joekleinsorge/rollout-portal:0.1.0@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          image: ghcr.io/joekleinsorge/rollout-portal:0.1.0@sha256:5759ad5ff662a38199051b2cbee9a12ec0dfb3f7bc74146b7c084a5e36afdb10
           imagePullPolicy: IfNotPresent
           args:
             - -config=/etc/rollout-portal/config.json
