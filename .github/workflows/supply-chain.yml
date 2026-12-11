@@ -52,9 +52,12 @@ jobs:
           git worktree add --detach "$base_dir" "$base_revision"
           trivy config --quiet --format json --severity HIGH,CRITICAL \
             --output baseline-config-findings.json "$base_dir"
+          # Accepted vendored-chart findings are listed, with reasons and the
+          # chart archive's digest, in .github/config-exceptions.json.
           python3 scripts/check-config-regressions.py \
             baseline-config-findings.json config-findings.json \
-            --base-root "$base_dir" --head-root "$GITHUB_WORKSPACE"
+            --base-root "$base_dir" --head-root "$GITHUB_WORKSPACE" \
+            --exceptions .github/config-exceptions.json
 
       - name: Retain complete configuration reports
         if: always()

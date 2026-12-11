@@ -73,41 +73,51 @@ While a new revision is waiting for promotion, the port-forward above serves
 the preview revision at `http://localhost:8080`; the public hostname continues
 to serve the active revision.
 
-### Istio weighted traffic demo
+### Argo CD UI extensions
 
-The example at https://rollout-demo.kleinsorge.dev uses the existing Istio
-Gateway and Argo Rollouts' Gateway API traffic router. Change the pinned image
-in `apps/rollout-demo/app.yaml` from the blue demo image to the
-green image below, then commit. Argo CD syncs the new Rollout revision; Istio
-starts with 10% canary traffic and pauses. Promote one step to move to 50%,
-then 90%; each stage pauses for manual review before the next promotion.
-The Rollouts dashboard at https://rollouts.kleinsorge.dev is already scoped to
-`rollout-demo`; use its namespace selector to switch to `kindle-weather`.
+The Argo CD API server loads two UI extensions at start-up (see
+`server.extensions` in `system/argocd/values.yaml`):
 
-| Canary stage | Stable route weight | Canary route weight |
-| --- | ---: | ---: |
-| 10% | 90 | 10 |
-| 50% | 50 | 50 |
-| 90% | 10 | 90 |
-| Complete | 0 | 100 |
+- **Rollout** (`argoproj-labs/rollout-extension`): selecting a Rollout
+  resource in an application shows a Rollout tab with its steps, revisions,
+  and analysis runs. Promote, abort, and restart are on the resource's Actions
+  menu, which Argo CD provides natively.
+- **Metrics** (`argoproj-labs/argocd-extension-metrics`): Pod, Deployment, and
+  Rollout resources get a Metrics tab with CPU, memory, restart, and
+  throttling graphs. The API server proxies these requests to the
+  `argocd-metrics-server` Deployment, which queries the kube-prometheus-stack
+  Prometheus. Graphs show "Metric unavailable" while Prometheus is down.
+  Dashboards are defined in `system/argocd/files/metrics-dashboard-rows.json`;
+  a config change rolls the metrics server automatically.
 
-Weights influence request distribution; a small number of refreshes will not
-produce an exact percentage split.
+The installer init containers download the extensions from GitHub, so an
+`argocd-server` pod cannot start without outbound access to GitHub.
 
-```yaml
-image: argoproj/rollouts-demo:green@sha256:2f14f355179c729dadc64cd61a8a9ae2bcdfc56ad607aaf50200fce4396fc242
-```
+### Canary and Kargo demo
 
-Watch the revision and route weights, then promote one step at a time:
+`rollout-demo` is a purpose-built app for exercising automated canaries and
+Kargo promotions. It runs as two Kargo Stages built from one Kustomize base:
 
-```shell
-kubectl argo rollouts get rollout rollout-demo -n rollout-demo --watch
-kubectl get httproute rollout-demo -n rollout-demo -o jsonpath='{range .spec.rules[0].backendRefs[*]}{.name}={.weight}{"\n"}{end}'
-kubectl argo rollouts promote rollout-demo -n rollout-demo
-```
+| Stage | URL | Argo CD app | Promotion |
+| --- | --- | --- | --- |
+| dev | https://rollout-demo-dev.kleinsorge.dev | `rollout-demo-dev` | automatic |
+| prod | https://rollout-demo.kleinsorge.dev | `rollout-demo` | manual, after dev verifies |
 
-At each pause, open the demo and inspect the route weights. Promote again to
-advance each stage. The final 100% step completes the rollout. Restore the blue
-image digest in Git to run another demo. A rollout that fails to make progress
-past its deadline aborts automatically. Argo CD ignores only HTTPRoute backend
-weights, because the Rollouts controller owns them during a canary.
+Publish a release with the **Rollout demo image** workflow (Actions → Run
+workflow). Set `error_rate` above 0.05 or `latency_ms` to 500 or more to publish
+a deliberately bad build. Kargo promotes it to dev, the Rollout shifts Gateway
+traffic 10% → 25% → 50% → 75% → 100%, and Prometheus analysis aborts a bad
+canary back to stable. The setup checklist and demo scripts are in
+`apps/rollout-demo/README.md`.
+
+Argo CD ignores only the `rollout-demo` HTTPRoute backend weights, because the
+Rollouts controller owns them during a canary.
+
+### Rollout portal
+
+https://deploy.kleinsorge.dev (no login, like the Rollouts dashboard) puts each Kargo pipeline and its live canary on one page: steps,
+traffic split, analysis results, and buttons to pause, resume, skip a step,
+promote fully, abort, retry, promote Freight, or roll back to the previous
+Freight. Rollbacks and promotions go through Kargo, so they land in Git.
+Pipelines are listed in `platform/rollout-portal/config.json`; each grants the
+portal a narrow Role. See `images/rollout-portal/README.md`.

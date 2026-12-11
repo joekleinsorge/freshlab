@@ -1,0 +1,209 @@
+# Kargo pipeline for the rollout demo: Warehouse -> dev -> prod.
+#
+# 1. The "Rollout demo image" workflow publishes a SemVer tag to GHCR.
+# 2. The Warehouse turns each new tag into Freight.
+# 3. dev auto-promotes it: Kargo commits the digest to
+#    apps/rollout-demo-dev/kustomization.yaml on main and syncs Argo CD. The
+#    Rollout canaries it with Prometheus analysis; a faulty build aborts.
+# 4. Stage verification re-checks dev's success rate once the rollout settles.
+#    Only verified Freight becomes available to prod.
+# 5. Promoting to prod is a manual click in Kargo, and runs the same canary.
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Project
+metadata:
+  name: kargo-rollout-demo
+  annotations:
+    # The Namespace is created by freshlab-secrets, which also holds the Git
+    # credentials. Deleting the Project must not delete them.
+    kargo.akuity.io/keep-namespace: "true"
+    argocd.argoproj.io/sync-wave: "-1"
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: ProjectConfig
+metadata:
+  name: kargo-rollout-demo
+  namespace: kargo-rollout-demo
+spec:
+  promotionPolicies:
+    - stageSelector:
+        name: dev
+      autoPromotionEnabled: true
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: rollout-demo
+  namespace: kargo-rollout-demo
+spec:
+  interval: 2m0s
+  subscriptions:
+    - image:
+        repoURL: ghcr.io/joekleinsorge/rollout-demo
+        imageSelectionStrategy: SemVer
+        strictSemvers: true
+        discoveryLimit: 10
+---
+# Both Stages promote the same way; only the target Application differs.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: PromotionTask
+metadata:
+  name: promote
+  namespace: kargo-rollout-demo
+spec:
+  vars:
+    - name: app
+    - name: gitRepo
+      value: https://github.com/joekleinsorge/freshlab
+    - name: imageRepo
+      value: ghcr.io/joekleinsorge/rollout-demo
+  steps:
+    - uses: git-clone
+      config:
+        repoURL: ${{ vars.gitRepo }}
+        checkout:
+          - branch: main
+            path: ./repo
+    - uses: yaml-update
+      config:
+        path: ./repo/apps/${{ vars.app }}/kustomization.yaml
+        updates:
+          - key: images.0.newName
+            value: ${{ vars.imageRepo }}
+          - key: images.0.digest
+            value: ${{ imageFrom(vars.imageRepo).Digest }}
+    - uses: git-commit
+      config:
+        path: ./repo
+        message: "deploy(${{ vars.app }}): promote rollout-demo ${{ imageFrom(vars.imageRepo).Tag }}"
+    - uses: git-push
+      as: push
+      config:
+        path: ./repo
+        targetBranch: main
+    # A canary takes about five minutes of timed steps; allow for a slow one.
+    - uses: argocd-update
+      retry:
+        timeout: 15m
+      config:
+        apps:
+          - name: ${{ vars.app }}
+            sources:
+              - repoURL: ${{ vars.gitRepo }}
+                desiredRevision: ${{ outputs.push.commit }}
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: dev
+  namespace: kargo-rollout-demo
+spec:
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: rollout-demo
+      sources:
+        direct: true
+  promotionTemplate:
+    spec:
+      steps:
+        - task:
+            name: promote
+          vars:
+            - name: app
+              value: rollout-demo-dev
+  verification:
+    analysisTemplates:
+      - name: rollout-demo-stage-health
+    args:
+      - name: namespace
+        value: rollout-demo-dev
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: prod
+  namespace: kargo-rollout-demo
+spec:
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: rollout-demo
+      sources:
+        stages:
+          - dev
+        # Let a release run in dev for a few minutes before prod can take it.
+        requiredSoakTime: 5m
+  promotionTemplate:
+    spec:
+      steps:
+        - task:
+            name: promote
+          vars:
+            - name: app
+              value: rollout-demo
+  verification:
+    analysisTemplates:
+      - name: rollout-demo-stage-health
+    args:
+      - name: namespace
+        value: rollout-demo
+---
+# Lets the rollout portal (platform/rollout-portal) show this pipeline and
+# create Promotions, including rollbacks to earlier Freight. Kargo's webhook
+# requires the custom `promote` verb on the target Stage.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: rollout-portal
+  namespace: kargo-rollout-demo
+rules:
+  - apiGroups: [kargo.akuity.io]
+    resources: [stages]
+    resourceNames: [dev, prod]
+    verbs: [get, promote]
+  - apiGroups: [kargo.akuity.io]
+    resources: [freights]
+    verbs: [get, list]
+  - apiGroups: [kargo.akuity.io]
+    resources: [promotions]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rollout-portal
+  namespace: kargo-rollout-demo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: rollout-portal
+subjects:
+  - kind: ServiceAccount
+    name: rollout-portal
+    namespace: rollout-portal
+---
+# Post-promotion check for a whole Stage, after its Rollout has finished:
+# every pod in the namespace is now the promoted version, so this measures the
+# release as users see it. Kargo runs it through the Argo Rollouts controller.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: rollout-demo-stage-health
+  namespace: kargo-rollout-demo
+spec:
+  args:
+    - name: namespace
+  metrics:
+    - name: success-rate
+      interval: 30s
+      count: 4
+      failureLimit: 0
+      successCondition: len(result) > 0 && result[0] >= 0.98
+      provider:
+        prometheus:
+          address: http://kube-prometheus-stack-prometheus.kube-prometheus-stack.svc:9090
+          query: |
+            sum(rate(demo_http_requests_total{namespace="{{args.namespace}}",path="/api/info",code!~"5.."}[2m]))
+            /
+            sum(rate(demo_http_requests_total{namespace="{{args.namespace}}",path="/api/info"}[2m]))

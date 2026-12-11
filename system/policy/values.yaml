@@ -24,6 +24,7 @@ networkPolicyNamespaces:
   - radarr
   - recyclarr
   - rollout-demo
+  - rollout-demo-dev
   - romm
   - restic-rest-server
   - seerr

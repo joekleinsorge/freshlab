@@ -1,5 +1,6 @@
 require "yaml"
 require "open3"
+require "json"
 
 def render(path)
   output, status = Open3.capture2("helm", "template", File.basename(path), path, "-n", File.basename(path))
@@ -186,47 +187,150 @@ end
 check(manual_backup_ignore && manual_backup_ignore["jsonPointers"] == ["/spec/trigger/manual"],
       "Preserve only operational backup triggers; schedules and pause state must remain reconciled")
 
-demo_rollout = YAML.load_stream(File.read("apps/rollout-demo/app.yaml")).compact.find do |resource|
-  resource["kind"] == "Rollout" && resource.dig("metadata", "name") == "rollout-demo"
+# The rollout demo runs as two Kargo Stages (dev and prod) built from one
+# Kustomize base. Check each rendered stage, then the pipeline that links them.
+policy_values = YAML.load_file("system/policy/values.yaml")
+demo_stages = {"rollout-demo-dev" => "rollout-demo-dev.kleinsorge.dev", "rollout-demo" => "rollout-demo.kleinsorge.dev"}
+demo_stages.each do |namespace, hostname|
+  output, status = Open3.capture2("kubectl", "kustomize", "apps/#{namespace}")
+  check(status.success?, "Rollout demo stage #{namespace} must render")
+  stage = YAML.load_stream(output).compact
+  find = ->(kind, name) { stage.find { |r| r["kind"] == kind && r.dig("metadata", "name") == name } }
+  rollout = find.call("Rollout", "rollout-demo")
+  route = find.call("HTTPRoute", "rollout-demo")
+  canary = rollout&.dig("spec", "strategy", "canary")
+  check(canary&.dig("trafficRouting", "plugins", "argoproj-labs/gatewayAPI") == {"httpRoute" => "rollout-demo", "namespace" => namespace},
+        "#{namespace} must delegate its own HTTPRoute weighting to the Gateway API traffic router")
+  check(route&.dig("spec", "parentRefs", 0, "name") == "freshlab" &&
+        route.dig("spec", "parentRefs", 0, "namespace") == "istio-system" &&
+        route.dig("spec", "hostnames") == [hostname],
+        "#{namespace} must use Freshlab's Istio Gateway and #{hostname}")
+  check(route.dig("metadata", "annotations", "external-dns.kubernetes.io/hostname") == hostname,
+        "#{namespace} hostname must be discoverable by ExternalDNS")
+  weights = route.dig("spec", "rules", 0, "backendRefs").to_h { |ref| [ref["name"], ref["weight"]] }
+  check(weights == {"rollout-demo-stable" => 100, "rollout-demo-canary" => 0},
+        "#{namespace} route must start with all traffic on stable")
+  steps = canary.fetch("steps")
+  check(steps.filter_map { |step| step["setWeight"] } == [10, 25, 50, 75, 100],
+        "#{namespace} must expose visible weighted canary stages")
+  # Kargo waits for the Application to become Healthy, so an indefinite pause
+  # would stall every promotion.
+  check(steps.select { |step| step.key?("pause") }.all? { |step| step.dig("pause", "duration") },
+        "#{namespace} canary pauses must be timed so Kargo promotions can complete")
+  analysis = canary.fetch("analysis", {})
+  template_name = analysis.dig("templates", 0, "templateName")
+  check(find.call("AnalysisTemplate", template_name),
+        "#{namespace} background analysis must reference a rendered AnalysisTemplate")
+  check(analysis.fetch("args", []).any? { |a| a["name"] == "canary-hash" && a.dig("valueFrom", "podTemplateHashValue") == "Latest" },
+        "#{namespace} analysis must measure only the canary ReplicaSet")
+  check(find.call("PodMonitor", "rollout-demo")&.dig("spec", "podTargetLabels")&.include?("rollouts-pod-template-hash"),
+        "#{namespace} metrics must carry the pod template hash used by canary analysis")
+  check(rollout.dig("spec", "progressDeadlineAbort") == true,
+        "#{namespace} must abort automatically if a revision stalls")
+  stage.select { |r| %w[Rollout Deployment].include?(r["kind"]) }.each do |workload|
+    workload.dig("spec", "template", "spec", "containers").each do |container|
+      check(container["image"].include?("@sha256:"), "#{namespace} #{container["name"]} image must be pinned by digest")
+    end
+  end
+  loadgen_host = find.call("Deployment", "rollout-demo-loadgen")&.dig("spec", "template", "spec", "containers", 0, "env", 0)
+  check(loadgen_host == {"name" => "HOST", "value" => hostname},
+        "#{namespace} load generator must exercise its own stage through the Gateway")
+  rollout_env = rollout.dig("spec", "template", "spec", "containers", 0, "env", 0)
+  check(rollout_env == {"name" => "STAGE", "value" => namespace.delete_prefix("rollout-demo").delete_prefix("-").then { |s| s.empty? ? "prod" : s }},
+        "#{namespace} pods must report their stage")
+  role = find.call("Role", "rollout-demo-traffic-router")
+  check(role&.dig("rules")&.any? { |rule| rule["apiGroups"] == ["gateway.networking.k8s.io"] && rule["resources"] == ["httproutes"] && rule["resourceNames"] == ["rollout-demo"] },
+        "#{namespace} traffic router RBAC must be limited to its HTTPRoute")
+  check(role&.dig("rules")&.any? { |rule| rule["apiGroups"] == [""] && rule["resources"] == ["services"] && rule["resourceNames"].sort == %w[rollout-demo-canary rollout-demo-stable] },
+        "#{namespace} traffic router RBAC must be limited to its Services")
+  # Kargo's yaml-update step edits these exact keys.
+  image_override = YAML.load_file("apps/#{namespace}/kustomization.yaml").dig("images", 0)
+  check(image_override&.key?("newName") && image_override["digest"].to_s.start_with?("sha256:"),
+        "#{namespace} kustomization must keep images[0].newName and digest for Kargo promotions")
+  route_config = values.fetch("appRoutes").find { |r| r["namespace"] == namespace }
+  check(route_config&.dig("customRoute") == true && route_config["hostname"] == hostname,
+        "Istio app route configuration must preserve the #{namespace} rollout-managed HTTPRoute")
+  check(routes.none? { |r| r["kind"] == "HTTPRoute" && r.dig("metadata", "namespace") == namespace },
+        "Istio route chart must leave the #{namespace} HTTPRoute under application ownership")
+  check(policy_values.fetch("networkPolicyNamespaces").include?(namespace),
+        "#{namespace} must receive the default ingress NetworkPolicies")
+  check(root_applicationset.dig("spec", "templatePatch").to_s.include?("kargo.akuity.io/authorized-stage: kargo-rollout-demo:#{namespace == "rollout-demo" ? "prod" : "dev"}"),
+        "#{namespace} Application must authorize its Kargo Stage")
 end
-demo_route = YAML.load_stream(File.read("apps/rollout-demo/app.yaml")).compact.find do |resource|
-  resource["kind"] == "HTTPRoute" && resource.dig("metadata", "name") == "rollout-demo"
-end
-check(demo_rollout&.dig("spec", "strategy", "canary", "trafficRouting", "plugins", "argoproj-labs/gatewayAPI", "httpRoute") == "rollout-demo",
-      "Rollout demo must delegate HTTPRoute weighting to the Gateway API traffic router")
-check(demo_route&.dig("spec", "parentRefs", 0, "name") == "freshlab" &&
-      demo_route.dig("spec", "parentRefs", 0, "namespace") == "istio-system" &&
-      demo_route.dig("spec", "hostnames") == ["rollout-demo.kleinsorge.dev"],
-      "Rollout demo must use Freshlab's Istio Gateway and public hostname")
-check(demo_route.dig("metadata", "annotations", "external-dns.kubernetes.io/hostname") == "rollout-demo.kleinsorge.dev",
-      "Rollout demo hostname must be discoverable by ExternalDNS")
-weights = demo_route.dig("spec", "rules", 0, "backendRefs").to_h { |ref| [ref["name"], ref["weight"]] }
-check(weights == {"rollout-demo-stable" => 100, "rollout-demo-canary" => 0},
-      "Rollout demo route must start with all traffic on stable")
-demo_steps = demo_rollout.dig("spec", "strategy", "canary", "steps")
-check(demo_steps.filter_map { |step| step["setWeight"] } == [10, 50, 90, 100] &&
-      demo_steps.select { |step| step["pause"] }.all? { |step| step["pause"] == {} } &&
-      demo_steps.count { |step| step["pause"] } == 3,
-      "Rollout demo must expose visible weighted canary stages")
-check(demo_rollout.dig("spec", "progressDeadlineAbort") == true,
-      "Rollout demo must abort automatically if a revision stalls")
-check(demo_rollout.dig("spec", "template", "spec", "containers", 0, "image").include?("@sha256:"),
-      "Rollout demo image must be pinned by digest")
-demo_route_config = values.fetch("appRoutes").find { |route| route["namespace"] == "rollout-demo" }
-check(demo_route_config&.dig("customRoute") == true && demo_route_config["hostname"] == "rollout-demo.kleinsorge.dev",
-      "Istio app route configuration must preserve the rollout-managed HTTPRoute hostname")
-check(routes.none? { |resource| resource["kind"] == "HTTPRoute" && resource.dig("metadata", "name") == "rollout-demo" },
-      "Istio route chart must leave the Rollout demo HTTPRoute under application ownership")
-rbac_role = YAML.load_stream(File.read("apps/rollout-demo/app.yaml")).compact.find do |resource|
-  resource["kind"] == "Role" && resource.dig("metadata", "name") == "rollout-demo-traffic-router"
-end
-check(rbac_role&.dig("rules")&.any? { |rule| rule["apiGroups"] == ["gateway.networking.k8s.io"] && rule["resources"] == ["httproutes"] && rule["resourceNames"] == ["rollout-demo"] },
-      "Rollout demo traffic router RBAC must be limited to its HTTPRoute")
-check(rbac_role&.dig("rules")&.any? { |rule| rule["apiGroups"] == [""] && rule["resources"] == ["services"] && rule["resourceNames"].sort == %w[rollout-demo-canary rollout-demo-stable] },
-      "Rollout demo traffic router RBAC must be limited to its Services")
 rollout_app_ignore = root_applicationset.dig("spec", "template", "spec", "ignoreDifferences").find do |rule|
   rule["group"] == "gateway.networking.k8s.io" && rule["kind"] == "HTTPRoute" && rule["name"] == "rollout-demo"
 end
 check(rollout_app_ignore&.dig("jqPathExpressions") == [".spec.rules[]?.backendRefs[]?.weight"],
       "Only the Rollout demo route weights should be ignored by Argo CD")
-puts "Istio weighted rollout demo checks passed."
+
+kargo = YAML.load_stream(File.read("apps/rollout-demo/kargo.yaml")).compact
+kargo_find = ->(kind, name) { kargo.find { |r| r["kind"] == kind && r.dig("metadata", "name") == name } }
+check(kargo_find.call("ProjectConfig", "kargo-rollout-demo")&.dig("spec", "promotionPolicies") ==
+        [{"stageSelector" => {"name" => "dev"}, "autoPromotionEnabled" => true}],
+      "Only the dev Stage may auto-promote rollout demo Freight")
+check(kargo_find.call("Stage", "prod")&.dig("spec", "requestedFreight", 0, "sources", "stages") == ["dev"],
+      "Prod must only accept rollout demo Freight verified in dev")
+%w[dev prod].each do |name|
+  check(kargo_find.call("Stage", name)&.dig("spec", "verification", "analysisTemplates", 0, "name") == "rollout-demo-stage-health",
+        "Rollout demo #{name} Stage must verify promoted Freight")
+end
+promote_keys = kargo_find.call("PromotionTask", "promote")&.dig("spec", "steps")&.find { |s| s["uses"] == "yaml-update" }&.dig("config", "updates")&.map { |u| u["key"] }
+check(promote_keys == %w[images.0.newName images.0.digest],
+      "Rollout demo promotions must update the stage kustomization image override")
+check(bootstrap_namespaces.any? { |n| n["kind"] == "Namespace" && n.dig("metadata", "name") == "kargo-rollout-demo" },
+      "freshlab-secrets must own the kargo-rollout-demo namespace that holds its Git credentials")
+puts "Rollout demo canary and Kargo pipeline checks passed."
+
+# The rollout portal acts on Rollouts and creates Kargo Promotions with no
+# login (by choice, like the Rollouts dashboard), so its rights and network
+# exposure must stay narrow.
+output, status = Open3.capture2("kubectl", "kustomize", "platform/rollout-portal")
+check(status.success?, "Rollout portal must render")
+portal = YAML.load_stream(output).compact
+portal_find = ->(kind, name) { portal.find { |r| r["kind"] == kind && r.dig("metadata", "name").to_s.start_with?(name) } }
+portal_deploy = portal_find.call("Deployment", "rollout-portal")
+portal_image = portal_deploy.dig("spec", "template", "spec", "containers", 0, "image")
+check(portal_image.include?("@sha256:"), "Rollout portal image must be pinned by digest")
+check(!portal_image.end_with?("0" * 64) || portal_deploy.dig("spec", "replicas") == 0,
+      "Publish the rollout portal image and pin its digest before scaling it up")
+portal_args = portal_deploy.dig("spec", "template", "spec", "containers", 0, "args")
+check(portal_args.include?("-auth=none"),
+      "Rollout portal runs without login; -auth=proxy would trust headers any visitor can send")
+portal_policy = portal_find.call("NetworkPolicy", "rollout-portal-ingress")
+portal_sources = portal_policy.dig("spec", "ingress").flat_map { |rule| rule["from"] }
+check(portal_sources.filter_map { |s| s.dig("namespaceSelector", "matchLabels", "kubernetes.io/metadata.name") } == ["istio-system"] &&
+        portal_sources.all? { |s| s["namespaceSelector"] || s["ipBlock"] },
+      "Only the shared Gateway (and node probes) may reach the rollout portal")
+check(!portal.any? { |r| %w[ClusterRole ClusterRoleBinding].include?(r["kind"]) },
+      "Rollout portal must not carry cluster-wide RBAC")
+portal_route = values.fetch("appRoutes").find { |r| r["namespace"] == "rollout-portal" }
+portal_http = routes.find { |d| d["kind"] == "HTTPRoute" && d.dig("metadata", "namespace") == "rollout-portal" }
+check(portal_http&.dig("spec", "hostnames") == [portal_route&.dig("hostname")] &&
+        portal_http.dig("spec", "rules", 0, "backendRefs", 0, "name") == "rollout-portal",
+      "Rollout portal must be served by the Istio route chart at its appRoutes hostname")
+platform_project = argo.find { |d| d["kind"] == "AppProject" && d.dig("metadata", "name") == "platform" }
+check(platform_project&.dig("spec", "destinations")&.any? { |d| d["namespace"] == "rollout-portal" },
+      "The platform AppProject must allow the rollout-portal namespace")
+
+portal_config = JSON.parse(portal_find.call("ConfigMap", "rollout-portal-config").dig("data", "config.json"))
+portal_config.fetch("apps").each do |app|
+  app.fetch("stages").each do |stage|
+    dir = demo_stages.key?(stage["namespace"]) ? "apps/#{stage['namespace']}" : nil
+    check(dir, "Rollout portal stage #{stage['namespace']} has no known manifests to grant access")
+    rendered = YAML.load_stream(Open3.capture2("kubectl", "kustomize", dir).first).compact
+    # Argo CD places namespace-less objects in the stage's namespace; the prod
+    # render also holds the Kargo project's Role of the same name.
+    local = ->(r) { [nil, stage["namespace"]].include?(r.dig("metadata", "namespace")) }
+    role = rendered.find { |r| r["kind"] == "Role" && r.dig("metadata", "name") == "rollout-portal" && local.call(r) }
+    check(role && role["rules"].any? { |rule| rule["resources"] == ["rollouts/status"] && rule["resourceNames"] == [stage["rollout"]] },
+          "#{stage['namespace']} must grant the rollout portal its Rollout #{stage['rollout']} only")
+    binding = rendered.find { |r| r["kind"] == "RoleBinding" && r.dig("metadata", "name") == "rollout-portal" && local.call(r) }
+    check(binding&.dig("subjects") == [{"kind" => "ServiceAccount", "name" => "rollout-portal", "namespace" => "rollout-portal"}],
+          "#{stage['namespace']} must bind the rollout portal ServiceAccount")
+  end
+  kargo_role = kargo.find { |r| r["kind"] == "Role" && r.dig("metadata", "name") == "rollout-portal" && r.dig("metadata", "namespace") == app["project"] }
+  promote_rule = kargo_role&.dig("rules")&.find { |rule| rule["resources"] == ["stages"] }
+  check(promote_rule && promote_rule["verbs"].include?("promote") && promote_rule["resourceNames"].sort == app["stages"].map { |s| s["name"] }.sort,
+        "#{app['project']} must let the rollout portal promote exactly its configured Stages")
+end
+puts "Rollout portal exposure and RBAC checks passed."

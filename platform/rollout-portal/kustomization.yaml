@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Rollout portal: https://deploy.kleinsorge.dev, with no login (route in
+# system/istio-system appRoutes). Source in images/rollout-portal.
+# Argo CD deploys this to the rollout-portal namespace.
+resources:
+  - portal.yaml
+# Each pipeline the portal shows must also grant its ServiceAccount access:
+# see apps/rollout-demo/base/portal-access.yaml and apps/rollout-demo/kargo.yaml.
+configMapGenerator:
+  - name: rollout-portal-config
+    files:
+      - config.json

@@ -1,0 +1,10 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Shared by the prod (apps/rollout-demo) and dev (apps/rollout-demo-dev)
+# Argo CD Applications. Namespaces come from each Application's destination.
+resources:
+  - rollout.yaml
+  - analysis.yaml
+  - networking.yaml
+  - observability.yaml
+  - portal-access.yaml

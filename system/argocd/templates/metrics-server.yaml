@@ -1,0 +1,112 @@
+{{- if .Values.argocdMetrics.enabled }}
+{{- /*
+The same resource dashboards are offered on every kind the UI extension
+supports. Queries are read from files/ verbatim so that the extension's own
+{{.name}} placeholders are not evaluated by Helm.
+*/}}
+{{- $rows := .Files.Get "files/metrics-dashboard-rows.json" | fromJsonArray }}
+{{- $dashboards := list }}
+{{- range list "pod" "deployment" "rollout" }}
+{{- $dashboards = append $dashboards (dict "groupKind" . "tabs" (list "Resources") "rows" $rows) }}
+{{- end }}
+{{- $config := dict "prometheus" (dict
+  "applications" (list (dict "name" "default" "default" true "dashboards" $dashboards))
+  "provider" (dict "name" "default" "default" true "address" .Values.argocdMetrics.prometheusUrl)
+) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-metrics-server-configmap
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: argocd-metrics-server
+    app.kubernetes.io/part-of: argocd
+data:
+  config.json: |
+    {{- $config | toPrettyJson | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: argocd-metrics-server
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: argocd-metrics-server
+    app.kubernetes.io/part-of: argocd
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-metrics-server
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: argocd-metrics-server
+        app.kubernetes.io/part-of: argocd
+      annotations:
+        # The server reads config.json once at start-up.
+        checksum/config: {{ $config | toJson | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: argocd-metrics-server
+          image: {{ .Values.argocdMetrics.image | quote }}
+          imagePullPolicy: IfNotPresent
+          args:
+            - -enableTLS=false
+          ports:
+            - name: http
+              containerPort: 9003
+              protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: config
+              mountPath: /app/config.json
+              subPath: config.json
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: argocd-metrics-server-configmap
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: argocd-metrics-server
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: argocd-metrics-server
+    app.kubernetes.io/part-of: argocd
+spec:
+  selector:
+    app.kubernetes.io/name: argocd-metrics-server
+  ports:
+    - name: http
+      port: 9003
+      targetPort: http
+      protocol: TCP
+{{- end }}

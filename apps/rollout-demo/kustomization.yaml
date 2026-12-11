@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Prod stage of the rollout demo: https://rollout-demo.kleinsorge.dev
+# The Kargo pipeline for both stages lives in kargo.yaml.
+resources:
+  - base
+  - kargo.yaml
+  - grafana-dashboard.yaml
+# Kargo's `promote` task rewrites newName and digest when Freight is promoted
+# to the prod Stage. Edit them by hand only to roll back outside Kargo.
+images:
+  - name: argoproj/rollouts-demo
+    newName: argoproj/rollouts-demo
+    digest: sha256:3225193a6415b14b3fcdd160c40248b2bfd62f8c77326480559b91a41ced6e20

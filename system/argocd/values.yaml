@@ -10,12 +10,22 @@ argo-cd:
       server.insecure: true
       controller.diff.server.side: false
       applicationsetcontroller.enable.progressive.syncs: true
+      # Lets the API server proxy UI extension requests to their backends
+      # (the metrics extension below).
+      server.enable.proxy.extension: true
     cm:
       # The MCP server uses a dedicated API-only account. Create its token
       # with `argocd account generate-token --account mcp` and store it in the
       # Secret referenced by argocdMcp.credentialsSecretName.
       accounts.mcp: apiKey
       kustomize.buildOptions: --enable-alpha-plugins --enable-exec
+      # Backend for the metrics UI extension; see argocdMetrics below.
+      extension.config: |
+        extensions:
+          - name: metrics
+            backend:
+              services:
+                - url: http://argocd-metrics-server.argocd.svc.cluster.local:9003
       oidc.config: |
         name: Dex
         issuer: https://dex.kleinsorge.dev
@@ -37,6 +47,7 @@ argo-cd:
       policy.csv: |
         g, freshlab-admins, role:admin
         g, mcp, role:readonly
+        p, role:readonly, extensions, invoke, metrics, allow
     scopes: '[groups, email]'
   server:
     replicas: 2
@@ -53,6 +64,32 @@ argo-cd:
         hajimari.io/appName: Argo CD
         hajimari.io/icon: simple-icons:kubernetes
       tls: true
+    # UI extensions are downloaded into the API server pods at start-up by
+    # the chart's argocd-extension-installer init containers.
+    extensions:
+      enabled: true
+      image:
+        tag: v1.1.0@sha256:6cc786ba4dc96ba81d5010fbf92adabef15aff89753a55e22b8d829cd8b6e2a8
+      resources:
+        requests:
+          cpu: 10m
+          memory: 32Mi
+        limits:
+          memory: 128Mi
+      extensionList:
+        # Rollout tab on Rollout resources: steps, revisions, analysis runs.
+        # Upstream publishes no checksum file for this release.
+        - name: extension-rollout
+          env:
+            - name: EXTENSION_URL
+              value: https://github.com/argoproj-labs/rollout-extension/releases/download/v0.4.1/extension.tar
+        # Metrics tab on Pod, Deployment and Rollout resources.
+        - name: extension-metrics
+          env:
+            - name: EXTENSION_URL
+              value: https://github.com/argoproj-labs/argocd-extension-metrics/releases/download/v1.1.1/extension.tar.gz
+            - name: EXTENSION_CHECKSUM_URL
+              value: https://github.com/argoproj-labs/argocd-extension-metrics/releases/download/v1.1.1/extension_checksums.txt
     resources:
       requests:
         cpu: 250m
@@ -219,6 +256,13 @@ argocdMcp:
   argocdBaseUrl: http://argocd-server.argocd.svc.cluster.local
   host: argocd-mcp.kleinsorge.dev
   gatewayAddress: 192.168.1.230
+# Backend for the Argo CD metrics UI extension. It queries the
+# kube-prometheus-stack Prometheus with the dashboards in
+# templates/metrics-server.yaml.
+argocdMetrics:
+  enabled: true
+  image: quay.io/argoprojlabs/argocd-extension-metrics:v1.1.1@sha256:5cf8c0cfc1bf813d93fc080590b21b941fb8769e20b272559b2a911cedc86c73
+  prometheusUrl: http://kube-prometheus-stack-prometheus.kube-prometheus-stack.svc.cluster.local:9090
 argocd-apps:
   projects:
     system:
@@ -248,6 +292,8 @@ argocd-apps:
           server: https://kubernetes.default.svc
         - namespace: monitoring-system
           server: https://kubernetes.default.svc
+        - namespace: rollout-portal
+          server: https://kubernetes.default.svc
         - namespace: runners
           server: https://kubernetes.default.svc
       clusterResourceWhitelist:
@@ -272,6 +318,9 @@ argocd-apps:
           kind: ClusterRoleBinding
         - group: storage.k8s.io
           kind: StorageClass
+        # Kargo promotion pipelines live beside the app they promote.
+        - group: kargo.akuity.io
+          kind: Project
     openfi:
       namespace: argocd
       description: Private financial planner isolated to its own namespace
@@ -362,7 +411,7 @@ argocd-apps:
             freshlab.kleinsorge.dev/application: '{{.path.basename}}'
             freshlab.kleinsorge.dev/layer: '{{index .path.segments 0}}'
           annotations:
-            link.argocd.argoproj.io/external-link: '{{- $links := dict "argocd" "Open app|https://argocd.kleinsorge.dev" "argo-rollouts" "Open app|https://rollouts.kleinsorge.dev" "autobrr" "Open app|https://autobrr.kleinsorge.dev" "authelia" "Open app|https://authelia.kleinsorge.dev" "bazarr" "Open app|https://bazarr.kleinsorge.dev" "budget" "Open app|https://budget.kleinsorge.dev" "dex" "Open app|https://dex.kleinsorge.dev" "disney-alerts" "Open app|https://disney-alerts.kleinsorge.dev" "excalidraw" "Open app|https://draw.kleinsorge.dev" "frigate" "Open app|https://frigate.kleinsorge.dev" "grafana" "Open app|https://grafana.kleinsorge.dev" "hajimari" "Open app|https://home.kleinsorge.dev" "hermes" "Open app|https://hermes.kleinsorge.dev" "immich" "Open app|https://photos.kleinsorge.dev" "kindle-weather" "Open app|https://kindle-weather.kleinsorge.dev" "kube-ops-view" "Open app|https://view.kleinsorge.dev" "librespeed" "Open app|https://speed.kleinsorge.dev" "paperless" "Open app|https://paperless.kleinsorge.dev" "plex" "Open app|https://plex.kleinsorge.dev" "prowlarr" "Open app|https://prowlarr.kleinsorge.dev" "qbittorrent" "Open app|https://qbittorrent.kleinsorge.dev" "radarr" "Open app|https://radarr.kleinsorge.dev" "rollout-demo" "Open app|https://rollout-demo.kleinsorge.dev" "romm" "Open app|https://romm.kleinsorge.dev" "seerr" "Open app|https://seerr.kleinsorge.dev" "sonarr" "Open app|https://sonarr.kleinsorge.dev" "tautulli" "Open app|https://tautulli.kleinsorge.dev" -}}{{get $links .path.basename}}'
+            link.argocd.argoproj.io/external-link: '{{- $links := dict "argo-rollouts" "Open app|https://rollouts.kleinsorge.dev" "argocd" "Open app|https://argocd.kleinsorge.dev" "authelia" "Open app|https://authelia.kleinsorge.dev" "autobrr" "Open app|https://autobrr.kleinsorge.dev" "bazarr" "Open app|https://bazarr.kleinsorge.dev" "budget" "Open app|https://budget.kleinsorge.dev" "dex" "Open app|https://dex.kleinsorge.dev" "disney-alerts" "Open app|https://disney-alerts.kleinsorge.dev" "excalidraw" "Open app|https://draw.kleinsorge.dev" "frigate" "Open app|https://frigate.kleinsorge.dev" "grafana" "Open app|https://grafana.kleinsorge.dev" "hajimari" "Open app|https://home.kleinsorge.dev" "hermes" "Open app|https://hermes.kleinsorge.dev" "immich" "Open app|https://photos.kleinsorge.dev" "kargo" "Open app|https://kargo.kleinsorge.dev" "kindle-weather" "Open app|https://kindle-weather.kleinsorge.dev" "kube-ops-view" "Open app|https://view.kleinsorge.dev" "librespeed" "Open app|https://speed.kleinsorge.dev" "paperless" "Open app|https://paperless.kleinsorge.dev" "plex" "Open app|https://plex.kleinsorge.dev" "prowlarr" "Open app|https://prowlarr.kleinsorge.dev" "qbittorrent" "Open app|https://qbittorrent.kleinsorge.dev" "radarr" "Open app|https://radarr.kleinsorge.dev" "rollout-demo" "Open app|https://rollout-demo.kleinsorge.dev" "rollout-demo-dev" "Open app|https://rollout-demo-dev.kleinsorge.dev" "rollout-portal" "Open app|https://deploy.kleinsorge.dev" "romm" "Open app|https://romm.kleinsorge.dev" "seerr" "Open app|https://seerr.kleinsorge.dev" "sonarr" "Open app|https://sonarr.kleinsorge.dev" "tautulli" "Open app|https://tautulli.kleinsorge.dev" -}}{{get $links .path.basename}}'
         spec:
           destination:
             name: in-cluster
@@ -390,6 +439,7 @@ argocd-apps:
                 - /spec/selector/rollouts-pod-template-hash
             # Argo Rollouts owns Gateway API backend weights while a canary is
             # progressing; keep automated sync from resetting its traffic split.
+            # The name matches the route in both rollout-demo stages.
             - group: gateway.networking.k8s.io
               kind: HTTPRoute
               name: rollout-demo
@@ -476,6 +526,22 @@ argocd-apps:
               - ApplyOutOfSyncOnly=true
               - ServerSideApply=true
               - RespectIgnoreDifferences=true
+      # Kargo's argocd-update step only acts on Applications that name the
+      # Kargo Stage allowed to promote them.
+      templatePatch: |
+        {{- if eq .path.basename "kindle-weather" }}
+        metadata:
+          annotations:
+            kargo.akuity.io/authorized-stage: kargo-kindle-weather:production
+        {{- else if eq .path.basename "rollout-demo" }}
+        metadata:
+          annotations:
+            kargo.akuity.io/authorized-stage: kargo-rollout-demo:prod
+        {{- else if eq .path.basename "rollout-demo-dev" }}
+        metadata:
+          annotations:
+            kargo.akuity.io/authorized-stage: kargo-rollout-demo:dev
+        {{- end }}
       syncPolicy:
         # `sync` permits create, update, and deletion. Preserve resources
         # below so retiring a chart removes its GitOps owner while retaining

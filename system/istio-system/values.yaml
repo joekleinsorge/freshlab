@@ -106,6 +106,8 @@ appRoutes:
   - {namespace: immich, name: immich, hostname: photos.kleinsorge.dev, service: immich-server, port: 2283}
   - {namespace: kindle-weather, name: kindle-weather, hostname: kindle-weather.kleinsorge.dev, service: kindle-weather-service, port: 80}
   - {namespace: rollout-demo, name: rollout-demo, hostname: rollout-demo.kleinsorge.dev, service: rollout-demo-stable, port: 80, customRoute: true}
+  - {namespace: rollout-demo-dev, name: rollout-demo, hostname: rollout-demo-dev.kleinsorge.dev, service: rollout-demo-stable, port: 80, customRoute: true}
+  - {namespace: kargo, name: kargo, hostname: kargo.kleinsorge.dev, service: kargo-api, port: 80}
   - {namespace: kube-ops-view, name: kube-ops-view, hostname: view.kleinsorge.dev, service: kube-ops-view, port: 8080, dataplaneMode: none}
   - {namespace: librespeed, name: librespeed, hostname: speed.kleinsorge.dev, service: librespeed, port: 80}
   - {namespace: longhorn, name: longhorn, hostname: longhorn.kleinsorge.dev, service: longhorn-frontend, port: 80, createNamespace: false}
@@ -116,6 +118,8 @@ appRoutes:
   - {namespace: qbittorrent, name: qbittorrent, hostname: qbittorrent.kleinsorge.dev, service: qbittorrent, port: 8080, dataplaneMode: none, protected: true}
   - {namespace: radarr, name: radarr, hostname: radarr.kleinsorge.dev, service: radarr, port: 7878, dataplaneMode: none, protected: true}
   - {namespace: romm, name: romm, hostname: romm.kleinsorge.dev, service: romm, port: 80}
+  # Rollout controls with no login, like the Argo Rollouts dashboard.
+  - {namespace: rollout-portal, name: rollout-portal, hostname: deploy.kleinsorge.dev, service: rollout-portal, port: 80}
   # Seerr is scaled to zero. Restore its route here when re-enabling the app.
   - {namespace: sonarr, name: sonarr, hostname: sonarr.kleinsorge.dev, service: sonarr, port: 8989, dataplaneMode: none, protected: true}
   - {namespace: tautulli, name: tautulli, hostname: tautulli.kleinsorge.dev, service: tautulli, port: 8181, dataplaneMode: none, protected: true}
