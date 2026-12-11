@@ -39,7 +39,7 @@ spec:
           effect: NoSchedule
       containers:
       - name: kindle-weather
-        image: ghcr.io/joekleinsorge/kindle-weather/kindle-weather@sha256:0baa1d12d2e7188d992a907b59cbf22f4699ebe9fabc8830a99a10c58d0ef7bc
+        image: ghcr.io/joekleinsorge/kindle-weather/kindle-weather@sha256:3ae271f1519240c05bece3c3aa24a3ffeffd9998bdfd7ab5d8b11fa4e96afe5a
         env:
         - name: CACHE_EXPIRATION
           value: "1800"
