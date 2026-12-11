@@ -1,5 +1,5 @@
-# Pinned digest for the OpenFI build d668a5c (Spending Review redesign and light default).
-image: "ghcr.io/joekleinsorge/openfi@sha256:c998407135db5cd113a22c638dd67e45956a8fdf8f14f3bbcaca46e25d42cecc"
+# Pinned digest for the OpenFI build 1a3d9ae (Sankey open near the top of Spending Habits).
+image: "ghcr.io/joekleinsorge/openfi@sha256:7330927e7ba9a676abea8a31d167fa6d42293be9b182f27f20735c5c22c50a8a"
 imagePullSecrets: []
 storageClass: longhorn
 storageSize: 2Gi
