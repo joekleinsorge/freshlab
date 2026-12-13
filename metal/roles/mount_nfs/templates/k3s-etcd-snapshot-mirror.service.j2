@@ -6,4 +6,6 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 ExecStartPre=/usr/bin/install -d -m 0700 /mnt/kube-backups/k3s-etcd/{{ inventory_hostname }}
-ExecStart=/usr/bin/rsync -a --delete-after /var/lib/rancher/k3s/server/db/snapshots/ /mnt/kube-backups/k3s-etcd/{{ inventory_hostname }}/
+# The NAS squashes root, so rsync cannot chown (-a exited 23 on every run and
+# never preserved mtimes, re-copying every snapshot).  Copy data and times only.
+ExecStart=/usr/bin/rsync --recursive --links --times --delete-after /var/lib/rancher/k3s/server/db/snapshots/ /mnt/kube-backups/k3s-etcd/{{ inventory_hostname }}/
