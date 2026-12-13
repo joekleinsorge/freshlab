@@ -74,7 +74,7 @@ jobs:
 
       - name: Verify rendered images and generated backup movers exist
         run: |
-          go install github.com/google/go-containerregistry/cmd/crane@v0.20.6
+          go install github.com/google/go-containerregistry/cmd/crane@v0.22.1
           export PATH="$(go env GOPATH)/bin:$PATH"
           FAIL_ON_UNPINNED_IMAGES=true ./scripts/check-image-pinning.sh
           ./scripts/check-vendored-charts.sh
