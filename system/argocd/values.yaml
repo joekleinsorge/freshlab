@@ -252,8 +252,8 @@ argocdMcp:
   enabled: true
   image:
     repository: node
-    tag: 24-slim
-    digest: ""
+    tag: 26.15.0-slim
+    digest: sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
   package: argocd-mcp@0.9.0
   credentialsSecretName: argocd-mcp-credentials
   argocdBaseUrl: http://argocd-server.argocd.svc.cluster.local
