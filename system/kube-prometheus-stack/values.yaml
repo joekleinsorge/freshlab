@@ -165,10 +165,12 @@ kube-prometheus-stack:
               requests:
                 storage: 5Gi
   prometheus-node-exporter:
+    # The node-exporter chart (6.x) sets the filesystem mount-points/fs-types
+    # excludes via defaultArgs. Do not repeat them here: node_exporter refuses
+    # repeated flags and would crash-loop.
     extraArgs:
       - --collector.systemd
       - --collector.processes
-      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|var/lib/docker/.+|var/lib/kubelet/.+)($|/)
       - --collector.netclass.ignored-devices=^(veth.*|cali.*|tunl.*|dummy.*)$
       - --collector.textfile
       - --collector.textfile.directory=/var/lib/node-exporter/textfile_collector
