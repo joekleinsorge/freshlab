@@ -9,7 +9,13 @@
     state: restarted
 
 - name: Load hardware watchdog module
-  ansible.builtin.command: modprobe {{ freshlab_watchdog_module }}
+  ansible.builtin.systemd_service:
+    name: freshlab-watchdog-module.service
+    state: restarted
+    daemon_reload: true
+
+- name: Generate Netplan configuration
+  ansible.builtin.command: netplan generate
   changed_when: true
 
 - name: Reexecute systemd

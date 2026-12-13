@@ -102,6 +102,8 @@ def dependency_crds(archive)
   crds
 end
 
+SKIP_SCHEMA_VALIDATION = %w[immich].freeze
+
 def render(root, output)
   FileUtils.mkdir_p(["#{output}/resources", "#{output}/schemas"])
   crds = []
@@ -122,8 +124,11 @@ def render(root, output)
         FileUtils.mkdir_p(File.dirname(path))
         FileUtils.cp_r(source, path)
         command("#{root}/scripts/helm-dependencies", path)
-        command("helm", "lint", path)
-        docs = documents(command("helm", "template", name, path, "--namespace", name, "--include-crds"))
+        # Mirror the ApplicationSet's skipSchemaValidation templatePatch: these
+        # charts $ref schemas by URL, which Helm >= 4.3.3 refuses to resolve.
+        schema_flags = SKIP_SCHEMA_VALIDATION.include?(name) ? ["--skip-schema-validation"] : []
+        command("helm", "lint", path, *schema_flags)
+        docs = documents(command("helm", "template", name, path, "--namespace", name, "--include-crds", *schema_flags))
         if path.end_with?("/system/gateway-api-crds")
           crds.concat(documents(command("helm", "template", "schemas", path,
                                         "--set", "gateway-api-crds.enabled=true", "--include-crds")))

@@ -17,6 +17,12 @@ spec:
         app.kubernetes.io/name: paperless
     spec:
       automountServiceAccountToken: false
+      # Service links inject PAPERLESS_PORT=tcp://..., which Paperless reads
+      # as its own setting and passes to granian as the listen port.
+      enableServiceLinks: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: paperless
           image: ghcr.io/paperless-ngx/paperless-ngx:3.6.0@sha256:1b19c2776eac9188d3ce2dde9795ef97260c190ba8ad5abf77a3f8a74e2125d0
@@ -53,12 +59,22 @@ spec:
             httpGet:
               path: /
               port: http
+              # Paperless 3.6 only accepts Host headers allowed by
+              # PAPERLESS_URL; the kubelet's default is the pod IP (400).
+              httpHeaders:
+                - name: Host
+                  value: paperless.kleinsorge.dev
             initialDelaySeconds: 20
             periodSeconds: 10
           livenessProbe:
             httpGet:
               path: /
               port: http
+              # Paperless 3.6 only accepts Host headers allowed by
+              # PAPERLESS_URL; the kubelet's default is the pod IP (400).
+              httpHeaders:
+                - name: Host
+                  value: paperless.kleinsorge.dev
             initialDelaySeconds: 60
             periodSeconds: 30
           resources:
@@ -68,7 +84,15 @@ spec:
             limits:
               cpu: "2"
               memory: 2Gi
+          # s6-overlay starts as root and drops to the paperless user, so the
+          # default capabilities stay.  The image skips its bytecode cache on a
+          # read-only root; /run and /tmp (consume scratch) are writable.
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
           volumeMounts:
+            - {name: run, mountPath: /run}
+            - {name: tmp, mountPath: /tmp}
             - {name: data, mountPath: /usr/src/paperless/data, subPath: data}
             - {name: data, mountPath: /usr/src/paperless/media, subPath: media}
             - {name: data, mountPath: /usr/src/paperless/consume, subPath: consume}
@@ -84,6 +108,10 @@ spec:
             limits: {cpu: 250m, memory: 256Mi}
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
             capabilities:
               drop: [ALL]
             seccompProfile:
@@ -96,6 +124,13 @@ spec:
             claimName: paperless-data
         - name: redis-data
           emptyDir: {}
+        - name: run
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 10Gi
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

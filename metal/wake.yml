@@ -1,0 +1,27 @@
+---
+# Send a Wake-on-LAN magic packet to powered-off nodes (NODE-006).
+#   make wake HOSTS=metal0                 # from this machine (same LAN)
+#   make wake HOSTS=metal0 WAKE_FROM=metal3  # from a running node
+# Wake-on-LAN cannot reset a hung node; the hardware watchdog covers that.
+- name: Wake Freshlab nodes
+  hosts: "{{ wake_from | default('localhost') }}"
+  gather_facts: false
+  vars:
+    wake_targets: "{{ (wake_hosts | default('')).split(',') | map('trim') | select | list }}"
+  tasks:
+    - name: Ensure wake targets are named and have a recorded MAC address
+      ansible.builtin.assert:
+        that:
+          - wake_targets | length > 0
+          - wake_targets | difference(groups['metal']) | length == 0
+          - wake_targets | map('extract', hostvars, 'mac_address') | select('defined') | list | length == wake_targets | length
+        fail_msg: >-
+          Set wake_hosts to a comma-separated list of nodes in the metal group,
+          each with mac_address in inventories/prod.yml.
+      run_once: true
+
+    - name: Send magic packet
+      community.general.wakeonlan:
+        mac: "{{ hostvars[item].mac_address }}"
+      loop: "{{ wake_targets }}"
+      run_once: true

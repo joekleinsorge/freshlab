@@ -10,6 +10,8 @@ CLUSTER_RUN_PREFLIGHT ?= true
 TEARDOWN_ALLOW_UNREACHABLE ?= true
 KUBECONFIG_FILE ?= $(HOME)/.kube/config
 KUBECONFIG_CONTEXT ?= freshlab
+HOSTS ?=
+WAKE_FROM ?= localhost
 
 preflight:
 	ansible-playbook \
@@ -68,6 +70,13 @@ cluster:
 		fi; \
 	fi; \
 	exit $$rc
+
+wake:
+	ansible-playbook \
+		--inventory $(ANSIBLE_INVENTORY) \
+		--extra-vars "wake_hosts=$(HOSTS) wake_from=$(WAKE_FROM)" \
+		$(ANSIBLE_EXTRA_ARGS) \
+		wake.yml
 
 console:
 	ansible-console \

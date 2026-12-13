@@ -6,3 +6,8 @@ freshlab_hardware_watchdog: true
 freshlab_watchdog_module: iTCO_wdt
 freshlab_runtime_watchdog_sec: 3min
 freshlab_reboot_watchdog_sec: 10min
+
+# Wake-on-LAN (NODE-006).  Arm magic-packet wake on each node's cluster NIC so
+# a powered-off node can be started with `make wake HOSTS=<node>`.  It cannot
+# reset a hung node; the hardware watchdog above covers that.
+freshlab_wake_on_lan: true

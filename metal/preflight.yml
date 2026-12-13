@@ -127,6 +127,15 @@
           Configured interface {{ network_interface }} does not exist on
           {{ inventory_hostname }}. Update inventories/prod.yml from `ip -br link`.
 
+    - name: Ensure recorded MAC address matches the configured interface
+      ansible.builtin.assert:
+        that:
+          - (ansible_facts[network_interface | replace('-', '_')]['macaddress'] | lower) == (mac_address | lower)
+        fail_msg: >-
+          mac_address {{ mac_address }} for {{ inventory_hostname }} does not match
+          {{ network_interface }}. Update inventories/prod.yml from `ip -br link`.
+      when: mac_address is defined
+
     - name: Check configured system disk
       ansible.builtin.stat:
         path: "/dev/{{ disk }}"

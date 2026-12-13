@@ -66,6 +66,20 @@ the cluster token, limit the run to both machines:
 make cluster ANSIBLE_LIMIT=metal3,metal0 ANSIBLE_EXTRA_ARGS=--ask-become-pass
 ```
 
+## Wake a powered-off node
+
+`make prepare` arms Wake-on-LAN (magic packet) on each node's cluster interface,
+and `mac_address` in `inventories/prod.yml` records where to send it. From a
+machine on the same LAN, or through a running node:
+
+```shell
+make wake HOSTS=metal1
+make wake HOSTS=metal0,metal1 WAKE_FROM=metal3
+```
+
+This only starts a node that is powered off. A hung node is reset by the
+hardware watchdog (`iTCO_wdt`, loaded by `freshlab-watchdog-module.service`).
+
 ## Upgrade k3s
 
 Set `k3s_version` in `roles/k3s/defaults/main.yml`, and keep
