@@ -1,6 +1,6 @@
 kargo:
   image:
-    tag: v1.12.7@sha256:f12070174ddd40a645008c60e9d51477d52d1e088ed9bc2ec442e779fbda0bf1
+    tag: v1.12.8@sha256:dabac45522c7ff54fdf18bb984e3c0b107044b5259fed09be0c066999933a46f
 
   api:
     host: kargo.kleinsorge.dev
