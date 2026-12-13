@@ -2,12 +2,13 @@ package main
 
 import (
 	"fmt"
-	"github.com/charmbracelet/bubbles/key"
-	"github.com/charmbracelet/bubbles/list"
-	"github.com/charmbracelet/bubbles/spinner"
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/list"
+	"charm.land/bubbles/v2/spinner"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -37,16 +38,15 @@ func initialModel() model {
 		items[i] = hostItem(hosts[i])
 	}
 
-	s := spinner.NewModel()
-	s.Spinner = spinner.Dot
+	s := spinner.New(spinner.WithSpinner(spinner.Dot))
 
-	l := list.NewModel(items, list.NewDefaultDelegate(), 0, 0)
+	l := list.New(items, list.NewDefaultDelegate(), 0, 0)
 
-	usernameInput := textinput.NewModel()
+	usernameInput := textinput.New()
 	usernameInput.Placeholder = "Username"
 	usernameInput.Focus()
 
-	passwordInput := textinput.NewModel()
+	passwordInput := textinput.New()
 	passwordInput.Placeholder = "Password"
 	passwordInput.EchoMode = textinput.EchoPassword
 	passwordInput.EchoCharacter = '*'
@@ -65,18 +65,18 @@ func (m model) Init() tea.Cmd {
 	return nil
 }
 
-func (m model) View() string {
-	return lipgloss.JoinVertical(lipgloss.Left,
+func (m model) View() tea.View {
+	return tea.NewView(lipgloss.JoinVertical(lipgloss.Left,
 		m.list.View(),
 		m.spinner.View(),
 		m.usernameInput.View(),
 		m.passwordInput.View(),
-	)
+	))
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		switch {
 		case key.Matches(msg, enterKey):
 			if m.usernameInput.Focused() {
@@ -97,7 +97,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func main() {
 	p := tea.NewProgram(initialModel())
-	if err := p.Start(); err != nil {
+	if _, err := p.Run(); err != nil {
 		fmt.Println("Error running program:", err)
 	}
 }

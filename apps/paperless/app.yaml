@@ -19,7 +19,7 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: paperless
-          image: ghcr.io/paperless-ngx/paperless-ngx:3.4.2@sha256:d704e84f88300eb6ab001ab15720a2330ff99169cf9f94d6b8fcc44b63a84c84
+          image: ghcr.io/paperless-ngx/paperless-ngx:3.6.0@sha256:1b19c2776eac9188d3ce2dde9795ef97260c190ba8ad5abf77a3f8a74e2125d0
           imagePullPolicy: IfNotPresent
           envFrom:
             - secretRef:
@@ -74,7 +74,7 @@ spec:
             - {name: data, mountPath: /usr/src/paperless/consume, subPath: consume}
             - {name: data, mountPath: /usr/src/paperless/export, subPath: export}
         - name: redis
-          image: docker.io/library/redis:8.10.3-alpine@sha256:71885d8cc6e42f2bc0aa2eb853bfc4be200b5108a46ac50e117ae1df0531fb80
+          image: docker.io/library/redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
           imagePullPolicy: IfNotPresent
           args: [redis-server, --save, "", --appendonly, "no"]
           ports:

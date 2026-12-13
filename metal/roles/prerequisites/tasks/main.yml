@@ -448,6 +448,69 @@
         group: root
         mode: '0644'
       notify: Restart rsyslog
+
+    # Ubuntu rotates rsyslog files weekly with no size cap and leaves the
+    # newest rotation uncompressed.  In December 2026 a metal0 kernel flood
+    # (`get_swap_device: Bad swap file entry`) grew syslog.1 and kern.log.1
+    # to ~156 GB each and put the node into DiskPressure (NODE-005).  Rotate
+    # any file past 200M, check hourly, and compress straight away; the
+    # postrotate HUP reopens the files, so delaycompress is not needed.
+    - name: Cap rsyslog files by size
+      ansible.builtin.copy:
+        dest: /etc/logrotate.d/rsyslog
+        content: |
+          # Managed by Freshlab (metal/roles/prerequisites).
+          /var/log/syslog
+          /var/log/mail.log
+          /var/log/kern.log
+          /var/log/auth.log
+          /var/log/user.log
+          /var/log/cron.log
+          {
+              rotate 4
+              weekly
+              maxsize 200M
+              missingok
+              notifempty
+              compress
+              sharedscripts
+              postrotate
+                  /usr/lib/rsyslog/rsyslog-rotate
+              endscript
+          }
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Ensure logrotate timer drop-in directory exists
+      ansible.builtin.file:
+        path: /etc/systemd/system/logrotate.timer.d
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Run logrotate hourly so size caps apply between daily runs
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/logrotate.timer.d/freshlab-hourly.conf
+        content: |
+          # Managed by Freshlab.
+          [Timer]
+          OnCalendar=
+          OnCalendar=hourly
+          RandomizedDelaySec=5m
+          AccuracySec=1m
+        owner: root
+        group: root
+        mode: '0644'
+      register: logrotate_timer
+
+    - name: Reload logrotate timer schedule
+      ansible.builtin.systemd_service:
+        name: logrotate.timer
+        state: restarted
+        daemon_reload: true
+      when: logrotate_timer.changed
   tags: ['logs']
 
 - name: Verify Kubernetes API port availability
