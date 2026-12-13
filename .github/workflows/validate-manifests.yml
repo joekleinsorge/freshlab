@@ -77,6 +77,7 @@ jobs:
           go install github.com/google/go-containerregistry/cmd/crane@v0.20.6
           export PATH="$(go env GOPATH)/bin:$PATH"
           FAIL_ON_UNPINNED_IMAGES=true ./scripts/check-image-pinning.sh
+          ./scripts/check-vendored-charts.sh
           ./scripts/check-rendered-images
 
       - name: Check health configuration regressions

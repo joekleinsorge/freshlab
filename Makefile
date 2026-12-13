@@ -24,6 +24,7 @@ lint:
 # Repository policy checks that need no cluster access.
 validate:
 	FAIL_ON_UNPINNED_IMAGES=true ./scripts/check-image-pinning.sh
+	./scripts/check-vendored-charts.sh
 
 validate-manifests:
 	./scripts/validate-manifests
