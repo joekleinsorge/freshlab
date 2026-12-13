@@ -4,5 +4,5 @@ operations_runner_checksum: sha256:f0838d46be1acab720e7d01fdb60ff7b3b5b6c763c3de
 operations_runner_repository: joekleinsorge/freshlab
 operations_runner_name: metal0-ops
 operations_runner_kubeconfig: ""
-operations_kubectl_version: v1.36.7
+operations_kubectl_version: v1.36.8
 operations_runner_path: /opt/freshlab-actions-runner:/usr/local/bin:/usr/bin:/bin
