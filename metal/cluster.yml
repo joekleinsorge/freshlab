@@ -4,6 +4,11 @@
 - name: Create Kubernetes cluster
   hosts: metal
   become: true
+  # Restart k3s one node at a time (masters first, in inventory order) so a
+  # version or config change never takes etcd below quorum.  Stop the rollout
+  # as soon as one node fails to come back.
+  serial: 1
+  max_fail_percentage: 0
   roles:
     - k3s
 

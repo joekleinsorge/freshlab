@@ -148,3 +148,23 @@
   delegate_to: localhost
   become: false
   run_once: true
+
+- name: Apply a pending k3s restart before the health gate
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for this node to be Ready on the configured k3s version
+  delegate_to: "{{ k3s_bootstrap_master }}"
+  ansible.builtin.command:
+    argv:
+      - k3s
+      - kubectl
+      - get
+      - node
+      - "{{ inventory_hostname }}"
+      - -o
+      - jsonpath={.status.nodeInfo.kubeletVersion} {.status.conditions[?(@.type=="Ready")].status}
+  register: k3s_node_state
+  until: k3s_node_state.stdout == k3s_version ~ ' True'
+  retries: 30
+  delay: 10
+  changed_when: false

@@ -66,6 +66,16 @@ the cluster token, limit the run to both machines:
 make cluster ANSIBLE_LIMIT=metal3,metal0 ANSIBLE_EXTRA_ARGS=--ask-become-pass
 ```
 
+## Upgrade k3s
+
+Set `k3s_version` in `roles/k3s/defaults/main.yml`, and keep
+`operations_kubectl_version` in `roles/operations_runner/defaults/main.yml` on
+the same minor. Then run `make cluster`. The k3s play uses `serial: 1`: each
+node gets the new binary and is restarted in turn, `metal1` through `metal3`
+first and then `metal0`. A node must report Ready on the new kubelet version
+before the next one starts, and the first failure stops the rollout. Upgrade
+one Kubernetes minor at a time.
+
 Do not reinstall or reinitialize multiple control-plane nodes at once. Preserve
 at least two healthy etcd members, or a tested etcd snapshot, throughout a
 rolling operating-system migration.
