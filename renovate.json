@@ -12,6 +12,14 @@
   },
   "packageRules": [
     {
+      "description": "Kargo promotes these first-party images by digest with manual approval (apps/*/kargo.yaml); Renovate must not bypass that",
+      "matchPackageNames": [
+        "ghcr.io/joekleinsorge/kindle-weather/kindle-weather",
+        "ghcr.io/joekleinsorge/rollout-demo"
+      ],
+      "enabled": false
+    },
+    {
       "matchManagers": [
         "helm-values"
       ],
