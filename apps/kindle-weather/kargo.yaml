@@ -30,6 +30,10 @@ spec:
         # the digest behind `latest`.
         imageSelectionStrategy: Digest
         constraint: latest
+        # Server-side defaults, stated explicitly: `subscriptions` is an atomic
+        # list, so omitted defaults leave the Argo CD app permanently OutOfSync.
+        strictSemvers: true
+        discoveryLimit: 20
 ---
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
