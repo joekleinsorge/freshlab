@@ -50,17 +50,64 @@
   notify: Apply Netplan DNS configuration
   tags: ['network', 'dns']
 
+- name: Arm Wake-on-LAN on the cluster interface at boot
+  # Netplan renders this into the interface's systemd .link file
+  # (WakeOnLan=magic).  `netplan generate` only: the setting is applied when
+  # udev next configures the link, so no interface is bounced here.
+  ansible.builtin.template:
+    src: 98-freshlab-wol.yaml.j2
+    dest: /etc/netplan/98-freshlab-wol.yaml
+    owner: root
+    group: root
+    mode: '0600'
+  when: freshlab_wake_on_lan | bool
+  notify: Generate Netplan configuration
+  tags: ['network', 'wol']
+
+- name: Read the current Wake-on-LAN mode
+  ansible.builtin.command: ethtool {{ network_interface }}
+  register: freshlab_wol_ethtool
+  changed_when: false
+  check_mode: false
+  when: freshlab_wake_on_lan | bool
+  tags: ['network', 'wol']
+
+- name: Arm Wake-on-LAN on the running interface
+  ansible.builtin.command: ethtool -s {{ network_interface }} wol g
+  when:
+    - freshlab_wake_on_lan | bool
+    - "'Wake-on: g' not in (freshlab_wol_ethtool.stdout_lines | map('trim') | list)"
+  changed_when: true
+  tags: ['network', 'wol']
+
+- name: Remove the ineffective modules-load.d watchdog entry
+  # Ubuntu deny-lists watchdog drivers, and systemd-modules-load honours the
+  # deny-list ("Module 'iTCO_wdt' is deny-listed"), so this file never loaded
+  # the driver after a reboot.
+  ansible.builtin.file:
+    path: /etc/modules-load.d/freshlab-watchdog.conf
+    state: absent
+  tags: ['watchdog']
+
 - name: Load the Intel TCO hardware watchdog at boot
-  # Ubuntu blacklists watchdog drivers from automatic loading; naming the
-  # module in modules-load.d still loads it explicitly.
-  ansible.builtin.copy:
-    dest: /etc/modules-load.d/freshlab-watchdog.conf
-    content: "{{ freshlab_watchdog_module }}\n"
+  # An explicit `modprobe <name>` is not subject to the deny-list.  PID 1
+  # reopens the watchdog device once it appears.
+  ansible.builtin.template:
+    src: freshlab-watchdog-module.service.j2
+    dest: /etc/systemd/system/freshlab-watchdog-module.service
     owner: root
     group: root
     mode: '0644'
   when: freshlab_hardware_watchdog | bool
   notify: Load hardware watchdog module
+  tags: ['watchdog']
+
+- name: Enable the hardware watchdog module loader
+  ansible.builtin.systemd_service:
+    name: freshlab-watchdog-module.service
+    enabled: true
+    daemon_reload: true
+  when: freshlab_hardware_watchdog | bool
   tags: ['watchdog']
 
 - name: Ensure the systemd manager drop-in directory exists

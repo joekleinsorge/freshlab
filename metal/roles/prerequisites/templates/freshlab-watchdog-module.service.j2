@@ -1,0 +1,16 @@
+# Managed by Ansible (prerequisites role).  Ubuntu deny-lists watchdog
+# drivers and systemd-modules-load honours that, so load the driver with an
+# explicit modprobe.  systemd then arms RuntimeWatchdogSec (NODE-002).
+[Unit]
+Description=Load the {{ freshlab_watchdog_module }} hardware watchdog driver
+DefaultDependencies=no
+After=systemd-modules-load.service
+Before=sysinit.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/modprobe {{ freshlab_watchdog_module }}
+
+[Install]
+WantedBy=sysinit.target

@@ -1,0 +1,7 @@
+# Managed by Ansible (prerequisites role).  Wake on magic packet so a
+# powered-off node can be started with `make wake` (NODE-006).
+network:
+  version: 2
+  ethernets:
+    {{ network_interface }}:
+      wakeonlan: true
