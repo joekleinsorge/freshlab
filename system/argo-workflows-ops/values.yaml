@@ -8,7 +8,7 @@ restoreDrills:
     uid: 1000
     gid: 1000
     memory: 512Mi
-    image: ghcr.io/paperless-ngx/paperless-ngx:3.3.1@sha256:cb91bfb468e63025a9d10c01b54c33665113668eee61b490db96de19b860b9c4
+    image: ghcr.io/paperless-ngx/paperless-ngx:3.6.0@sha256:1b19c2776eac9188d3ce2dde9795ef97260c190ba8ad5abf77a3f8a74e2125d0
     command: [python3, /checks/check-sqlite.py]
     args: [paperless]
   - name: freshlab-immich-restore-drill

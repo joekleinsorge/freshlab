@@ -245,7 +245,7 @@ spec:
           - name: pvc
       container:
         # The script needs a shell; the upstream kubectl image is distroless.
-        image: docker.io/alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
+        image: docker.io/alpine/k8s:1.36.8@sha256:b8b23ddaa464e75889d71fcd8581d19bcad4d0b84d42ee7532afe2806031c034
         command: [/bin/sh, -ec]
         args:
           - |
