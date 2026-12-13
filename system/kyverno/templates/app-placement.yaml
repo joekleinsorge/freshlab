@@ -1,5 +1,5 @@
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
 metadata:
   name: freshlab-app-placement
   annotations:
@@ -11,30 +11,58 @@ metadata:
       unchanged. Bandwidth-heavy apps are excluded because metal0's link
       negotiates 100 Mbit/s.
 spec:
-  # Keep API-server defaults explicit so reconciliation does not report
-  # defaulted fields as drift.
-  admission: true
-  background: false
-  emitWarning: false
-  validationFailureAction: Audit
-  rules:
-    - name: prefer-worker-node
-      match:
-        any:
-          - resources:
-              kinds:
-                - Pod
-              namespaces:
-                {{- toYaml .Values.workerPreferredNamespaces | nindent 16 }}
-      mutate:
-        patchStrategicMerge:
-          spec:
-            +(affinity):
-              nodeAffinity:
-                preferredDuringSchedulingIgnoredDuringExecution:
-                  - weight: 80
-                    preference:
-                      matchExpressions:
-                        - key: node-role.kubernetes.io/control-plane
-                          operator: DoesNotExist
-      skipBackgroundRequests: true
+  # Mutate Pods only. The legacy ClusterPolicy auto-generated rules that also
+  # rewrote Deployment/StatefulSet/CronJob templates, which Argo CD reported
+  # as drift. Pod-level mutation gives the same scheduling result.
+  failurePolicy: Fail
+  reinvocationPolicy: Never
+  evaluation:
+    admission:
+      enabled: true
+    background:
+      enabled: false
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values:
+            {{- toYaml .Values.workerPreferredNamespaces | nindent 12 }}
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [pods]
+  # Equivalent of the legacy "+(affinity)" add-if-absent anchor.
+  matchConditions:
+    - name: no-declared-affinity
+      expression: "!has(object.spec.affinity)"
+  mutations:
+    # JSONPatch, not ApplyConfiguration: nodeAffinity's lists are atomic, and
+    # server-side-apply-style patches refuse to set atomic fields.
+    - patchType: JSONPatch
+      jsonPatch:
+        expression: >-
+          [
+            JSONPatch{
+              op: "add",
+              path: "/spec/affinity",
+              value: Object.spec.affinity{
+                nodeAffinity: Object.spec.affinity.nodeAffinity{
+                  preferredDuringSchedulingIgnoredDuringExecution: [
+                    Object.spec.affinity.nodeAffinity.preferredDuringSchedulingIgnoredDuringExecution{
+                      weight: 80,
+                      preference: Object.spec.affinity.nodeAffinity.preferredDuringSchedulingIgnoredDuringExecution.preference{
+                        matchExpressions: [
+                          Object.spec.affinity.nodeAffinity.preferredDuringSchedulingIgnoredDuringExecution.preference.matchExpressions{
+                            key: "node-role.kubernetes.io/control-plane",
+                            operator: "DoesNotExist"
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]

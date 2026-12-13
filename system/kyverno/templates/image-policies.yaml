@@ -1,66 +1,68 @@
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
 metadata:
   name: audit-image-digests
 spec:
-  background: false
-  validationFailureAction: Audit
-  rules:
-    - name: require-image-digests
-      match:
-        any:
-          - resources:
-              kinds:
-                - Pod
-              namespaceSelector:
-                matchLabels:
-                  pod-security.kubernetes.io/enforce: baseline
-      validate:
-        message: "Container images should be pinned by digest."
-        foreach:
-          - list: "request.object.spec.containers[]"
-            pattern:
-              image: "*@sha256:*"
-          - list: "request.object.spec.initContainers[]"
-            pattern:
-              image: "*@sha256:*"
-        allowExistingViolations: true
-      skipBackgroundRequests: true
+  failurePolicy: Fail
+  validationActions: [Audit]
+  evaluation:
+    admission:
+      enabled: true
+    background:
+      enabled: false
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        pod-security.kubernetes.io/enforce: baseline
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  validations:
+    - message: Container images should be pinned by digest.
+      expression: >-
+        object.spec.containers.all(c, c.image.contains('@sha256:')) &&
+        (!has(object.spec.initContainers) ||
+          object.spec.initContainers.all(c, c.image.contains('@sha256:')))
 ---
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
 metadata:
   name: audit-freshlab-image-signatures
 spec:
-  # Keep API-server defaults explicit so reconciliation does not report
-  # defaulted fields as drift.
-  admission: true
-  background: false
-  emitWarning: false
-  validationFailureAction: Audit
-  rules:
-    - name: verify-freshlab-images
-      match:
-        any:
-          - resources:
-              kinds:
-                - Pod
-              namespaceSelector:
-                matchLabels:
-                  pod-security.kubernetes.io/enforce: baseline
-      verifyImages:
-        - imageReferences:
-            - "ghcr.io/joekleinsorge/*"
-          attestors:
-            - entries:
-                - keyless:
-                    issuer: https://token.actions.githubusercontent.com
-                    subject: "https://github.com/joekleinsorge/*"
-                    rekor:
-                      url: https://rekor.sigstore.dev
-                  signatureAlgorithm: sha256
-          mutateDigest: false
-          required: true
-          useCache: true
-          verifyDigest: true
-      skipBackgroundRequests: true
+  failurePolicy: Fail
+  validationActions: [Audit]
+  evaluation:
+    admission:
+      enabled: true
+    background:
+      enabled: false
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        pod-security.kubernetes.io/enforce: baseline
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  matchImageReferences:
+    - glob: "ghcr.io/joekleinsorge/*"
+  validationConfigurations:
+    mutateDigest: false
+    required: true
+    verifyDigest: true
+  attestors:
+    - name: github
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subjectRegExp: '^https://github\.com/joekleinsorge/.*'
+        ctlog:
+          url: https://rekor.sigstore.dev
+  validations:
+    - message: Freshlab images must carry a GitHub Actions keyless signature.
+      expression: >-
+        images.containers.map(image, verifyImageSignatures(image, [attestors.github])).all(e, e > 0)
