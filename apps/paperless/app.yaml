@@ -53,12 +53,22 @@ spec:
             httpGet:
               path: /
               port: http
+              # Paperless 3.6 only accepts Host headers allowed by
+              # PAPERLESS_URL; the kubelet's default is the pod IP (400).
+              httpHeaders:
+                - name: Host
+                  value: paperless.kleinsorge.dev
             initialDelaySeconds: 20
             periodSeconds: 10
           livenessProbe:
             httpGet:
               path: /
               port: http
+              # Paperless 3.6 only accepts Host headers allowed by
+              # PAPERLESS_URL; the kubelet's default is the pod IP (400).
+              httpHeaders:
+                - name: Host
+                  value: paperless.kleinsorge.dev
             initialDelaySeconds: 60
             periodSeconds: 30
           resources:

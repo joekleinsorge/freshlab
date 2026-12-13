@@ -552,6 +552,15 @@ argocd-apps:
         metadata:
           annotations:
             kargo.akuity.io/authorized-stage: kargo-rollout-demo:dev
+        {{- else if eq .path.basename "immich" }}
+        # The immich chart (0.13.4, still the latest) $refs the bjw-s common
+        # schema by URL.  Helm 4.3.3 in the repo server refuses external
+        # schema refs, so rendering fails and the app goes Unknown.  Remove
+        # once the chart inlines its schema.
+        spec:
+          source:
+            helm:
+              skipSchemaValidation: true
         {{- end }}
       syncPolicy:
         # `sync` permits create, update, and deletion. Preserve resources
