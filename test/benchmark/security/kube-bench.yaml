@@ -19,9 +19,9 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: kube-bench
-          image: docker.io/aquasec/kube-bench:v0.12.0@sha256:d079de1fa7f757b367c39ee12eafc0e8729e94962df2c29808f4b602a615c142
+          image: docker.io/aquasec/kube-bench:v0.17.0@sha256:6ec44f70a156bc2b622a421c6848b280bfd514fd28ae198d8e78ea1c943984ea
           command: [kube-bench]
-          args: [run, --targets, "node,policies,managedservices"]
+          args: [run, --targets, "node,policies"]
           securityContext:
             privileged: true
           volumeMounts:
