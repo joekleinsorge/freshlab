@@ -1,15 +1,15 @@
 dependencies:
 - name: base
-  repository: oci://gcr.io/istio-release/charts
-  version: 1.30.9
+  repository: oci://ghcr.io/istio/release/charts
+  version: 1.31.5
 - name: istiod
-  repository: oci://gcr.io/istio-release/charts
-  version: 1.30.9
+  repository: oci://ghcr.io/istio/release/charts
+  version: 1.31.5
 - name: cni
-  repository: oci://gcr.io/istio-release/charts
-  version: 1.30.9
+  repository: oci://ghcr.io/istio/release/charts
+  version: 1.31.5
 - name: ztunnel
-  repository: oci://gcr.io/istio-release/charts
-  version: 1.30.9
-digest: sha256:9dc9d990675980053e88413508ca00a9a2ee8fdf6b9e03b1141d1884fa044578
-generated: "2026-12-12T22:55:02.303079-05:00"
+  repository: oci://ghcr.io/istio/release/charts
+  version: 1.31.5
+digest: sha256:fb7e6b106d419f82df7963a8b1b7cbcb11ac6a5dc3c936bd77056df4ff372c45
+generated: "2026-12-13T02:33:49.177267-05:00"
