@@ -1,6 +1,6 @@
 dependencies:
 - name: prometheus-smartctl-exporter
   repository: oci://ghcr.io/prometheus-community/charts
-  version: 0.17.1
-digest: sha256:9786403632d92da8d7d9e6c0d44c8b43fc15e2f7cae71f6241179f07dc28c439
-generated: "2026-09-14T08:26:17.07354-04:00"
+  version: 0.20.1
+digest: sha256:d34efb7bf6b69e3bb837c85160e9ab1996125ad8bd296de16bf492be99f59496
+generated: "2026-12-12T22:52:53.275914-05:00"
