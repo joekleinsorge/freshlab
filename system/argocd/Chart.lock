@@ -4,12 +4,12 @@ dependencies:
   version: 10.10.5
 - name: argocd-apps
   repository: https://argoproj.github.io/argo-helm
-  version: 2.0.6
+  version: 2.0.10
 - name: argo-workflows
   repository: https://argoproj.github.io/argo-helm
-  version: 2.0.13
+  version: 2.0.21
 - name: argo-events
   repository: https://argoproj.github.io/argo-helm
-  version: 2.4.27
-digest: sha256:9b408b2fe7e615aab3e6c9144935088d10e81f2489ad3f8880bb4b4797db445e
-generated: "2026-10-15T15:41:46.872321-04:00"
+  version: 2.4.29
+digest: sha256:7af348bee50d73fa0cb34216849b2bee8355fea01b66fb4aaab22eb10bfbcecd
+generated: "2026-12-12T22:00:48.343256-05:00"
