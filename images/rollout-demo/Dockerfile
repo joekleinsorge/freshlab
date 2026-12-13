@@ -1,6 +1,6 @@
 # Rollout demo image. Build arguments bake a version and optional faults into
 # the binary, so a "bad" release is just another tag for Kargo to discover.
-FROM golang:1.26-alpine@sha256:d8fb4fff81351d1107e8cf6e1e542e556dcb78bb55e70631c65813e4a4e685dd AS build
+FROM golang:1.27-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS build
 ARG VERSION=dev
 ARG ERROR_RATE=0
 ARG LATENCY_MS=0
