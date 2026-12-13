@@ -2,9 +2,9 @@
   "_about": "Reviewed Trivy configuration findings accepted by the supply-chain gate (scripts/check-config-regressions.py). Each entry is bound to a vendored chart archive's SHA-256: upgrading the chart invalidates it, and the new chart's findings must be reviewed and listed again. Only vendored charts can be excepted; fix findings in our own manifests instead.",
   "exceptions": [
     {
-      "archive": "system/kargo/charts/kargo-1.12.7.tgz",
-      "sha256": "b3bc091c9d19aa549b8244bdfe2fa28c79358e31e0380924bdf94d18f8b65f92",
-      "reviewed": "2026-12-10",
+      "archive": "system/kargo/charts/kargo-1.12.8.tgz",
+      "sha256": "6c20e9b79a7eaec581ec2235bd1db789f3be87a7f2586fc265dabd0f96a46e2a",
+      "reviewed": "2026-12-13",
       "reasons": {
         "KSV-0014": "Upstream Kargo templates do not set readOnlyRootFilesystem. Trivy scans the raw templates, so values cannot change the finding.",
         "KSV-0118": "Same cause as KSV-0014: the upstream templates set no securityContext, and Trivy scans them raw. Revisit once Kargo runs: check its pods' effective user and harden through chart values where supported.",
