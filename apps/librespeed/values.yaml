@@ -1,7 +1,7 @@
 librespeed:
   image:
     repository: linuxserver/librespeed
-    tag: v6.3.1-ls299@sha256:16a2c6a6ba7d60d825d73c682ba3036ca3877fe34f73dab9c88854bc099e1164
+    tag: v6.3.2-ls306@sha256:6785d114df3659c5ed4b8f6d4ad8d9e62652d09805a6d2b369196480b0489c9b
   ingress:
     main:
       enabled: false
