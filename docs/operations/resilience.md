@@ -25,6 +25,31 @@ gateway Deployment replica count before changing DNS or route configuration.
 4. Before re-enabling a repaired node, burn it in, verify SMART/NVMe health,
    confirm `Ready`, and confirm Longhorn replicas are healthy.
 
+## A node is confirmed dead
+
+Longhorn's `nodeDownPodDeletionPolicy` restarts pods that use Longhorn volumes
+elsewhere, but Kubernetes never finalizes other pods on an unreachable node.
+That blocks `Recreate` Deployments (Argo CD notifications and events, Kargo,
+Hajimari, LibreSpeed, restic rest-server) and StatefulSets until the pod record
+is removed (NODE-006). When a node is **confirmed** powered off or unreachable
+(no ping, no ARP), either taint it out of service:
+
+```shell
+kubectl taint node <node> node.kubernetes.io/out-of-service=nodeshutdown:NoExecute
+```
+
+and remove the taint as soon as it is back (`kubectl taint node <node>
+node.kubernetes.io/out-of-service-`), or force-remove only the blocking pods:
+`kubectl delete pod -n <ns> <pod> --grace-period=0 --force`. Never do either
+for a node that may still be running: its workloads would run twice.
+
+While only two nodes are up, also expect:
+
+- kube-prometheus-stack syncs to hang on the node-exporter DaemonSet. Terminate
+  the operation and recreate the live nodes' node-exporter pods after a change.
+- Memory requests near 90%: media workloads (`freshlab-media-critical`) can
+  preempt lower-priority pods. Argo CD runs at `freshlab-gitops-critical`.
+
 ## DNS and network management
 
 In UniFi, remove or update the stale LAN static DNS record that sends
