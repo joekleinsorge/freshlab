@@ -98,6 +98,13 @@
       "max_backup_age_hours": 8
     },
     {
+      "namespace": "romm",
+      "pvc": "romm-assets-pvc",
+      "backup_source": "romm-assets-pvc",
+      "min_replicas": 2,
+      "max_backup_age_hours": 8
+    },
+    {
       "namespace": "radarr",
       "pvc": "radarr-config",
       "backup_source": "radarr-config",

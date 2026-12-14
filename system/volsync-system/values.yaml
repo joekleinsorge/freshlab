@@ -222,6 +222,13 @@ backups:
       schedule: "47 2,8,14,20 * * *"
       paused: false
       moverSecurityContext: *uid0
+    # Assets (saves, states, screenshots) had no backup and a single Longhorn
+    # copy on metal1, which went dark on 2026-12-14 (NODE-006).
+    - namespace: romm
+      pvc: romm-assets-pvc
+      schedule: "2 2,8,14,20 * * *"
+      paused: false
+      moverSecurityContext: *uid0
     - namespace: radarr
       pvc: radarr-config
       schedule: "2 3,9,15,21 * * *"
