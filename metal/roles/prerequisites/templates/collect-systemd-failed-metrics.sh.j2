@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Managed by Ansible (prerequisites role).  node-exporter's systemd collector
+# cannot reach D-Bus under containerd's AppArmor profile, so export failed
+# units through the textfile collector instead (NODE-006).
+set -u
+
+output="/var/lib/node_exporter/textfile_collector/systemd-failed.prom"
+temporary="$(/usr/bin/mktemp "${output}.XXXXXX")"
+trap '/usr/bin/rm -f "${temporary}"' EXIT
+
+mapfile -t failed < <(/usr/bin/systemctl list-units --failed --plain --no-legend --no-pager | /usr/bin/awk '{print $1}')
+
+{
+  echo '# HELP freshlab_systemd_unit_failed A systemd unit on this node is in the failed state.'
+  echo '# TYPE freshlab_systemd_unit_failed gauge'
+  for unit in "${failed[@]}"; do
+    [[ -n "${unit}" ]] || continue
+    unit="${unit//\\/\\\\}"
+    echo "freshlab_systemd_unit_failed{name=\"${unit//\"/\\\"}\"} 1"
+  done
+  echo '# HELP freshlab_systemd_units_last_run_seconds When failed units were last collected.'
+  echo '# TYPE freshlab_systemd_units_last_run_seconds gauge'
+  echo "freshlab_systemd_units_last_run_seconds $(/usr/bin/date +%s)"
+} >"${temporary}"
+
+/usr/bin/chmod 0644 "${temporary}"
+/usr/bin/mv "${temporary}" "${output}"
+trap - EXIT
