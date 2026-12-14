@@ -251,13 +251,21 @@ spec:
         # NODE-006: the etcd snapshot mirror failed on every run for 30+ days
         # without anyone noticing.  freshlab-host-health has its own alert.
         - alert: FreshlabSystemdUnitFailed
-          expr: node_systemd_unit_state{state="failed", name!="freshlab-host-health.service"} == 1
+          expr: freshlab_systemd_unit_failed{name!="freshlab-host-health.service"} == 1
           for: 15m
           labels:
             severity: warning
           annotations:
             summary: "systemd unit {{ `{{ $labels.name }}` }} has failed on {{ `{{ $labels.instance }}` }}"
             description: "Inspect systemctl status and journalctl -u {{ `{{ $labels.name }}` }} on the node.  Host units here include the k3s etcd snapshot mirror and the hardware watchdog loader."
+        - alert: FreshlabSystemdUnitMetricsMissing
+          expr: (count by (instance) (node_uname_info)) unless on (instance) ((time() - freshlab_systemd_units_last_run_seconds) < 1800)
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Failed-unit metrics are missing or stale on {{ `{{ $labels.instance }}` }}"
+            description: "FreshlabSystemdUnitFailed cannot fire for this node.  Check freshlab-systemd-failed-metrics.timer, or apply the prerequisites role with --tags monitoring."
         # NODE-006: iTCO_wdt was never loaded after a reboot, so a hung node
         # sat frozen for hours instead of resetting.
         - alert: FreshlabHardwareWatchdogMissing

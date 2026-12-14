@@ -176,6 +176,35 @@
     daemon_reload: true
   tags: ['storage', 'monitoring']
 
+- name: Install failed systemd unit metrics collector
+  ansible.builtin.template:
+    src: collect-systemd-failed-metrics.sh.j2
+    dest: /usr/local/sbin/collect-systemd-failed-metrics
+    owner: root
+    group: root
+    mode: '0750'
+  tags: ['monitoring']
+
+- name: Install failed systemd unit metrics service and timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: '0644'
+  loop:
+    - freshlab-systemd-failed-metrics.service
+    - freshlab-systemd-failed-metrics.timer
+  tags: ['monitoring']
+
+- name: Enable failed systemd unit metrics timer
+  ansible.builtin.systemd_service:
+    name: freshlab-systemd-failed-metrics.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+  tags: ['monitoring']
+
 - name: Install etcd latency metrics collector
   ansible.builtin.template:
     src: collect-etcd-latency-metrics.sh.j2

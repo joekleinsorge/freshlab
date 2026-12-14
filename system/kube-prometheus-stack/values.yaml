@@ -169,7 +169,6 @@ kube-prometheus-stack:
     # excludes via defaultArgs. Do not repeat them here: node_exporter refuses
     # repeated flags and would crash-loop.
     extraArgs:
-      - --collector.systemd
       - --collector.processes
       - --collector.netclass.ignored-devices=^(veth.*|cali.*|tunl.*|dummy.*)$
       - --collector.textfile
@@ -182,11 +181,9 @@ kube-prometheus-stack:
       - --collector.network_route
       - --collector.schedstat
       - --collector.thermal_zone
-    # The systemd collector talks to the host's D-Bus.  Without this it failed
-    # on every scrape ("system bus not found"), so no node_systemd_* metrics
-    # existed.  The host root is already mounted read-only at /host/root.
-    env:
-      DBUS_SYSTEM_BUS_ADDRESS: unix:path=/host/root/run/dbus/system_bus_socket
+    # No --collector.systemd: it needs the host's D-Bus, which containerd's
+    # AppArmor profile blocks, so it failed on every scrape.  Failed units come
+    # from the textfile collector instead (prerequisites role).
     extraHostVolumeMounts:
       - name: textfile-collector
         hostPath: /var/lib/node_exporter/textfile_collector

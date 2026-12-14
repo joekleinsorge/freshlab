@@ -1,0 +1,6 @@
+[Unit]
+Description=Export failed systemd units for Prometheus node exporter
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/collect-systemd-failed-metrics
