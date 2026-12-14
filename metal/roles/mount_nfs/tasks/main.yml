@@ -1,4 +1,15 @@
 ---
+# Both mount points are systemd automounts.  Once one exists, touching it
+# mounts the NAS share, and file's owner/mode would then chmod/chown the
+# export root on the NAS.  Only create the directories on a fresh host.
+- name: Check NFS mount points
+  ansible.builtin.command: test -e {{ item }}
+  loop: "{{ ['/mnt/media'] + (['/mnt/kube-backups'] if 'masters' in group_names else []) }}"
+  register: mount_nfs_mountpoints
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
 - name: Ensure NFS mount point exists
   ansible.builtin.file:
     path: /mnt/media
@@ -6,6 +17,7 @@
     owner: root
     group: root
     mode: '0755'
+  when: mount_nfs_mountpoints.results[0].rc != 0
 
 - name: Configure NFS volume as a non-blocking automount
   ansible.posix.mount:
@@ -17,7 +29,9 @@
   notify: Reload systemd
 
 - name: Ensure cluster backup mount point exists
-  when: "'masters' in group_names"
+  when:
+    - "'masters' in group_names"
+    - mount_nfs_mountpoints.results[1].rc != 0
   ansible.builtin.file:
     path: /mnt/kube-backups
     state: directory
