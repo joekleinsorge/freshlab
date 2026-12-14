@@ -239,7 +239,7 @@ spec:
             severity: critical
           annotations:
             summary: "Host reliability checks are failing"
-            description: "Inspect journalctl -u freshlab-host-health on metal0 for node pressure, backup age, replica policy, or snapshot errors."
+            description: "Inspect journalctl -u freshlab-host-health on {{ `{{ $labels.instance }}` }} (an ops_runners host) for node pressure, backup age, replica policy, or snapshot errors."
         - alert: FreshlabHostHealthHeartbeatMissing
           expr: absent(freshlab_host_health_last_run_seconds) or (time() - freshlab_host_health_last_run_seconds > 900)
           for: 5m
@@ -247,7 +247,27 @@ spec:
             severity: critical
           annotations:
             summary: "Host reliability checks have stopped reporting"
-            description: "Check metal0's host timer and node exporter. The independent GitHub watchdog also detects missing smoke results."
+            description: "Check the freshlab-host-health timer and node exporter on the ops_runners hosts (metal0, metal3). The independent GitHub watchdog also detects missing smoke results."
+        # NODE-006: the etcd snapshot mirror failed on every run for 30+ days
+        # without anyone noticing.  freshlab-host-health has its own alert.
+        - alert: FreshlabSystemdUnitFailed
+          expr: node_systemd_unit_state{state="failed", name!="freshlab-host-health.service"} == 1
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "systemd unit {{ `{{ $labels.name }}` }} has failed on {{ `{{ $labels.instance }}` }}"
+            description: "Inspect systemctl status and journalctl -u {{ `{{ $labels.name }}` }} on the node.  Host units here include the k3s etcd snapshot mirror and the hardware watchdog loader."
+        # NODE-006: iTCO_wdt was never loaded after a reboot, so a hung node
+        # sat frozen for hours instead of resetting.
+        - alert: FreshlabHardwareWatchdogMissing
+          expr: (count by (instance) (node_uname_info)) unless on (instance) (count by (instance) (node_watchdog_timeout_seconds))
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "No hardware watchdog on {{ `{{ $labels.instance }}` }}"
+            description: "A hung node will not reset itself.  Check freshlab-watchdog-module.service and /dev/watchdog0, or apply the prerequisites role with --tags watchdog."
         - alert: FreshlabLonghornSnapshotAmplification
           expr: longhorn_volume_actual_size_bytes / longhorn_volume_capacity_bytes > 1.5
           for: 30m

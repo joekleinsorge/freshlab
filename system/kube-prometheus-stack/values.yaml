@@ -176,6 +176,8 @@ kube-prometheus-stack:
       - --collector.textfile.directory=/var/lib/node-exporter/textfile_collector
       - --collector.cpu.info
       - --collector.ethtool
+      # Expose /sys/class/watchdog for FreshlabHardwareWatchdogMissing (NODE-006).
+      - --collector.watchdog
       - --collector.meminfo_numa
       - --collector.network_route
       - --collector.schedstat
