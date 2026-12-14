@@ -1,6 +1,8 @@
 argo-cd:
   global:
     domain: argocd.kleinsorge.dev
+    # Keep GitOps schedulable when nodes are short (templates/priority-class.yaml).
+    priorityClassName: freshlab-gitops-critical
   redisSecretInit:
     # The Redis secret is already managed by the bootstrap and the completed
     # Helm hook only creates permanent Argo drift after every upgrade.
@@ -104,7 +106,11 @@ argo-cd:
   dex:
     enabled: false
   controller:
-    replicas: 2
+    # Argo CD shards by cluster and there is one cluster, so a second replica
+    # only idled while reserving 2Gi (NODE-006: shard 0 was preempted and the
+    # idle shard 1 did nothing).  One controller; the PDB-free StatefulSet is
+    # rescheduled on node loss.
+    replicas: 1
     tolerations:
       - key: freshlab.io/network-speed
         operator: Equal
@@ -179,6 +185,7 @@ argo-cd:
   redis-ha:
     enabled: true
     replicas: 3
+    priorityClassName: freshlab-gitops-critical
     persistentVolume:
       enabled: true
       storageClass: longhorn
