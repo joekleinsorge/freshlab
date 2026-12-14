@@ -20,10 +20,16 @@ spec:
         app: romm
     spec:
       enableServiceLinks: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       initContainers:
         - name: configure-platforms
           image: rommapp/romm:5.5.2@sha256:2a25d29b01e74189b6d64565a9a71ca4c5bd578a2acf45abdc13477599da7076
           command: ["/src/.venv/bin/python", "/bindings/configure.py"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
           volumeMounts:
             - name: config
               mountPath: /romm/config
@@ -35,6 +41,13 @@ spec:
           image: rommapp/romm:5.5.2@sha256:2a25d29b01e74189b6d64565a9a71ca4c5bd578a2acf45abdc13477599da7076
           ports:
             - containerPort: 8080
+          # s6-overlay starts as root and drops privileges, so default
+          # capabilities stay.  Tested in-cluster 2026-12-14 (HTTP 200 in ~40 s
+          # with read-only root): s6 needs /run, nginx renders conf.d from
+          # templates at start and caches in /var/cache/nginx.
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
           env:
             - name: DB_HOST
               value: romm-db
@@ -113,7 +126,15 @@ spec:
               mountPath: /romm/assets
             - name: config
               mountPath: /romm/config
+            - {name: run, mountPath: /run}
+            - {name: tmp, mountPath: /tmp}
+            - {name: nginx-confd, mountPath: /etc/nginx/conf.d}
+            - {name: nginx-cache, mountPath: /var/cache/nginx}
       volumes:
+        - {name: run, emptyDir: {medium: Memory, sizeLimit: 64Mi}}
+        - {name: tmp, emptyDir: {sizeLimit: 2Gi}}
+        - {name: nginx-confd, emptyDir: {sizeLimit: 1Mi}}
+        - {name: nginx-cache, emptyDir: {sizeLimit: 512Mi}}
         - name: platform-bindings
           configMap:
             name: romm-platform-bindings
@@ -155,6 +176,9 @@ spec:
       labels:
         app: romm-db
     spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: mariadb
           image: mariadb:13.1.2@sha256:396c449ce655b679f6abca2ecbcf7c2dfe1df233b3f22d83f2db17d5fcd1006c
@@ -177,9 +201,16 @@ spec:
                 secretKeyRef:
                   name: romm-secrets
                   key: MARIADB_PASSWORD
+          # Tested in-cluster 2026-12-14: ready for connections with a
+          # read-only root and writable /run/mysqld and /tmp.
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
           volumeMounts:
             - name: mysql-data
               mountPath: /var/lib/mysql
+            - {name: run-mysqld, mountPath: /run/mysqld}
+            - {name: tmp, mountPath: /tmp}
           readinessProbe:
             exec:
               command:
@@ -194,3 +225,5 @@ spec:
         - name: mysql-data
           persistentVolumeClaim:
             claimName: mysql-data-pvc
+        - {name: run-mysqld, emptyDir: {medium: Memory, sizeLimit: 16Mi}}
+        - {name: tmp, emptyDir: {sizeLimit: 2Gi}}
