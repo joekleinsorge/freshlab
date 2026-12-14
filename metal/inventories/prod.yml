@@ -31,3 +31,9 @@ metal:
         # mac_address (for `make wake`) is unrecorded: metal0 was offline when
         # the others were collected.  Add it from `ip -br link` once it is back.
         metal0: {ansible_host: 192.168.1.100, disk: sda, network_interface: enp1s0}
+# Hosts running the freshlab-ops GitHub runner and host health timer
+# (metal/operations.yml).  Keep them on different machines.
+ops_runners:
+  hosts:
+    metal0:
+    metal3:

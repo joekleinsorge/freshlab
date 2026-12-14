@@ -1,6 +1,8 @@
 ---
 - name: Run Freshlab operational checks outside Kubernetes
-  hosts: metal0
+  # Two runners on separate hosts so the cluster smoke test (and the
+  # healthy-baseline gate that depends on it) survives losing one node.
+  hosts: ops_runners
   become: true
   roles:
     - operations_runner

@@ -38,9 +38,10 @@ See [the benchmark runbook](../../test/benchmark/README.md) for commands.
 ## Checks outside Kubernetes
 
 `metal/operations.yml` provisions an unprivileged `freshlab-ops` GitHub runner and
-an independent five-minute systemd health timer on metal0. This avoids relying on
-ARC or Kubernetes scheduling to detect an API outage. The worker host is still a
-shared physical failure domain; a GitHub-hosted watchdog requires the latest
+an independent five-minute systemd health timer on each host in the `ops_runners`
+inventory group (metal0 and metal3, registered as `<host>-ops`). This avoids relying on
+ARC or Kubernetes scheduling to detect an API outage, and losing one host no longer
+stops the smoke check (metal0 alone left it queued during NODE-006); a GitHub-hosted watchdog requires the latest
 completed main-branch smoke check to have succeeded within two hours. A newer
 failed/cancelled run cannot be hidden by an older success.
 
