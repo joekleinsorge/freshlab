@@ -3,7 +3,9 @@ kind: Deployment
 metadata:
   name: romm
 spec:
-  replicas: 1
+  # Off while metal1 is dark (NODE-006): romm-assets-pvc's only copy is
+  # there, and metal2/metal3 need the memory.  Data and backups are kept.
+  replicas: 0
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -137,7 +139,9 @@ kind: Deployment
 metadata:
   name: romm-db
 spec:
-  replicas: 1
+  # Off while metal1 is dark (NODE-006): romm-assets-pvc's only copy is
+  # there, and metal2/metal3 need the memory.  Data and backups are kept.
+  replicas: 0
   strategy:
     type: RollingUpdate
     rollingUpdate:

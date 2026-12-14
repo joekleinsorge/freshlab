@@ -1,0 +1,16 @@
+# Interim recordings volume (NODE-006, 2026-12-14).  The real media volume,
+# frigate-media-restore-20261003, has its only Longhorn copy on metal0, which
+# is dark.  Frigate records here meanwhile; with 1-day motion retention it
+# fits, and Frigate deletes the oldest recordings if space runs low.  When
+# metal0 is back, point media.existingClaim at the restore volume again and
+# delete this file (its interim recordings are then discarded).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: frigate-media-interim
+spec:
+  storageClassName: longhorn
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 40Gi
