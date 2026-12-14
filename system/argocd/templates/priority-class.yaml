@@ -1,0 +1,14 @@
+# NODE-006, 2026-12-14: with two nodes left, Frigate's pod
+# (freshlab-media-critical, 900000) preempted the only active Argo CD
+# application controller, and GitOps stopped reconciling for ~30 minutes.
+# Rank Argo CD above media workloads and below the public gateway.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: freshlab-gitops-critical
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+value: 950000
+preemptionPolicy: PreemptLowerPriority
+globalDefault: false
+description: Argo CD (GitOps) ranks above media workloads and below the public gateway.
