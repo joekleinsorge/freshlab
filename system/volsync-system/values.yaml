@@ -97,7 +97,11 @@ backups:
       # Resumed 2026-12-07: the only replica is on metal0 (a worker) and all three
       # etcd members are healthy.  This copy is needed before metal0's root
       # filesystem (675 ext4 errors since the 2026-11-27 power-cycle) is checked.
-      paused: false
+      # Paused 2026-12-14 (NODE-006): metal0 is dark, so the source's only replica
+      # is unreachable and the mover hung in ContainerCreating beside Frigate.
+      # Frigate records to frigate-media-interim meanwhile (not backed up; 1-day
+      # retention).  Resume after metal0 is back and Frigate uses this claim again.
+      paused: true
       # Initial snapshot export is complete. Direct Restic copies make recurring
       # media backups incremental without another Longhorn snapshot export.
       copyMethod: Direct
