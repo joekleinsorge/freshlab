@@ -1,0 +1,4 @@
+interface:
+  display_name: "Freshlab SRE"
+  short_description: "Diagnose Freshlab outages and verify safe GitOps recovery"
+  default_prompt: "Use $freshlab-sre to check Freshlab reliability, address verified failures and update the handoff."

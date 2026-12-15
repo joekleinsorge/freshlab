@@ -148,7 +148,8 @@ kube-prometheus-stack:
     alertmanagerSpec:
       secrets:
         - alertmanager-smtp
-      retention: 120h
+      # Keep notification history beyond the 168h preventative reminder.
+      retention: 192h
       resources:
         requests:
           cpu: 50m

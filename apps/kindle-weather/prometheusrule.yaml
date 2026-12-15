@@ -25,11 +25,5 @@ spec:
           annotations:
             summary: Kindle Weather pod is restarting repeatedly
             description: kindle-weather restarted more than twice in the last 15 minutes.
-        - alert: KindleWeatherPublicEndpointDown
-          expr: probe_success{job="blackbox-http",instance="https://kindle-weather.kleinsorge.dev"} == 0
-          for: 10m
-          labels:
-            severity: critical
-          annotations:
-            summary: Kindle Weather public endpoint check is failing
-            description: Blackbox probe has failed for https://kindle-weather.kleinsorge.dev for at least 10 minutes.
+        # The shared FreshlabApplicationEndpointDown rule covers this same
+        # blackbox-http target after five minutes. Keep one page per failure.
