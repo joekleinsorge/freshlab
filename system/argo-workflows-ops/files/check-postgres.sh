@@ -34,5 +34,7 @@ BEGIN
 END $$;
 SQL
 # Read every table and large object after crash recovery. No dump leaves this Job.
-pg_dump --format=custom --file=/dev/null
+# Stream to stdout. An explicit output filename makes pg_dump fsync the
+# target, which fails with EINVAL on /dev/null even after a successful read.
+pg_dump --format=custom >/dev/null
 echo 'Immich: isolated PostgreSQL startup, application schema, and full logical dump passed.'

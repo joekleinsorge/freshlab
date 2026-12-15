@@ -8,6 +8,15 @@ SCRIPT = Path(__file__).resolve().parents[2] / "system/argo-workflows-ops/files/
 
 
 class RestorePermissionsTest(unittest.TestCase):
+    def test_dump_uses_stdout_and_preserves_errors(self):
+        command = next(line for line in SCRIPT.read_text().splitlines() if line.startswith("pg_dump "))
+        for code in (0, 7):
+            stub = 'pg_dump() { [ "$*" = "--format=custom" ] || exit 8; echo private; return "$1"; }'
+            stub = stub.replace('return "$1"', f'return {code}')
+            result = subprocess.run(["sh", "-ec", stub + "\n" + command], capture_output=True)
+            self.assertEqual(result.returncode, code)
+            self.assertEqual(result.stdout, b"")
+
     def test_only_real_pg18_directory_is_prepared(self):
         prefix = SCRIPT.read_text().split("rm -f", 1)[0]
         with tempfile.TemporaryDirectory() as root:
