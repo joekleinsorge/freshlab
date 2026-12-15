@@ -344,7 +344,7 @@ check(claim.dig("metadata", "name") == "prometheus-replicated" &&
 targets = YAML.safe_load_file("system/kube-prometheus-stack/values.yaml", aliases: true)
               .dig("kube-prometheus-stack", "prometheus", "prometheusSpec", "additionalScrapeConfigs")
 check(targets.any? { |job| job["job_name"] == "blackbox-http" &&
-      job["static_configs"].any? { |g| g["targets"].include?("https://kindle-weather.kleinsorge.dev") } },
+      job["static_configs"].any? { |g| g["targets"].any? { |url| url == "https://kindle-weather.kleinsorge.dev" } } },
       "Kindle Weather requires the common blackbox probe")
 rules = (monitoring + YAML.load_stream(File.read("apps/kindle-weather/prometheusrule.yaml")).compact)
         .select { |o| o["kind"] == "PrometheusRule" }.flat_map { |o| o["spec"]["groups"] }
