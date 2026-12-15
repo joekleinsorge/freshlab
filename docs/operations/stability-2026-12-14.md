@@ -68,6 +68,11 @@ and Paperless Dec 14 18:48 UTC. The latest Immich drill failed at database
 inspection and Paperless exceeded the restore deadline. Neither validates
 present recoverability. Preserve existing snapshots and repositories.
 
+The December 14 18:17 UTC etcd snapshot ZIPs from metal2 and metal3
+passed archive CRC checks and matched their respective NFS mirrors byte
+for byte on 192.168.1.208. Both mirror units reported success. This checks
+archive integrity only. A disposable VM restore remains outstanding.
+
 1. Restore capacity first. Verify three voters, fresh off-node etcd snapshots,
    stable disk latency and room for a disposable restore. Keep optional
    experiments parked during recovery. Inspect the failed drill Job logs
