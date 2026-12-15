@@ -17,12 +17,19 @@ if (( smart_status & 7 )); then
   readable=0
 fi
 
-temperature=$(/usr/sbin/smartctl -A "${device}" 2>/dev/null | /usr/bin/awk '
+attributes=$(/usr/sbin/smartctl -A "${device}" 2>/dev/null)
+unsafe=$(/usr/bin/awk '/^Unsafe Shutdowns:/ { gsub(/,/, "", $3); print $3; exit }' <<<"${attributes}")
+temperature=$(/usr/bin/awk '
   /^Temperature:/ { print $2; exit }
   /Temperature_Celsius/ { print $10; exit }
-')
+' <<<"${attributes}")
 
 {
+  if [[ "${unsafe}" =~ ^[0-9]+$ ]]; then
+    echo '# HELP freshlab_nvme_unsafe_shutdowns_total Unsafe shutdowns recorded by the NVMe controller.'
+    echo '# TYPE freshlab_nvme_unsafe_shutdowns_total counter'
+    echo "freshlab_nvme_unsafe_shutdowns_total{device=\"${device}\"} ${unsafe}"
+  fi
   echo '# HELP freshlab_smart_device_healthy Whether SMART reports the node storage device as healthy.'
   echo '# TYPE freshlab_smart_device_healthy gauge'
   echo "freshlab_smart_device_healthy{device=\"${device}\"} ${healthy}"
