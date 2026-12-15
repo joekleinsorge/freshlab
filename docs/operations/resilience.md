@@ -14,16 +14,18 @@ gateway Deployment replica count before changing DNS or route configuration.
 
 ## Hardware
 
-1. Replace Metal1's failed NVMe; do not return the old drive to service.
-2. Reseat or replace Metal0's Ethernet cable and switch port until it
-   negotiates at 1 Gb/s full duplex.
-3. Before the next Metal3 reboot, cordon it and verify Longhorn replica
-   health. Reseat its M.2 device, inspect the socket/standoff and airflow,
-   update the OptiPlex 3080 BIOS, and stress-test with PCIe ASPM disabled.
-   Replace the Patriot P300, then the motherboard/socket path, if PCIe RxErr
-   events recur.
-4. Before re-enabling a repaired node, burn it in, verify SMART/NVMe health,
-   confirm `Ready`, and confirm Longhorn replicas are healthy.
+1. RES-013 supersedes the old metal1 failed-drive instruction. All three
+   voters were verified on Patriot P300 drives by September 25, 2026 EDT.
+   Match the current boot, disk, controller and error timestamps before
+   recommending replacement. See [the incident ledger](../hardware-and-cluster-issues.md).
+2. For metal0, establish power and POST before diagnosing its Ethernet link.
+   Do not disconnect a running voter for an adapter test. Verify link
+   negotiation after boot and compare its current disk with inventory.
+3. Investigate recurring PCIe errors with the current boot journal, SMART,
+   thermal readings, link topology and latency. Check replica placement
+   and quorum before any maintenance. Avoid stress tests during recovery.
+4. Before re-enabling a repaired node, verify disk health, memory, Ready
+   conditions, watchdog state, storage placement and backup freshness.
 
 ## A node is confirmed dead
 
@@ -31,22 +33,26 @@ Longhorn's `nodeDownPodDeletionPolicy` restarts pods that use Longhorn volumes
 elsewhere, but Kubernetes never finalizes other pods on an unreachable node.
 That blocks `Recreate` Deployments (Argo CD notifications and events, Kargo,
 Hajimari, LibreSpeed, restic rest-server) and StatefulSets until the pod record
-is removed (NODE-006). When a node is **confirmed** powered off or unreachable
-(no ping, no ARP), either taint it out of service:
+is removed (NODE-006). No ping or ARP response can also mean a network partition.
+Before forced removal, confirm power is disconnected or the machine is
+otherwise fenced from storage and verify that the affected workload cannot
+still write. With explicit recovery authorization, one option is:
 
 ```shell
 kubectl taint node <node> node.kubernetes.io/out-of-service=nodeshutdown:NoExecute
 ```
 
-and remove the taint as soon as it is back (`kubectl taint node <node>
-node.kubernetes.io/out-of-service-`), or force-remove only the blocking pods:
+Remove the taint after it returns and passes recovery checks (`kubectl taint node <node>
+node.kubernetes.io/out-of-service-`). An alternative is to force-remove only the blocking pods:
 `kubectl delete pod -n <ns> <pod> --grace-period=0 --force`. Never do either
 for a node that may still be running: its workloads would run twice.
 
 While only two nodes are up, also expect:
 
-- kube-prometheus-stack syncs to hang on the node-exporter DaemonSet. Terminate
-  the operation and recreate the live nodes' node-exporter pods after a change.
+- kube-prometheus-stack syncs to hang on the node-exporter DaemonSet. Compare
+  the active operation revision with the application revision. Check live
+  resources and use a scoped sync where possible. Do not restart working
+  exporters solely to clear an unhealthy offline node.
 - Memory requests near 90%: media workloads (`freshlab-media-critical`) can
   preempt lower-priority pods. Argo CD runs at `freshlab-gitops-critical`.
 
@@ -60,7 +66,7 @@ healthy.
 
 ## Post-maintenance verification
 
-After each action above, run `make smoke-test`, verify the quarterly restore
-drill, and confirm the dashboard has no active Longhorn, SMART, temperature,
+After each action above, run `make smoke-test`, verify the latest monthly application restore
+drills, and confirm the dashboard has no active Longhorn, SMART, temperature,
 or link-speed alerts. Do not suppress an alert merely because a symptom has
 cleared; record the cause and verification in the issue ledger.

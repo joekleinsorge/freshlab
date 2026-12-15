@@ -1,12 +1,22 @@
 # Freshlab hardware and cluster issue log
 
-Last updated: 2026-12-14 20:25 EST ([NODE-006 follow-up and storage audit](operations/stability-2026-12-14.md))
+Last updated: 2026-12-14 21:27 EST ([SRE recovery and verification](operations/sre-handoff.md))
 
 This is the running record of confirmed faults, operational risks, and unresolved
 symptoms. Update the timestamp and relevant entry whenever an issue is found,
 changes state, or is resolved. Do not record credentials or secret values here.
 
-## SSD evidence cutoff and latest check
+## Recovery update, 2026-12-15 02:27 UTC
+
+Three voters Ready. The operator clarified that metal0 has Ethernet lights
+but a dark power button, no keyboard lights and no display after a power
+drain. The failure mode remains unconfirmed. Its two stranded volumes are
+still faulted. The new Prometheus database has two RW replicas. The earlier
+50 GiB claim remains bound and inaccessible. Both monthly application drills
+passed on rerun. The interim Frigate media claim is single-replica without a
+direct backup. Restore coverage for the Immich photo library remains unknown.
+
+## SSD evidence cutoff and earlier checks
 
 Commit `604400b` (RES-013) records the three replacement Patriot P300s
 verified by **2026-09-26 01:25 UTC**. This is a conservative reporting cutoff.
@@ -85,7 +95,7 @@ confirmed alert firings.
 | RES-015 | metal3 DiskPressure evicted Longhorn (2026-10-10) | While metal0 was down, rebuilds filled metal3 to 83% used. The kubelet soft-evicts at 15% free and holds DiskPressure until 17% (`eviction-minimum-reclaim`), so it evicted longhorn-manager and the CSI plugin on metal3, faulting the Prometheus, Tempo, RomM assets, and a Frigate VolSync cache volume. Compressing metal3's rotated syslog cleared the pressure; auto-salvage recovered all four volumes, and Longhorn dropped metal3's failed Frigate replica and rebuilt it from metal2. `storageMinimalAvailablePercentage` is raised from 15 to 20 so Longhorn stops short of the kubelet eviction band. |
 | RES-016 | Longhorn rebuild backlog stalled after the 2026-10-11 etcd outage | 19 of 40 volumes stayed degraded for ~43 h. With `concurrentReplicaRebuildPerNodeLimit: 1`, queued replicas retried every ~30 s while they waited for a slot and exhausted Longhorn's 5-retry limit (`spec.rebuildRetryCount: 5`). Exhausted replicas are never retried but can keep holding their node's only rebuild slot, which stalls every queued rebuild on that node (metal0's slot was held by a stopped, exhausted `mealie-data` replica). Separately, replicas on metal2 dropped out right after each rebuild (`replica ... is not in mode WO: RW`) until its PCIe ASPM was disabled (HW-006). **Recovery:** list replicas with `spec.healthyAt == ""` and `rebuildRetryCount >= 5`. For each attached volume that still has a healthy RW replica in its engine, delete the exhausted replicas so Longhorn creates fresh ones, then repeat until none remain. Three waves (23 deletions) on 2026-10-12 left all attached volumes healthy. |
 
-## Current capacity baseline
+## Historical capacity baseline (superseded)
 
 | Node | Root disk used | Kubernetes memory used | Scheduling |
 |---|---:|---:|---|
@@ -94,5 +104,6 @@ confirmed alert firings.
 | metal2 | 465 GiB root LV on 512 GB Patriot NVMe | 67% | Enabled |
 | metal3 | 465 GiB root LV on 512 GB Patriot NVMe | 35% | Enabled; Ready |
 
-The capacity percentages are point-in-time observations, not guarantees. Grafana
-and Alertmanager are the authoritative ongoing view.
+The original table mixes request allocation and observed memory. Do not
+use it for current sizing. Check kubectl top, scheduler requests, host memory,
+and the date range of available Prometheus data as described in the handoff.

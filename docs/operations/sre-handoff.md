@@ -149,3 +149,32 @@ hours to cover weekly reminders. This is not an archive of alert transitions.
 Verify the shared alert, rule evaluation, retention and Alertmanager readiness
 after reconciliation. Roll back the alert changes as a unit if coverage
 regresses. Keep the replicated claim identity unchanged.
+
+## Deployment verification, 02:27 UTC
+
+[PR 270](https://github.com/joekleinsorge/freshlab/pull/270) merged at
+16ae8e5. Argo reconciled Kindle Weather. A node-exporter DaemonSet wait
+still held an older monitoring operation. After checking revision, previous
+values and server dry run, applied only the two forecast expressions and
+notification retention from Git. Both applications reported Synced. Monitoring
+health remained Progressing due to metal0. Both forecast rules evaluated
+successfully and the shared endpoint alert remained active. During the
+Alertmanager restart Prometheus logged three send errors at 02:24:53–58.
+Readiness, one active notification endpoint and receipt of current alerts
+were subsequently confirmed. Individual email delivery was not verified.
+
+The 01:57 smoke run returned 34 HTTP 200s, an expected protected 401 and
+one 503 (RomM). The external result does not clear the cluster-side Kindle
+Weather DNS failure. The 23 terminating pods, failed target IPs and blocked
+Longhorn disruption budget mapped to metal0. Two retained failed Jobs
+were dated Dec 12 (Longhorn trim) and Dec 13 (Plex VAAPI). Their pod logs
+had expired. A synthetic three-second VAAPI encode on the live Plex pod
+returned 29,892 bytes on stdout at 02:26. This verifies the current encode
+path only. Do not delete historical Jobs to clear alerts.
+
+The storage policy dry run requested a second RomM assets replica. No
+change made while the node readiness gate fails. Memory requests excluding
+metal0 were 25.3 GiB against 23.7 GiB with the 20% reserve. Check again
+after physical recovery. The newest etcd archives on all three voters
+matched their respective NAS mirrors and passed ZIP CRC checks. The metal1
+archive was older (Dec 14 12:17 UTC) than the other two (Dec 15 00:17 UTC).
