@@ -68,7 +68,7 @@ spec:
         - name: rollout-demo
           # Bootstrap image only. Each stage's kustomization.yaml overrides it,
           # and Kargo rewrites that override when it promotes new Freight.
-          image: argoproj/rollouts-demo:blue@sha256:3225193a6415b14b3fcdd160c40248b2bfd62f8c77326480559b91a41ced6e20
+          image: argoproj/rollouts-demo:blue@sha256:5af2465e60c4fe50e6761a2546b6201507f006df2595b68b3250f3302dde4a98
           imagePullPolicy: IfNotPresent
           env:
             # Keep STAGE first: the dev overlay patches it by index.
