@@ -31,6 +31,11 @@ machine differs, update its inventory entry before provisioning.
 
 ## Validate a newly installed node
 
+The localhost preflight uses `uv` to create `metal/.venv` for the Kubernetes
+modules used by the Cilium play. No shell activation is needed. If you skip
+the standard cluster preflight, run `make preflight ANSIBLE_LIMIT=localhost`
+from this directory first. A limit containing only remote hosts skips setup.
+
 From this directory, validate connectivity, Ubuntu version, sudo access,
 hardware sizing, interface name, and disk name:
 
