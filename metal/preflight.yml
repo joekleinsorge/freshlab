@@ -28,34 +28,35 @@
       loop: "{{ required_local_bins }}"
       changed_when: false
 
-    - name: Check if Python kubernetes client is available locally
+    - name: Create isolated Python environment for local Kubernetes modules
       ansible.builtin.command:
         argv:
+          - uv
+          - venv
+          - --python
           - "{{ ansible_playbook_python }}"
-          - -c
-          - import kubernetes
-      register: local_python_kubernetes_client
-      changed_when: false
-      failed_when: false
+          - "{{ playbook_dir }}/.venv"
+        creates: "{{ playbook_dir }}/.venv/bin/python"
 
-    - name: Install Python kubernetes client locally
+    - name: Install local Kubernetes module dependencies
       ansible.builtin.command:
         argv:
           - uv
           - pip
           - install
           - --python
-          - "{{ ansible_playbook_python }}"
-          - --user
-          - kubernetes
-      when: local_python_kubernetes_client.rc != 0
+          - "{{ playbook_dir }}/.venv/bin/python"
+          - kubernetes==35.0.0
+          - jsonpatch==1.33
+      register: local_dependencies
+      changed_when: "'Installed ' in local_dependencies.stderr"
 
-    - name: Ensure Python kubernetes client is available locally
+    - name: Verify local Kubernetes module imports
       ansible.builtin.command:
         argv:
-          - "{{ ansible_playbook_python }}"
+          - "{{ playbook_dir }}/.venv/bin/python"
           - -c
-          - import kubernetes
+          - import kubernetes, jsonpatch, yaml
       changed_when: false
 
 - name: Validate host reachability and node prerequisites

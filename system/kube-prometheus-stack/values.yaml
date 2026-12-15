@@ -330,7 +330,7 @@ kube-prometheus-stack:
       # A minute is plenty for a lab and halves samples written.
       scrapeInterval: 60s
       retention: 15d
-      # Room for history on the 50Gi volume; at 10GB the WAL alone filled it.
+      # Leave space for the WAL and compaction above the block retention cap.
       retentionSize: "20GB"
       affinity:
         nodeAffinity:
@@ -363,11 +363,15 @@ kube-prometheus-stack:
           memory: 8Gi
       storageSpec:
         volumeClaimTemplate:
+          # NODE-006: preserve the default claim stranded on metal0. Keep this
+          # name stable. Changing it again starts another empty time series DB.
+          metadata:
+            name: prometheus-replicated
           spec:
             storageClassName: longhorn-retain
             resources:
               requests:
-                storage: 50Gi
+                storage: 32Gi
       walCompression: true
       # Prometheus 3 no longer accepts remote-write-receiver as a feature
       # flag. Use the dedicated web flag exposed by Prometheus Operator.
