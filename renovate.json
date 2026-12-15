@@ -82,6 +82,43 @@
       ],
       "prPriority": 10,
       "groupSlug": null
+    },
+    {
+      "description": "Hermes fails the configuration scan gate until it is hardened, and the gate blocks any edit to its manifest; keep its updates out of the shared batch so they do not hold back the others",
+      "matchPackageNames": [
+        "nousresearch/hermes-agent"
+      ],
+      "groupName": null,
+      "groupSlug": null
+    },
+    {
+      "description": "Turned off: qBittorrent (0 replicas), Recyclarr (suspended CronJob) and the retired Immich PostgreSQL 16 rollback (0 replicas, kept on PostgreSQL 16 for its data). Their manifests fail the configuration scan gate, so updates only open failing PRs. Remove a path here when its workload is turned back on",
+      "matchFileNames": [
+        "apps/qbittorrent/**",
+        "apps/recyclarr/**",
+        "apps/immich/templates/postgres.yaml"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "linuxserver's old qBittorrent tags 14.x (packaging versions) and 20.04.1 (a 2021 qBittorrent 4.3.9 build on Ubuntu 20.04) sort above real releases",
+      "matchPackageNames": [
+        "ghcr.io/linuxserver/qbittorrent"
+      ],
+      "allowedVersions": "<14"
+    },
+    {
+      "description": "This Node runs the Renovate config validator, and Renovate 44 supports only Node 24 (engines ^24.11.0)",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchDepNames": [
+        "node"
+      ],
+      "matchFileNames": [
+        ".github/workflows/validate-manifests.yml"
+      ],
+      "allowedVersions": "<25"
     }
   ]
 }
