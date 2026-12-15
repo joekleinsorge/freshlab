@@ -16,7 +16,15 @@ failures=0
 echo "Checking node pressure, required replicas, backup freshness, and snapshot cleanup..."
 python3 "${repo_root}/scripts/check-cluster-state.py" || failures=$((failures + 1))
 echo "Waiting for every node to report Ready..."
-kubectl wait --for=condition=Ready nodes --all --timeout=60s || failures=$((failures + 1))
+# The collective wait may list every node on timeout, including healthy voters.
+# Keep the failure and report actual conditions from a new API read.
+if ! kubectl wait --for=condition=Ready nodes --all --timeout=60s 2>/dev/null; then
+  failures=$((failures + 1))
+  echo "Node readiness wait failed. Latest Ready conditions:" >&2
+  kubectl --request-timeout=15s get nodes -o json | jq -r '
+    .items[] | [.metadata.name, ([.status.conditions[]? | select(.type=="Ready") | .status][0] // "Missing")] | @tsv
+  ' >&2
+fi
 
 echo "Checking Argo CD application state..."
 unhealthy_apps="$(kubectl -n argocd get applications.argoproj.io -o json | jq -r '

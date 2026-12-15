@@ -36,7 +36,11 @@ spec:
             summary: "Filesystem {{ `{{ $labels.mountpoint }}` }} on {{ `{{ $labels.device }}` }} is below 20% free"
             description: "Immediate cleanup or expansion is required before kubelet begins evicting workloads."
         - alert: FreshlabNodeFilesystemWillFill
-          expr: predict_linear(node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs"}[6h], 24 * 3600) < 0
+          # Avoid extrapolating a few minutes of startup writes across a day.
+          # The low-space thresholds above still apply immediately.
+          expr: |
+            (predict_linear(node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs"}[6h], 24 * 3600) < 0)
+            and present_over_time(node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs"}[1h] offset 5h)
           for: 30m
           labels:
             severity: warning
@@ -230,7 +234,9 @@ spec:
             summary: "PVC {{ `{{ $labels.namespace }}` }}/{{ `{{ $labels.persistentvolumeclaim }}` }} is below 10% free"
             description: "Immediate cleanup or expansion is required to prevent application write failures."
         - alert: FreshlabPersistentVolumeWillFill
-          expr: predict_linear(kubelet_volume_stats_available_bytes[6h], 3 * 24 * 3600) < 0
+          expr: |
+            (predict_linear(kubelet_volume_stats_available_bytes{job="kubelet"}[6h], 3 * 24 * 3600) < 0)
+            and present_over_time(kubelet_volume_stats_available_bytes{job="kubelet"}[1h] offset 5h)
           for: 30m
           labels:
             severity: warning

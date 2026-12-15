@@ -9,14 +9,14 @@ import unittest
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/cluster-smoke-test"
 
 class SmokeTest(unittest.TestCase):
-    def run_check(self, failing=False, gateway_failing=False):
+    def run_check(self, failing=False, gateway_failing=False, wait_failed=False):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             kubectl = root / "kubectl"
             kubectl.write_text("""#!/usr/bin/env python3
 import json, os, sys
 args = sys.argv[1:]
-if args[0] == 'wait': sys.exit(0)
+if args[0] == 'wait': sys.exit(1 if os.getenv('WAIT_FAILED') else 0)
 if 'nodes' in args:
  data = [{'metadata':{'name':'metal1'},'status':{'conditions':[{'type':t,'status':'True' if t=='Ready' else 'False'} for t in ['Ready','DiskPressure','MemoryPressure','PIDPressure']]}}]
 elif any(r in args for r in ['volumes.longhorn.io','replicas.longhorn.io','replicationsources.volsync.backube','snapshots.longhorn.io','engines.longhorn.io']):
@@ -51,7 +51,15 @@ print('401' if url.endswith('/mcp') else '200', end='')
                 env["FAIL_CASE"] = "1"
             if gateway_failing:
                 env["GATEWAY_FAIL"] = "1"
+            if wait_failed:
+                env["WAIT_FAILED"] = "1"
             return subprocess.run(["bash", str(SCRIPT)], env=env, text=True, capture_output=True)
+
+    def test_timeout_keeps_failure_and_prints_current_condition(self):
+        result = self.run_check(wait_failed=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("metal1\tTrue", result.stderr)
+        self.assertIn("Checking https://app.kleinsorge.dev/", result.stdout)
 
     def test_healthy_and_disabled_workloads(self):
         result = self.run_check()
