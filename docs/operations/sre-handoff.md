@@ -178,3 +178,71 @@ metal0 were 25.3 GiB against 23.7 GiB with the 20% reserve. Check again
 after physical recovery. The newest etcd archives on all three voters
 matched their respective NAS mirrors and passed ZIP CRC checks. The metal1
 archive was older (Dec 14 12:17 UTC) than the other two (Dec 15 00:17 UTC).
+
+## Shift checks, 02:29–06:05 UTC
+
+Ownership moved to a new session at 02:29 UTC with this handoff, the skill
+and a copy of the ignored incident record. No live cluster or host change
+was made during this shift. Every check below was read-only. The Ansible
+run used check mode.
+
+- Shift start at 02:29 UTC: API ready, metal1–3 Ready, metal0 NotReady.
+  Restore drills passed. Every single-node exclusion failed the 20% memory
+  reserve. The smoke test returned 34 HTTP 200s, the expected 401 and the
+  RomM 503. Five Argo applications were Progressing because DaemonSets
+  wait for metal0. Unhealthy Longhorn volumes: the old Prometheus and
+  Frigate restore claims (faulted), and authelia-data and frigate-config
+  (degraded, three replicas requested with two eligible nodes).
+- Memory: kubectl top put metal2 and metal3 at 104% and 102% of
+  allocatable. Allocatable excludes 5 GiB of reservations, so they were not
+  out of memory. Pod requests were 7.9–8.2 GiB per voter against 2.4–6.6 GiB
+  of pod usage. Prometheus requests 6 GiB and used 0.7 GiB on its new
+  database. Its values file records 5 GiB or more on a full database, so
+  its request was left unchanged. Do not resize workloads from this window.
+- PCIe: metal1's previous boot logged 4,176 `RxErr` events on root port
+  `00:1b.0` from Dec 13 17:05 UTC. It also logged NVMe data-link timeouts,
+  and its kernel log ended Dec 14 15:19 UTC. metal1 was the only voter
+  without `pcie_aspm=off`. The inventory now sets it (HW-006). Check mode
+  reported one change: the GRUB drop-in on metal1. metal2 and metal3 were
+  unchanged. The unchanged inventory reported no change on metal1. All
+  three current boots had 0 `RxErr` at 06:00 UTC.
+- etcd: metal1 logged a 2.35 s WAL fdatasync at 03:40 UTC with no `RxErr`
+  in its current boot. ASPM alone may not stop these stalls. Compare the
+  slow-fsync rate before and after metal1's next boot.
+- Temperature: NVMe on metal1 and metal3 crossed the 65°C alert threshold
+  several times between 01:54 and 03:20 UTC. They peaked at 73°C and 74°C.
+  The ten-minute alert went pending but never fired.
+- Clock: metal1 and metal2 read their hardware clocks as 2026-05-25 at
+  each of their last two boots. k3s started before NTP corrected the time.
+  metal1's k3s logged TLS certificate failures until the correction
+  (HW-009).
+- Kindle Weather: both LAN resolvers still answered `.227` at 06:00 UTC.
+  Nothing serves `.227`, and the gateway at `.228` returned 200 for the same
+  name. A port 53 query to a public resolver from the LAN also returned
+  `.227`. Earlier DNS-over-HTTPS checks returned `.228`, so the router
+  answers port 53 queries itself. external-dns writes only Cloudflare
+  records. The fix is the UniFi local record.
+- metal2 storage readiness: it had 0 `RxErr` this boot and 4–5 ms mean
+  write await over three hours. It had no slow WAL fsync from 01:00 to
+  06:00. It froze on Dec 12 without a log trace and logged a 2.4 s fsync on
+  Dec 14. Keep it excluded from Longhorn until a full day passes without a
+  stall.
+
+### Next bounded actions
+
+1. After merge, run `make prepare ANSIBLE_LIMIT=metal1
+   ANSIBLE_EXTRA_ARGS="--tags pcie-aspm"` from `metal/`. Confirm that
+   `/etc/default/grub.d/99-freshlab-pcie-aspm.cfg` exists and that
+   `/boot/grub/grub.cfg` contains `pcie_aspm=off`. Do not reboot for it. The
+   option applies at metal1's next boot, planned or not.
+2. If a planned reboot is chosen, do it only with metal2 and metal3 Ready
+   and etcd healthy. Skip the drain, because the other two voters cannot
+   hold metal1's requests. Afterwards confirm `pcie_aspm=off` in
+   `/proc/cmdline`, Ready, the watchdog and Longhorn rebuilds.
+3. Correct the UniFi local DNS record for Kindle Weather to `.228`. Then
+   confirm `probe_success` for it from the cluster.
+4. Restore metal0 power and keep the remaining items above in order.
+
+Rollback: set `disable_pcie_aspm` back to false for metal1, rerun the same
+`make prepare` command and boot once. The removal task deletes the drop-in
+and regenerates GRUB.
