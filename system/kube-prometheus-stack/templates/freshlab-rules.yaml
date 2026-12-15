@@ -66,6 +66,13 @@ spec:
           annotations:
             summary: "etcd WAL fsync is slow on {{ `{{ $labels.instance }}` }}"
             description: "etcd recorded a WAL fdatasync above its one-second safety threshold in the last two minutes. Cordon the node after verifying replica health, then inspect NVMe, PCIe, and host I/O before a control-plane restart occurs."
+        - alert: FreshlabNVMeUnsafeShutdown
+          expr: freshlab_nvme_unsafe_shutdowns_total > freshlab_nvme_unsafe_shutdowns_total offset 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "Unsafe shutdown count rose on {{ `{{ $labels.instance }}` }}"
+            description: "Compare the previous boot journal with power and watchdog events. The counter alone cannot identify the cause."
         - alert: FreshlabSSDHealthFailure
           expr: smartctl_device_smart_status != 1
           for: 5m
