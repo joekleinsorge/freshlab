@@ -31,3 +31,4 @@ __pycache__/
 /baseline-config-findings.json
 /freshlab.spdx.json*
 /freshlab.spdx.sigstore.json
+/docs/operations/freshlab-incidents.local.json

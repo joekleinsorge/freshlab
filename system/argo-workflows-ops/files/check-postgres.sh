@@ -4,7 +4,11 @@ export PGDATA=/restore/pgdata
 export PGHOST=/tmp
 export PGUSER=immich
 export PGDATABASE=immich
+[ ! -L "$PGDATA" ] || { echo 'Expected a real data directory on the clone.' >&2; exit 1; }
 [ "$(cat "$PGDATA/PG_VERSION")" = 18 ] || { echo 'Expected a restored PostgreSQL 18 database.' >&2; exit 1; }
+# Match the live StatefulSet. CSI fsGroup can leave a group-writable directory,
+# which PostgreSQL refuses to start from. Never change the source PVC.
+chmod 0700 "$PGDATA"
 # The restored PID belongs to the source instance. Only this clone is mounted.
 rm -f "$PGDATA/postmaster.pid"
 printf 'local all all trust\n' > /tmp/drill-pg_hba.conf
