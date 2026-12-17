@@ -84,6 +84,10 @@ class FreshnessTest(unittest.TestCase):
                 run("cluster-watchdog.yml", -60)]
         self.assertEqual(freshness(runs, NOW, *WATCHDOG), self.silent_watchdog)
 
+    def test_naive_timestamp_does_not_raise(self):
+        record = dict(run("cluster-watchdog.yml", 5), updated_at="2026-12-16T11:55:00")
+        self.assertEqual(freshness([record], NOW, *WATCHDOG), self.silent_watchdog)
+
     def test_unavailable_is_not_silence(self):
         self.assertEqual(freshness(None, NOW, *WATCHDOG), ["GitHub Actions data unavailable"])
 
@@ -103,7 +107,10 @@ class FetchTest(unittest.TestCase):
             return False
 
         def read(self, limit=-1):
+            self.limits.append(limit)
             return self.body[:limit]
+
+        limits = []
 
     def read_with(self, outcome):
         opener = mock.Mock(side_effect=outcome) if isinstance(outcome, BaseException) \
@@ -111,17 +118,23 @@ class FetchTest(unittest.TestCase):
         with mock.patch.object(module["urllib"].request, "urlopen", opener):
             return self.fetch("owner/repo", "cluster-watchdog.yml"), opener
 
+    @staticmethod
+    def oversized():
+        pad = " " * (module["MAX_BODY"] + 1)
+        return ('{"workflow_runs": []' + pad + "}").encode()
+
+    def test_body_read_is_bounded(self):
+        self.Response.limits.clear()
+        self.assertIsNone(self.read_with(self.oversized())[0])
+        self.assertEqual(self.Response.limits, [module["MAX_BODY"] + 1])
+
     def test_failures_are_unavailable(self):
         for outcome in (urllib.error.HTTPError("u", 403, "rate limited", {}, None),
                         http.client.IncompleteRead(b"x"), http.client.BadStatusLine("x"),
-                        socket.timeout("slow"), b"x" * 1_000_001, b"<html>", b"{}",
+                        socket.timeout("slow"), self.oversized(), b"<html>", b"{}",
                         b'{"workflow_runs": null}'):
             with self.subTest(outcome=repr(outcome)[:40]):
                 self.assertIsNone(self.read_with(outcome)[0])
-
-    def test_naive_timestamp_does_not_raise(self):
-        record = dict(run("cluster-watchdog.yml", 5), updated_at="2026-12-16T11:55:00")
-        self.assertEqual(freshness([record], NOW, *WATCHDOG), self.silent)
 
     def test_request_is_public_and_filtered(self):
         runs, opener = self.read_with(json.dumps({"workflow_runs": []}).encode())
@@ -131,8 +144,6 @@ class FetchTest(unittest.TestCase):
         self.assertIn("/actions/workflows/cluster-watchdog.yml/runs", request.full_url)
         self.assertNotIn("authorization", {k.lower() for k in request.headers})
         self.assertEqual(opener.call_args[1]["timeout"], 10)
-
-    silent = ["no scheduled run completed in 45 minutes"]
 
 
 class MainTest(unittest.TestCase):
