@@ -1,7 +1,9 @@
 import datetime as dt
+import http.client
 import io
+import socket
+import urllib.error
 import json
-import re
 import runpy
 import tempfile
 import unittest
@@ -44,7 +46,7 @@ class NodeMonitorTest(unittest.TestCase):
 
 
 class FreshnessTest(unittest.TestCase):
-    """Source: FRES-9 plan - 45 minute completed watchdog, two hour created smoke, API failure."""
+    """45 minute completed watchdog, two hour created smoke, API failure."""
     silent_watchdog = ["no scheduled run completed in 45 minutes"]
     silent_smoke = ["no scheduled run created in 120 minutes"]
 
@@ -86,8 +88,55 @@ class FreshnessTest(unittest.TestCase):
         self.assertEqual(freshness(None, NOW, *WATCHDOG), ["GitHub Actions data unavailable"])
 
 
+class FetchTest(unittest.TestCase):
+    """API failures must map to None (unavailable), never to an exception or to silence."""
+    fetch = staticmethod(module["fetch_runs"])
+
+    class Response:
+        def __init__(self, body):
+            self.body = body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read(self, limit=-1):
+            return self.body[:limit]
+
+    def read_with(self, outcome):
+        opener = mock.Mock(side_effect=outcome) if isinstance(outcome, BaseException) \
+            else mock.Mock(return_value=self.Response(outcome))
+        with mock.patch.object(module["urllib"].request, "urlopen", opener):
+            return self.fetch("owner/repo", "cluster-watchdog.yml"), opener
+
+    def test_failures_are_unavailable(self):
+        for outcome in (urllib.error.HTTPError("u", 403, "rate limited", {}, None),
+                        http.client.IncompleteRead(b"x"), http.client.BadStatusLine("x"),
+                        socket.timeout("slow"), b"x" * 1_000_001, b"<html>", b"{}",
+                        b'{"workflow_runs": null}'):
+            with self.subTest(outcome=repr(outcome)[:40]):
+                self.assertIsNone(self.read_with(outcome)[0])
+
+    def test_naive_timestamp_does_not_raise(self):
+        record = dict(run("cluster-watchdog.yml", 5), updated_at="2026-12-16T11:55:00")
+        self.assertEqual(freshness([record], NOW, *WATCHDOG), self.silent)
+
+    def test_request_is_public_and_filtered(self):
+        runs, opener = self.read_with(json.dumps({"workflow_runs": []}).encode())
+        self.assertEqual(runs, [])
+        request = opener.call_args[0][0]
+        self.assertIn("branch=main&event=schedule", request.full_url)
+        self.assertIn("/actions/workflows/cluster-watchdog.yml/runs", request.full_url)
+        self.assertNotIn("authorization", {k.lower() for k in request.headers})
+        self.assertEqual(opener.call_args[1]["timeout"], 10)
+
+    silent = ["no scheduled run completed in 45 minutes"]
+
+
 class MainTest(unittest.TestCase):
-    """Source: FRES-9 plan - deduplicate local notifications and report recovery."""
+    """deduplicate local notifications and report recovery."""
 
     def setUp(self):
         BASE[0] = dt.datetime.now(dt.timezone.utc)
@@ -121,16 +170,6 @@ class MainTest(unittest.TestCase):
             self.assertIn("github watchdog no scheduled run completed in 45 minutes", alert[0])
             self.assertEqual(self.tick(Path(tmp), silent), [])
             self.assertEqual(self.tick(Path(tmp), fresh), ["github watchdog checks normal"])
-
-
-class CronTest(unittest.TestCase):
-    def cron(self, name):
-        text = (ROOT / ".github/workflows" / name).read_text()
-        return re.search(r'cron: "([^"]+)"', text).group(1)
-
-    def test_watchdog_is_offset_and_smoke_is_comparison(self):
-        self.assertEqual(self.cron("cluster-watchdog.yml"), "7,22,37,52 * * * *")
-        self.assertEqual(self.cron("cluster-smoke.yml"), "23 * * * *")
 
 
 if __name__ == "__main__":

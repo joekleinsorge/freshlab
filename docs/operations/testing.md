@@ -93,6 +93,10 @@ Notifications are local macOS notifications from the existing `--notify` path,
 sent only when a check's flags change, with `checks normal` as the recovery message.
 Whoever runs the Mac timer owns them. Repository cron owners do not receive them.
 
+Separately, GitHub sends a scheduled workflow's failure notifications to the user who last
+edited its cron line. Changing the watchdog cron (and reverting it) therefore moves those
+watchdog failure notifications to that user; keep their GitHub notifications enabled.
+
 Activation (separate approval; not done by the repository change): add
 `--github-repo joekleinsorge/freshlab` to the Mac timer's invocation. Rollback: remove
 that argument; the stored `github watchdog` and `github smoke` entries in

@@ -3,13 +3,13 @@ import argparse
 import concurrent.futures
 import datetime
 import hashlib
+import http.client
 import json
 import logging
 import logging.handlers
 import os
 from pathlib import Path
 import subprocess
-import urllib.error
 import urllib.request
 
 PROBE = r"""
@@ -86,7 +86,7 @@ def fetch_runs(repo, workflow):
             return None
         runs = json.loads(body)["workflow_runs"]
         return runs if isinstance(runs, list) else None
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
         return None
 
 
@@ -115,10 +115,10 @@ def freshness(runs, now, workflow, window, kind):
                 stamp = parse_time(run["updated_at"])
             else:
                 stamp = parse_time(run["created_at"])
-        except (KeyError, TypeError, ValueError):
+            if -300 <= (now - stamp).total_seconds() <= window:
+                return []
+        except (KeyError, TypeError, ValueError, AttributeError):
             continue
-        if -300 <= (now - stamp).total_seconds() <= window:
-            return []
     return ["no scheduled run %s in %d minutes" % (
         "completed" if kind == "completed" else "created", window // 60)]
 
