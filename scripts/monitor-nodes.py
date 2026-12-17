@@ -9,6 +9,8 @@ import logging.handlers
 import os
 from pathlib import Path
 import subprocess
+import urllib.error
+import urllib.request
 
 PROBE = r"""
 set -eu
@@ -63,11 +65,71 @@ def issues(now, last):
     return flags
 
 
+API = "https://api.github.com/repos/{repo}/actions/workflows/{workflow}/runs"
+# name: (workflow file, window in seconds, which timestamp must fall in it)
+FRESHNESS = {
+    "github watchdog": ("cluster-watchdog.yml", 45 * 60, "completed"),
+    "github smoke": ("cluster-smoke.yml", 2 * 3600, "created"),
+}
+MAX_BODY = 1_000_000
+
+
+def fetch_runs(repo, workflow):
+    """Unauthenticated, bounded read of recent main-branch scheduled runs; None when unavailable."""
+    url = API.format(repo=repo, workflow=workflow) + "?branch=main&event=schedule&per_page=30"
+    request = urllib.request.Request(url, headers={
+        "Accept": "application/vnd.github+json", "User-Agent": "freshlab-node-monitor"})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            body = response.read(MAX_BODY + 1)
+        if len(body) > MAX_BODY:
+            return None
+        runs = json.loads(body)["workflow_runs"]
+        return runs if isinstance(runs, list) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def parse_time(value):
+    return datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def freshness(runs, now, workflow, window, kind):
+    """Flags for scheduler silence; an unreadable record list is a separate flag, never silence.
+
+    Only main-branch schedule runs of the named workflow count. A completed red
+    run proves the scheduler fired, so health failures are not silence; a
+    cancelled run is not a completed attempt for the watchdog.
+    """
+    if runs is None:
+        return ["GitHub Actions data unavailable"]
+    for run in runs:
+        try:
+            if run["head_branch"] != "main" or run["event"] != "schedule":
+                continue
+            if not str(run.get("path", "")).endswith("/" + workflow):
+                continue
+            if kind == "completed":
+                if run["status"] != "completed" or run["conclusion"] not in ("success", "failure"):
+                    continue
+                stamp = parse_time(run["updated_at"])
+            else:
+                stamp = parse_time(run["created_at"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if -300 <= (now - stamp).total_seconds() <= window:
+            return []
+    return ["no scheduled run %s in %d minutes" % (
+        "completed" if kind == "completed" else "created", window // 60)]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("hosts", nargs="+", help="metalN=address")
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--notify", action="store_true")
+    parser.add_argument("--github-repo", metavar="OWNER/REPO",
+                        help="also check public GitHub Actions schedule freshness (opt-in)")
     args = parser.parse_args()
     os.umask(0o077)
     args.state.mkdir(parents=True, exist_ok=True)
@@ -89,6 +151,17 @@ def main():
             logging.info(json.dumps(entry))
             print(json.dumps(entry))
             old[name] = dict(entry, last=prior.get("last") if "error" in row else row)
+    if args.github_repo:
+        now = datetime.datetime.now(datetime.timezone.utc)
+        for name, (workflow, window, kind) in FRESHNESS.items():
+            prior = old.get(name, {})
+            flags = freshness(fetch_runs(args.github_repo, workflow), now, workflow, window, kind)
+            if flags != prior.get("flags", []):
+                changes.append(name + " " + (", ".join(flags) or "checks normal"))
+            entry = dict(time=now.isoformat(), node=name, flags=flags)
+            logging.info(json.dumps(entry))
+            print(json.dumps(entry))
+            old[name] = entry
     tmp = state.with_suffix(".tmp")
     tmp.write_text(json.dumps(old))
     tmp.replace(state)
