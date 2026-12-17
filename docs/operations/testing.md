@@ -69,6 +69,44 @@ The host timer publishes `freshlab_host_health_failed` and its last-run timestam
 to the existing node-exporter textfile directory. Inspect failures using
 `journalctl -u freshlab-host-health`; Prometheus alerts on failing or missing checks.
 
+## Scheduled run freshness
+
+GitHub drops or delays scheduled runs, so the watchdog and smoke schedules can go
+quiet without any health failure. The watchdog cron is offset to `7,22,37,52 * * * *`
+(still every 15 minutes) and the smoke cron stays at `23 * * * *` as a comparison;
+both keep `workflow_dispatch`, runner labels, concurrency, the two-hour smoke-health
+gate, and restore verification.
+
+`scripts/monitor-nodes.py` can also read public GitHub Actions history on its
+existing five-minute tick. It is off unless `--github-repo OWNER/REPO` is passed.
+It makes one unauthenticated, ten-second, size-capped read per workflow, filtered to
+`branch=main&event=schedule`, and uses no credential. It warns separately when:
+
+- no scheduled watchdog run completed with success or failure in 45 minutes
+  (a cancelled or still-running attempt does not count; a red result does, because
+  red health is not scheduler silence);
+- no scheduled smoke run was created in two hours;
+- the API data is unavailable (rate limit, network, malformed or oversized reply),
+  reported as unavailable rather than as silence.
+
+Notifications are local macOS notifications from the existing `--notify` path,
+sent only when a check's flags change, with `checks normal` as the recovery message.
+Whoever runs the Mac timer owns them. Repository cron owners do not receive them.
+
+Separately, GitHub sends a scheduled workflow's failure notifications to the user who last
+edited its cron line. Changing the watchdog cron (and reverting it) therefore moves those
+watchdog failure notifications to that user; keep their GitHub notifications enabled.
+
+Activation (separate approval; not done by the repository change): add
+`--github-repo joekleinsorge/freshlab` to the Mac timer's invocation. Rollback: remove
+that argument; the stored `github watchdog` and `github smoke` entries in
+`status.json` are ignored and harmless. Rolling back the cron offset is a revert of the
+one `cron` line in `.github/workflows/cluster-watchdog.yml`.
+
+After merge, count schedule-only run creations over seven days against 672 watchdog
+and 168 smoke weekly slots and report the longest gaps. Do not call cadence restored
+while slots are missing.
+
 ## Upgrade gate
 
 Run `make lint`, `make validate`, and `make verify-images`, then render the changed
