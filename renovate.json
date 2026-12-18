@@ -92,10 +92,26 @@
       "groupSlug": null
     },
     {
-      "description": "Turned off: qBittorrent (0 replicas), Recyclarr (suspended CronJob) and the retired Immich PostgreSQL 16 rollback (0 replicas, kept on PostgreSQL 16 for its data). Their manifests fail the configuration scan gate, so updates only open failing PRs. Remove a path here when its workload is turned back on",
+      "description": "The vendored Grafana chart carries configuration scan findings (a cluster-wide Secret grant for its sidecar and secret-like ConfigMap values), and the gate fails any change to those files until they are resolved. Renovate also cannot commit the chart archive, so each bump needs a manual commit. Keep the chart in its own PR so it does not hold back the shared batch",
+      "matchManagers": [
+        "helmv3"
+      ],
       "matchFileNames": [
+        "platform/grafana/Chart.yaml"
+      ],
+      "groupName": null,
+      "groupSlug": null
+    },
+    {
+      "description": "Turned off: qBittorrent and the rest of the arr stack (Autobrr, Prowlarr, Radarr, Sonarr and Seerr, all 0 replicas), Recyclarr (suspended CronJob) and the retired Immich PostgreSQL 16 rollback (0 replicas, kept on PostgreSQL 16 for its data). Their manifests fail the configuration scan gate, so updates only open failing PRs. Remove a path here when its workload is turned back on",
+      "matchFileNames": [
+        "apps/autobrr/**",
+        "apps/prowlarr/**",
         "apps/qbittorrent/**",
+        "apps/radarr/**",
         "apps/recyclarr/**",
+        "apps/seerr/**",
+        "apps/sonarr/**",
         "apps/immich/templates/postgres.yaml"
       ],
       "enabled": false
