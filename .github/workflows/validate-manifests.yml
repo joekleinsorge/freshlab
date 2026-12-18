@@ -84,6 +84,7 @@ jobs:
         run: |
           ruby test/health/config_test.rb
           ruby test/health/manifest_test.rb
+          ruby test/health/grafana_test.rb
           python3 -m unittest discover -s test/health -p '*_test.py'
           bash -n scripts/cluster-smoke-test scripts/validate-manifests scripts/etcd-restore-drill.sh
           sh -n system/argo-workflows-ops/files/check-postgres.sh
