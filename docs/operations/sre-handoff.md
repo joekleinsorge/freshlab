@@ -313,6 +313,40 @@ shared-gateway route or its DNS exclusion.
 Rollback: revert the change. The dedicated gateways and public records are
 unchanged, so only LAN clients lose these three hosts again.
 
+### Frigate config claim filling, 2026-12-19 UTC
+
+- Impact: at 13:50 frigate-config had 332 MiB of 974 MiB free and lost about
+  31 MiB an hour, so it would have filled around midnight. Frigate cannot
+  write its database on a full config disk. FreshlabPersistentVolumeWillFill
+  had fired for it since 21:42 on Dec 18.
+- Cause: `frigate.db-wal` reached 595 MB. Frigate's main process held a
+  shared lock on WAL read mark 1 in `frigate.db-shm` (byte 124 in
+  `/proc/locks`) in every sample, so no checkpoint could reset the WAL.
+  `frigate.db` was last written at 09:12. Free space had fallen steadily since
+  17:41 on Dec 18, close to when the emergency cleanup's view froze in the
+  media incident above. Which thread holds the transaction is not established.
+- Front camera: from 08:40 the front watchdog restarted its record ffmpeg
+  every 90 seconds, 200 times in five hours. While the media disk was full,
+  the move of `front@20261219085558+0000.mp4` from `/tmp/cache` failed and
+  left an empty `recordings/2026-12-19/08/front/55.58.mp4`. Frigate 0.18.4
+  skips a segment whose destination exists without deleting its cache file.
+  It then republishes that 08:55 segment as the camera's latest valid
+  segment, which the watchdog reads as stale. Motion segments were still
+  saved, with a short gap at each restart. The back camera was unaffected.
+- Change: a pod annotation, `freshlab.kleinsorge.dev/restart`, restarts
+  Frigate through Argo CD. The restart drops the read transaction and the
+  tmpfs cache. The config claim grows from 1 to 2 GiB online, so a recurring
+  stall gives about two days between the alert and a full disk. Claims cannot
+  shrink. The growth adds 1 GiB to the replicas on metal1 and metal3. Nothing
+  is deleted, and the media claims and their backups are untouched.
+- After reconciliation: expect a minute or two without recording while the
+  pod is replaced. Within about two minutes of start, Frigate's cleanup
+  truncates the WAL once it exceeds 10 MB. The empty 08:55 file has no
+  database row and stays on the media disk.
+
+Rollback: revert the change. Reverting the annotation restarts Frigate once
+more. Keep the claim at 2Gi, because Kubernetes rejects a smaller request.
+
 ### Next bounded actions
 
 1. After Argo CD applies `lan-routes.yaml`, check from metal3 that
@@ -325,9 +359,12 @@ unchanged, so only LAN clients lose these three hosts again.
    for this change. If a planned reboot is chosen, require metal2 and
    metal3 Ready and etcd healthy. Skip the drain because the other two
    voters cannot hold metal1's requests.
-3. After the Frigate claim change reconciles, confirm frigate-media-interim
-   reads 110 GiB in the claim and in `df` inside the pod. After a day,
-   confirm it stays above 25% free and frigate-config's WAL is checkpointed.
+3. After the Frigate restart reconciles, confirm frigate-config reads 2 GiB
+   in the claim and in `df` inside the pod, `frigate.db-wal` is under 10 MB,
+   no process holds read mark 1 for long, and the front watchdog is quiet.
+   After a day, confirm frigate-media-interim stays above 25% free and the
+   WAL stays small. If the WAL grows again, find the thread holding the
+   transaction before restarting.
 4. Restore metal0 power and keep the remaining items above in order.
 
 Rollback: set `disable_pcie_aspm` back to false for metal1, rerun the same
