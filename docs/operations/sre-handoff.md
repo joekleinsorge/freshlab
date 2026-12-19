@@ -278,15 +278,53 @@ passed before and after, and all three control-plane nodes stayed Ready.
   shrinking a claim, so do not revert the size; the claim is deleted when
   Frigate returns to the restore claim.
 
+### Cluster smoke test failure, 2026-12-19 UTC
+
+Every scheduled smoke run since Dec 13 fails at "Wait for the tested Git
+revision to reconcile". The watchdog fails because it reads that result.
+The 08:01 run timed out after 15 minutes on five applications. alloy,
+istio-system, kube-prometheus-stack, node-problem-detector and
+smartctl-exporter stay Progressing because their DaemonSets still count
+metal0. The kube-prometheus-stack automated sync that started on Dec 14 is
+still Running, waiting on the node-exporter DaemonSet. Both clear only when
+metal0 returns. Relaxing the gate would hide that degradation.
+
+A read-only local run of `scripts/cluster-smoke-test` at 08:38 showed what the
+gate hides. Six failures are already known: metal0 readiness and pressure,
+the five applications, eight DaemonSets at 3 of 4, four Longhorn volumes,
+the Frigate restore claim and RomM replica policy, and the parked RomM 503.
+
+One failure was new. Since about 02:30 the LAN resolver answers `.228` for
+every `*.kleinsorge.dev` name. That change fixed Kindle Weather: its cluster
+`probe_success` returned to 1 at 02:32. On the runner host metal3, `argocd`,
+`argocd-mcp` and `workflows` all resolved to `.228` and returned 404. The
+same requests pinned to `.230` and `.229` returned 200, 401 and 200.
+Blackbox `probe_success` for Argo CD and Workflows dropped to 0 at 02:37,
+and `FreshlabApplicationEndpointDown` fired for both. A workstation with
+`/etc/hosts` entries for argocd and workflows still showed 200, which hid
+the problem there.
+
+Change: `system/argocd/templates/lan-routes.yaml` attaches the three hosts to
+the shared gateway as well. ExternalDNS skips those routes. The render
+differs only by the three HTTPRoutes. A server dry run accepted them.
+`test/health/config_test.rb` fails if a dedicated Argo host loses its
+shared-gateway route or its DNS exclusion.
+
+Rollback: revert the change. The dedicated gateways and public records are
+unchanged, so only LAN clients lose these three hosts again.
+
 ### Next bounded actions
 
-1. At metal1's next boot, confirm `pcie_aspm=off` in `/proc/cmdline`, node
+1. After Argo CD applies `lan-routes.yaml`, check from metal3 that
+   `https://argocd.kleinsorge.dev/` and `https://workflows.kleinsorge.dev/`
+   return 200, and that `https://argocd-mcp.kleinsorge.dev/mcp` returns 401.
+   Also check that both blackbox probes return to 1. The smoke test stays red
+   until metal0 is back.
+2. At metal1's next boot, confirm `pcie_aspm=off` in `/proc/cmdline`, node
    readiness, the watchdog and Longhorn rebuilds. Do not reboot solely
    for this change. If a planned reboot is chosen, require metal2 and
    metal3 Ready and etcd healthy. Skip the drain because the other two
    voters cannot hold metal1's requests.
-2. Correct the UniFi local DNS record for Kindle Weather to `.228`. Then
-   confirm `probe_success` for it from the cluster.
 3. After the Frigate claim change reconciles, confirm frigate-media-interim
    reads 110 GiB in the claim and in `df` inside the pod. After a day,
    confirm it stays above 25% free and frigate-config's WAL is checkpointed.

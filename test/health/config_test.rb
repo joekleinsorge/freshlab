@@ -112,6 +112,27 @@ check(redis_haproxy_pdb&.dig("spec", "minAvailable") == 2,
         "#{name} must retain one replica during voluntary disruption")
 end
 
+# LAN DNS answers every *.kleinsorge.dev name with the shared gateway's address,
+# so a host served only by a dedicated Argo gateway returns 404 on the LAN.
+dedicated_gateways = argocd_resources.select { |d| d["kind"] == "Gateway" }.map { |d| d.dig("metadata", "name") }
+argocd_routes = argocd_resources.select { |d| d["kind"] == "HTTPRoute" }
+dedicated_https_routes = argocd_routes.select do |route|
+  route.dig("spec", "parentRefs").any? { |parent| dedicated_gateways.include?(parent["name"]) && parent["sectionName"] != "http" }
+end
+check(!dedicated_https_routes.empty?, "Expected Argo hosts on dedicated gateways")
+dedicated_https_routes.each do |route|
+  hostnames = route.dig("spec", "hostnames")
+  lan_route = argocd_routes.find do |candidate|
+    candidate.dig("spec", "parentRefs").any? { |parent|
+      parent["name"] == gateway.dig("metadata", "name") && parent["namespace"] == "istio-system" && parent["sectionName"] == "https"
+    } && candidate.dig("spec", "hostnames") == hostnames
+  end
+  check(lan_route&.dig("spec", "rules") == route.dig("spec", "rules"),
+        "#{hostnames.join(', ')} must also be served by the shared gateway with the same rules")
+  check(lan_route.dig("metadata", "annotations", "external-dns.alpha.kubernetes.io/exclude") == "true",
+        "#{hostnames.join(', ')} shared-gateway route must not change its public DNS record")
+end
+
 root_applicationset = argocd_resources.find { |d| d["kind"] == "ApplicationSet" && d.dig("metadata", "name") == "root" }
 check(root_applicationset&.dig("spec", "syncPolicy", "applicationsSync") == "sync",
       "ApplicationSet must synchronize the full application lifecycle")
