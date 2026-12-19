@@ -12,15 +12,22 @@ grafana:
       - secretName: grafana-general-tls
         hosts:
           - *host
+  rbac:
+    useExistingClusterRole: grafana-clusterrole
   sidecar:
+    image:
+      tag: "2.18.0"
+      sha: 50fd64ea92f7b1091c221f5185db7566ef27e39e63277ff14cec5c1bed3b41c9
     dashboards:
       enabled: true
       searchNamespace: ALL
+      resource: configmap
       label: grafana_dashboard
       labelValue: "1"
     datasources:
       enabled: true
       searchNamespace: grafana
+      resource: configmap
   livenessProbe:
     initialDelaySeconds: 300
   datasources:
@@ -45,7 +52,11 @@ grafana:
           type: loki
           access: proxy
           url: http://loki.loki:3100
-  envFromSecret: grafana-secrets
+  envValueFrom:
+    GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET:
+      secretKeyRef:
+        name: grafana-secrets
+        key: GRAFANA_SSO_CLIENT_SECRET
   grafana.ini:
     server:
       root_url: https://grafana.kleinsorge.dev
@@ -54,7 +65,6 @@ grafana:
       allow_sign_up: true
       name: Dex
       client_id: grafana-sso
-      client_secret: $__env{GRAFANA_SSO_CLIENT_SECRET}
       scopes: openid profile email groups
       auth_url: https://dex.kleinsorge.dev/auth
       token_url: https://dex.kleinsorge.dev/token

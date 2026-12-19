@@ -36,6 +36,22 @@ Keep the Argo CD local administrator enabled as break-glass access until an
 interactive OIDC login to both Argo CD and Argo Workflows has been verified.
 After that verification, set `argo-cd.configs.cm.admin.enabled: false`.
 
+### Grafana provisioning
+
+The platform Grafana watches ConfigMaps labelled `grafana_dashboard: "1"`
+across namespaces and ConfigMaps labelled `grafana_datasource` in its own
+namespace. Put dashboard definitions and non-sensitive datasource settings in
+those ConfigMaps. The sidecar service account does not read Kubernetes Secrets;
+Grafana’s Dex client secret and the provisioning reload credentials enter the
+pod through Secret references. The sidecar reloads provisioning through
+Grafana’s loopback endpoint.
+
+When updating the chart, check the upstream sidecar version against the local
+image pin. After reconciliation, confirm the Argo CD revision and pod readiness.
+Check that Grafana still shows a dashboard from an application namespace, that
+the datasource sidecar reports a successful reload, and that Dex sign-in returns
+to Grafana.
+
 ## Operational workflows
 
 The `argo-workflows-ops` application provides cluster-scoped templates:
