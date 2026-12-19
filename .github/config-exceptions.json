@@ -2,9 +2,9 @@
   "_about": "Reviewed Trivy configuration findings accepted by the supply-chain gate (scripts/check-config-regressions.py). Each entry is bound to a vendored chart archive's SHA-256: upgrading the chart invalidates it, and the new chart's findings must be reviewed and listed again. Only vendored charts can be excepted; fix findings in our own manifests instead.",
   "exceptions": [
     {
-      "archive": "platform/grafana/charts/grafana-15.4.1.tgz",
-      "sha256": "52a54dc2173a98a3f01db074c28cd45e24f31feaf13bfbeb23f656eb1444fa56",
-      "reviewed": "2026-12-18",
+      "archive": "platform/grafana/charts/grafana-15.5.0.tgz",
+      "sha256": "400cd67cfb4057f53104c7618d3a9f213f6ee978d9d7c71120eb564d23281de1",
+      "reviewed": "2026-12-19",
       "reasons": {
         "KSV-0109": "The ConfigMap contains the upstream reload script, not a credential. Its PASSWORD variable reads an environment value supplied through a Kubernetes Secret reference."
       },
