@@ -228,20 +228,33 @@ run used check mode.
   Dec 14. Keep it excluded from Longhorn until a full day passes without a
   stall.
 
+### metal1 PCIe ASPM apply, 2026-12-19 UTC
+
+At 01:40, after [PR 272](https://github.com/joekleinsorge/freshlab/pull/272)
+merged, ran the tagged playbook from `metal/`:
+
+```sh
+make prepare ANSIBLE_LIMIT=metal1 ANSIBLE_EXTRA_ARGS="--tags pcie-aspm"
+```
+
+Ansible installed `/etc/default/grub.d/99-freshlab-pcie-aspm.cfg` and
+regenerated GRUB on metal1 only, with no failures. At 01:41, a direct check
+confirmed the drop-in exists and five Linux boot entries in
+`/boot/grub/grub.cfg` contain `pcie_aspm=off`. The boot ID was unchanged
+and `/proc/cmdline` still lacked the option. No reboot occurred; the
+setting takes effect at the next boot. The API and etcd readiness checks
+passed before and after, and all three control-plane nodes stayed Ready.
+
 ### Next bounded actions
 
-1. After merge, run `make prepare ANSIBLE_LIMIT=metal1
-   ANSIBLE_EXTRA_ARGS="--tags pcie-aspm"` from `metal/`. Confirm that
-   `/etc/default/grub.d/99-freshlab-pcie-aspm.cfg` exists and that
-   `/boot/grub/grub.cfg` contains `pcie_aspm=off`. Do not reboot for it. The
-   option applies at metal1's next boot, planned or not.
-2. If a planned reboot is chosen, do it only with metal2 and metal3 Ready
-   and etcd healthy. Skip the drain, because the other two voters cannot
-   hold metal1's requests. Afterwards confirm `pcie_aspm=off` in
-   `/proc/cmdline`, Ready, the watchdog and Longhorn rebuilds.
-3. Correct the UniFi local DNS record for Kindle Weather to `.228`. Then
+1. At metal1's next boot, confirm `pcie_aspm=off` in `/proc/cmdline`, node
+   readiness, the watchdog and Longhorn rebuilds. Do not reboot solely
+   for this change. If a planned reboot is chosen, require metal2 and
+   metal3 Ready and etcd healthy. Skip the drain because the other two
+   voters cannot hold metal1's requests.
+2. Correct the UniFi local DNS record for Kindle Weather to `.228`. Then
    confirm `probe_success` for it from the cluster.
-4. Restore metal0 power and keep the remaining items above in order.
+3. Restore metal0 power and keep the remaining items above in order.
 
 Rollback: set `disable_pcie_aspm` back to false for metal1, rerun the same
 `make prepare` command and boot once. The removal task deletes the drop-in
