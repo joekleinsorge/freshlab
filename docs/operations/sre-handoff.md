@@ -113,9 +113,10 @@ Correlate with Git, node boot times and [hardware history](../hardware-and-clust
    and memory integrity before scheduling workloads. Preserve both stranded
    volumes. Check fresh leases and storage before considering any cleanup.
 2. Keep Frigate on interim storage until its current data and the previous
-   recording set have verified recovery paths. The interim volume had a
-   single RW replica on metal3 and no direct VolSync source. The original
-   backup is intentionally paused. Do not redirect its backup repository.
+   recording set have verified recovery paths. The interim volume has a
+   single RW replica on metal1, attached to Frigate on metal3, and no direct
+   VolSync source. The original backup is intentionally paused. Do not
+   redirect its backup repository.
 3. Authelia and Frigate config each had two RW copies out of three. metal2
    remains excluded for storage. Recheck the exclusion, link errors, thermal
    trends, free capacity and WAL stalls before changing it. Follow
@@ -245,6 +246,38 @@ and `/proc/cmdline` still lacked the option. No reboot occurred; the
 setting takes effect at the next boot. The API and etcd readiness checks
 passed before and after, and all three control-plane nodes stayed Ready.
 
+### Frigate interim media volume full, 2026-12-19 UTC
+
+- Impact: from about 08:40 to 09:12 Frigate dropped camera segments with
+  `No space left on device`. frigate-media-interim (40 GiB) read 0 bytes
+  free, and FreshlabPersistentVolumeCriticalSpace, LowSpace and WillFill
+  fired for it.
+- Cause: the back camera reports motion in every segment, so one day of
+  motion retention stores close to continuous video. Frigate estimated
+  2.1 GB/h for front and 2.6 GB/h for back; recordings measured about
+  60 GiB a day, and alert and detection clips kept for five days add about
+  5 GiB a day. 40 GiB held about 15 hours. Since Dec 15 the volume stayed at
+  5–9 GiB free only through Frigate's emergency cleanup, which deletes the
+  oldest hour whatever the alert retention says.
+- Stall: from its 17:26 Dec 18 run, the emergency cleanup saw a database
+  view frozen at that time. frigate.db was not checkpointed again, its WAL
+  reached 485 MB and frigate-config fell from 0.9 to 0.43 GiB free. Once
+  the cleanup had deleted every file in that view it cleared 0 MB per run
+  (`Could not clear 4724.54 MB`, from 06:51). Between 09:07 and 09:12 the
+  view released without a restart: the 09:12 run cleared 4.7 GB, the
+  database checkpointed and recording resumed. Neither the freeze nor its
+  release has an established cause.
+- Change: the interim claim is sized at 110 GiB, and the configuration
+  regression check now fails when the media claim cannot hold the
+  configured retention with 25% free. Longhorn grows the volume online;
+  nothing is deleted. The restore claim, its replica and its paused backup
+  are untouched. The expansion takes metal1's scheduled Longhorn storage
+  from 339 to 409 of 437 GiB.
+- After reconciliation: expect WillFill for about a day while recordings
+  grow towards 60 GiB, then roughly 75–80 GiB used. Kubernetes rejects
+  shrinking a claim, so do not revert the size; the claim is deleted when
+  Frigate returns to the restore claim.
+
 ### Next bounded actions
 
 1. At metal1's next boot, confirm `pcie_aspm=off` in `/proc/cmdline`, node
@@ -254,7 +287,10 @@ passed before and after, and all three control-plane nodes stayed Ready.
    voters cannot hold metal1's requests.
 2. Correct the UniFi local DNS record for Kindle Weather to `.228`. Then
    confirm `probe_success` for it from the cluster.
-3. Restore metal0 power and keep the remaining items above in order.
+3. After the Frigate claim change reconciles, confirm frigate-media-interim
+   reads 110 GiB in the claim and in `df` inside the pod. After a day,
+   confirm it stays above 25% free and frigate-config's WAL is checkpointed.
+4. Restore metal0 power and keep the remaining items above in order.
 
 Rollback: set `disable_pcie_aspm` back to false for metal1, rerun the same
 `make prepare` command and boot once. The removal task deletes the drop-in
