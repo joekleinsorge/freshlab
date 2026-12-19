@@ -641,6 +641,13 @@ argoWorkflowsGateway:
     name: letsencrypt-prod
     kind: ClusterIssuer
   loadBalancerPool: ""
+
+# The shared gateway that LAN DNS sends every *.kleinsorge.dev name to; see
+# templates/lan-routes.yaml.
+lanGateway:
+  name: freshlab
+  namespace: istio-system
+  sectionName: https
 # argo-rollouts:
 #   server:
 #     ingress:

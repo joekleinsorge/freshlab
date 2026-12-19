@@ -58,11 +58,19 @@ While only two nodes are up, also expect:
 
 ## DNS and network management
 
-In UniFi, remove or update the stale LAN static DNS record that sends
-`*.kleinsorge.dev` (or individual Freshlab hosts) to `192.168.1.227`. The
-shared public gateway address is `192.168.1.228`. Verify both the LAN resolver
-and a public resolver return the intended address before declaring the route
-healthy.
+The UniFi router answers every `*.kleinsorge.dev` name on the LAN with the
+shared public gateway address, `192.168.1.228`, and intercepts port 53 queries
+sent to public resolvers too. Public DNS sends `argocd`, `argocd-mcp` and
+`workflows` to their dedicated gateways (`192.168.1.230` and `192.168.1.229`).
+`system/argocd/templates/lan-routes.yaml` attaches those three hosts to the
+shared gateway as well, so both answers reach a working route. Those routes
+carry the ExternalDNS exclude annotation, so the public records keep pointing
+at the dedicated gateways.
+
+Test a route from a cluster host, such as the runner host, not only from a
+workstation: `/etc/hosts` entries on a workstation can hide what the LAN
+resolver returns. Check both the LAN resolver and a DNS-over-HTTPS resolver
+before declaring a route healthy.
 
 ## Post-maintenance verification
 
