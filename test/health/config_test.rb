@@ -23,8 +23,9 @@ end
 
 # Rates measured on 2026-12-19: the back camera reports motion in every segment,
 # so motion retention stores about 60 GiB a day, and alert and detection clips
-# kept past that add about 5 GiB a day. Below this size Frigate falls back to its
-# emergency cleanup, which stalled once and filled the disk.
+# kept past that add about 5 GiB a day. A smaller claim leaves Frigate on its
+# emergency cleanup, which stalled once and filled the disk. Only a claim this
+# chart renders has its size in Git; the restore claim was created outside it.
 frigate_deployment = frigate_resources.find { |d| d["kind"] == "Deployment" }
 frigate_media_claim_name = frigate_deployment.dig("spec", "template", "spec", "volumes")
                                              .find { |v| v["name"] == "media" }
