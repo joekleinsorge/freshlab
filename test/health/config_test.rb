@@ -20,6 +20,30 @@ frigate_config.fetch("cameras").each do |name, camera|
   check(camera.fetch("detect", {}).fetch("enabled", frigate_config.dig("detect", "enabled")) == true,
         "Frigate #{name} must explicitly enable object detection; Frigate 0.18 defaults it off")
 end
+
+# Rates measured on 2026-12-19: the back camera reports motion in every segment,
+# so motion retention stores about 60 GiB a day, and alert and detection clips
+# kept past that add about 5 GiB a day. Below this size Frigate falls back to its
+# emergency cleanup, which stalled once and filled the disk.
+frigate_deployment = frigate_resources.find { |d| d["kind"] == "Deployment" }
+frigate_media_claim_name = frigate_deployment.dig("spec", "template", "spec", "volumes")
+                                             .find { |v| v["name"] == "media" }
+                                             &.dig("persistentVolumeClaim", "claimName")
+frigate_media_claim = frigate_resources.find do |d|
+  d["kind"] == "PersistentVolumeClaim" && d.dig("metadata", "name") == frigate_media_claim_name
+end
+if frigate_media_claim
+  record = frigate_config.fetch("record")
+  motion_days = [record.dig("retain", "days"), record.dig("motion", "days"), record.dig("continuous", "days")].compact.max.to_f
+  clip_days = [record.dig("events", "retain", "default"), record.dig("alerts", "retain", "days"),
+               record.dig("detections", "retain", "days")].compact.max.to_f
+  needed_gib = (motion_days * 60 + [clip_days - motion_days, 0].max * 5) / 0.75
+  requested = frigate_media_claim.dig("spec", "resources", "requests", "storage").to_s
+  check(requested.match?(/\A\d+Gi\z/), "Frigate media claim size must be in Gi, got #{requested.inspect}")
+  check(requested.to_i >= needed_gib,
+        "Frigate media claim #{frigate_media_claim_name} requests #{requested} but its retention needs " \
+        "#{needed_gib.ceil}Gi to stay above the 25% free PVC alert")
+end
 values = YAML.load_file("system/istio-system/values.yaml")
 bootstrap_namespaces = YAML.load_stream(File.read("freshlab-secrets/namespaces.yaml")).compact
 gateway = routes.find { |d| d["kind"] == "Gateway" && d.dig("metadata", "name") == "freshlab" }
