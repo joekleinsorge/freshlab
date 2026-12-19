@@ -1,5 +1,12 @@
 frigate:
   strategyType: Recreate
+  # Change this value to restart Frigate through Argo CD. 2026-12-19: Frigate's
+  # main process held one SQLite read transaction open, so the WAL could not
+  # reset and grew until it nearly filled the config claim, and a segment
+  # stranded in the tmpfs cache by the full media disk made the front camera's
+  # watchdog restart its recorder every 90 seconds. Only a restart clears both.
+  podAnnotations:
+    freshlab.kleinsorge.dev/restart: "2026-12-19-sqlite-wal-reader"
   image:
     repository: ghcr.io/blakeblackshear/frigate
     tag: 0.18.4@sha256:8fb6d291e58e6ace8bf597a88090b54a4227f01f52573f3c7aec421e3de9821b
@@ -331,7 +338,10 @@ frigate:
       accessMode: ReadWriteOnce
 
       # -- size/capacity of the PVC
-      size: 1Gi
+      # The database is about 60 MiB, but while a reader stalls Frigate's WAL
+      # grows about 30 MiB an hour (2026-12-19). 2Gi gives about two days
+      # between the will-fill alert and a full disk. Claims cannot shrink.
+      size: 2Gi
 
       # -- Do not delete the pvc upon helm uninstall
       skipuninstall: false
