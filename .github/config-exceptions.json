@@ -2,6 +2,47 @@
   "_about": "Reviewed Trivy configuration findings accepted by the supply-chain gate (scripts/check-config-regressions.py). Each entry is bound to a vendored chart archive's SHA-256: upgrading the chart invalidates it, and the new chart's findings must be reviewed and listed again. Only vendored charts can be excepted; fix findings in our own manifests instead.",
   "exceptions": [
     {
+      "archive": "apps/immich/charts/immich-0.14.0.tgz",
+      "sha256": "cc2e71bb22d6f3e4a9a10f238a61fea57c6f40adec0c22cfd1d1ec22b4ba181a",
+      "reviewed": "2026-12-19",
+      "reasons": {
+        "KSV-0014": "Trivy reports the same finding in both chart versions. The rendered machine-learning, server, and Valkey containers still do not require a read-only root filesystem.",
+        "KSV-0118": "Neither chart version adds a pod or container security context for these three deployments. This accepts the existing exposure for this archive only, not a change to runtime policy."
+      },
+      "findings": [
+        {
+          "target": "apps/immich/charts/immich/templates/machine-learning.yaml",
+          "id": "KSV-0014",
+          "count": 1
+        },
+        {
+          "target": "apps/immich/charts/immich/templates/machine-learning.yaml",
+          "id": "KSV-0118",
+          "count": 2
+        },
+        {
+          "target": "apps/immich/charts/immich/templates/server.yaml",
+          "id": "KSV-0014",
+          "count": 1
+        },
+        {
+          "target": "apps/immich/charts/immich/templates/server.yaml",
+          "id": "KSV-0118",
+          "count": 2
+        },
+        {
+          "target": "apps/immich/charts/immich/templates/valkey.yaml",
+          "id": "KSV-0014",
+          "count": 1
+        },
+        {
+          "target": "apps/immich/charts/immich/templates/valkey.yaml",
+          "id": "KSV-0118",
+          "count": 2
+        }
+      ]
+    },
+    {
       "archive": "platform/grafana/charts/grafana-15.5.0.tgz",
       "sha256": "400cd67cfb4057f53104c7618d3a9f213f6ee978d9d7c71120eb564d23281de1",
       "reviewed": "2026-12-19",

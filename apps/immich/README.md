@@ -2,6 +2,14 @@
 
 Immich is served at <https://photos.kleinsorge.dev>.
 
+## Helm chart 0.14.0
+
+The chart sets `IMMICH_CONFIG_MACHINE_LEARNING_URLS` to the in-cluster
+machine-learning Service, overriding URLs entered in the admin UI. The
+server's new `/cache` volume is temporary and is recreated with the pod.
+The chart updates Valkey to 9.2.2 without changing the pinned Immich v4.0.0
+images, the database StatefulSets, or the existing storage claims.
+
 ## Synology Memories
 
 The `Synology Memories` external library belongs to the existing administrator
