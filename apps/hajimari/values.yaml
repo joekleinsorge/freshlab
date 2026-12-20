@@ -101,6 +101,12 @@ hajimari:
           - name: Argo Workflows
             url: https://workflows.kleinsorge.dev
             icon: mdi:source-branch
+          - name: Rollout Portal
+            url: https://deploy.kleinsorge.dev
+            icon: mdi:rocket-launch-outline
+          - name: Kargo
+            url: https://kargo.kleinsorge.dev
+            icon: mdi:package-variant-closed
           - name: Grafana
             url: https://grafana.kleinsorge.dev
             icon: mdi:chart-areaspline
@@ -146,6 +152,9 @@ hajimari:
           - name: Kindle Weather
             url: https://kindle-weather.kleinsorge.dev
             icon: mdi:weather-partly-cloudy
+          - name: Remind
+            url: https://remind.kleinsorge.dev
+            icon: mdi:book-open-page-variant
       - group: System
         apps:
           - name: Media Auth
