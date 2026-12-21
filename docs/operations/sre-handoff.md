@@ -394,3 +394,36 @@ and regenerates GRUB.
   the code and policy as documented in [Testing](testing.md#checks-outside-kubernetes).
   Do not revert by recreating a stale Kubernetes Node. If RomM causes pressure,
   scale its two Deployments back to zero in Git and retain the rebuilt replica.
+
+### metal2 Longhorn scheduling, 2026-12-21 UTC
+
+- The 24 hours ending at 05:22 had no PCIe `RxErr` or etcd `slow fdatasync`
+  in the retained metal2 journals. The boot ID did not change. Prometheus had
+  1,440 samples of `freshlab_etcd_slow_wal_fsync_events`, all zero. That
+  collector reports WAL fdatasyncs above etcd's one-second threshold; the
+  native `etcd_disk_wal_fsync_duration_seconds` histogram was not available
+  in Prometheus. NVMe temperature peaked at 62 °C.
+- All three etcd voters were Ready. metal2 had 391 GB available to the host
+  filesystem and no scheduled Longhorn replicas. Its existing disk already
+  allowed scheduling, but the Longhorn Node disabled it and requested
+  eviction. `authelia-data` and `frigate-config` each had three `RW` replicas:
+  two on metal1 and one on metal3. Longhorn reported both volumes healthy,
+  but neither had a third failure domain.
+- Git restores node-level scheduling and clears eviction without changing
+  the existing disk spec, PVCs, replica counts, or backup configuration.
+  The Node is protected from Argo CD pruning and application deletion.
+  Existing best-effort auto-balance can place a replica on metal2 for each
+  volume, with one concurrent rebuild per node. Longhorn retires surplus
+  copies after replacements become healthy; do not remove replicas by hand.
+- Recheck the clean window before rollout. During recovery and at least
+  10 minutes after it, check etcd readiness, slow WAL fsyncs, kernel RxErr,
+  NVMe temperature and Longhorn volume and engine state. Expect one `RW`
+  replica per voter for both volumes and no ongoing rebuilds. Run the
+  cluster smoke test after Argo CD reaches the merged revision.
+- If a stall or RxErr returns, if quorum or serving degrades, or if NVMe
+  exceeds 65 °C for 10 minutes, set `storageNodes.metal2.allowScheduling`
+  to `false` in Git and keep `evictionRequested: false` to retain any
+  rebuilt copies. Do not remove the declaration as a rollback; prune
+  protection leaves the live flags in place. Disabling scheduling does
+  not cancel an in-flight rebuild; assess its progress and spare replicas
+  before any emergency intervention.
