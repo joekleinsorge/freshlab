@@ -5,6 +5,9 @@ kind: Node
 metadata:
   name: {{ $name }}
   namespace: {{ $.Release.Namespace }}
+  annotations:
+    # Longhorn still needs its disk inventory if this declaration is removed.
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
 {{ toYaml $node | indent 2 }}
 {{- end }}

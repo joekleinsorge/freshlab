@@ -1,7 +1,9 @@
-# Populate only after physical installation and UUID verification. Preserve the
-# live disk names/specs; disable scheduling on the old disk before evacuation.
-# An empty map deliberately leaves existing nodes and replicas unchanged.
-storageNodes: {}
+storageNodes:
+  # Restore eligibility after NODE-002 without taking ownership of Longhorn's
+  # discovered disk inventory. Declare disk changes only after verifying UUIDs.
+  metal2:
+    allowScheduling: true
+    evictionRequested: false
 
 longhorn:
   preUpgradeChecker:
