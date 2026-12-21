@@ -196,6 +196,93 @@
           "count": 1
         }
       ]
+    },
+    {
+      "archive": "system/longhorn/charts/longhorn-1.13.1.tgz",
+      "sha256": "8f1fce6959cb6fd900213d56a2b9ae39764302bfc26f08df6e81d12c7f834f4d",
+      "reviewed": "2026-12-21",
+      "reasons": {
+        "KSV-0014": "The manager, image pre-pull, CSI deployer and its init container, global manager, and UI keep their existing writable roots. Requiring read-only roots needs runtime verification in each container and is separate from the retained-snapshot fix.",
+        "KSV-0017": "The storage manager keeps its existing privileged context for access to host block devices and bidirectional mount propagation. The maintenance jobs do not inherit it.",
+        "KSV-0041": "The manager retains get, list, and watch on Secrets, and the CSI Secret role retains get only. This accepts the existing breadth without changing either role or the Secret bindings.",
+        "KSV-0045": "The storage controller retains its existing wildcard verbs for storage reconciliation and namespaced workload management. Both rendered Roles and ClusterRoles retain the 1.13.0 rules.",
+        "KSV-0050": "The vendor manager Role retains wildcard verbs on Roles and RoleBindings in the Longhorn namespace for driver setup. This accepts the existing escalation exposure without extending the grant.",
+        "KSV-0056": "The manager Role retains write access to Services, Endpoints, and EndpointSlices for Longhorn reconciliation, scoped to the same namespace as before.",
+        "KSV-0114": "The manager retains its existing create, patch, and delete permissions to register and reconcile admission webhooks. The patch does not add webhook verbs or bindings.",
+        "KSV-0118": "The manager, global manager, and UI keep their existing pod and container security contexts. This preserves the existing root exposure without granting root to the new maintenance jobs."
+      },
+      "findings": [
+        {
+          "target": "system/longhorn/charts/longhorn/templates/clusterrole.yaml",
+          "id": "KSV-0041",
+          "count": 2
+        },
+        {
+          "target": "system/longhorn/charts/longhorn/templates/clusterrole.yaml",
+          "id": "KSV-0045",
+          "count": 1
+        },
+        {
+          "target": "system/longhorn/charts/longhorn/templates/clusterrole.yaml",
+          "id": "KSV-0114",
+          "count": 1
+        },
+        {
+          "target": "system/longhorn/charts/longhorn/templates/daemonset-sa.yaml",
+          "id": "KSV-0014",
+          "count": 2
+        },
+        {
+          "target": "system/longhorn/charts/longhorn/templates/daemonset-sa.yaml",
+          "id": "KSV-0017",
+          "count": 1
+        },
+        {
+          "target": "system/longhorn/charts/longhorn/templates/daemonset-sa.yaml",
+          "id": "KSV-0118",
+          "count": 2
+        },
+        {
+          "target": "system/longhorn/charts/longhorn/templates/deployment-driver.yaml",
+          "id": "KSV-0014",
+          "count": 2
+        },
+        {
+          "target": "system/longhorn/charts/longhorn/templates/deployment-global-manager.yaml",
+          "id": "KSV-0014",
+          "count": 1
+        },
+        {
+          "target": "system/longhorn/charts/longhorn/templates/deployment-global-manager.yaml",
+          "id": "KSV-0118",
+          "count": 2
+        },
+        {
+          "target": "system/longhorn/charts/longhorn/templates/deployment-ui.yaml",
+          "id": "KSV-0014",
+          "count": 1
+        },
+        {
+          "target": "system/longhorn/charts/longhorn/templates/deployment-ui.yaml",
+          "id": "KSV-0118",
+          "count": 2
+        },
+        {
+          "target": "system/longhorn/charts/longhorn/templates/role.yaml",
+          "id": "KSV-0045",
+          "count": 4
+        },
+        {
+          "target": "system/longhorn/charts/longhorn/templates/role.yaml",
+          "id": "KSV-0050",
+          "count": 1
+        },
+        {
+          "target": "system/longhorn/charts/longhorn/templates/role.yaml",
+          "id": "KSV-0056",
+          "count": 2
+        }
+      ]
     }
   ]
 }
