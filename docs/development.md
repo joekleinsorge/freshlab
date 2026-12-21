@@ -10,11 +10,20 @@ nix develop
 
 With direnv installed, `direnv allow` activates it on repository entry. The
 shell includes Ansible, Go, Helm, kubectl, Kustomize, SOPS, age, kubeconform,
-linting tools, and pre-commit. It also points `KUBECONFIG` and
+Crane, ripgrep, Ruby, linting tools, and pre-commit. It also points `KUBECONFIG` and
 `SOPS_AGE_KEY_FILE` at the repository's gitignored local files.
 
 Commit `flake.lock` after first resolving the environment on a machine with Nix.
 Subsequent machines should use that lock unchanged.
+
+## Run the manifest scanners locally
+
+From the repository root, run `make validate` for image pinning and vendored
+chart checks, `./scripts/check-plaintext-manifests` for the plaintext
+`JWT_SECRET_KEY` check, and `make verify-images` to look up rendered Helm images
+and generated backup movers for `linux/amd64`. Use the same Helm version as the
+validation workflow for rendered images. A missing scanner or a scan error fails
+the check rather than counting as a clean result.
 
 ## Create an application skeleton
 

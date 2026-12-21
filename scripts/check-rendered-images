@@ -1,15 +1,30 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-for tool in helm ruby crane; do
+for tool in rg helm ruby crane; do
   command -v "$tool" >/dev/null || { echo "Missing required tool: $tool" >&2; exit 1; }
 done
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
+
+rg --no-config --files --sort path apps platform system -g Chart.yaml -g '!**/charts/**' > "$scratch/charts" || {
+  status=$?
+  if ((status == 1)); then
+    echo 'No Helm charts found for rendered image verification.' >&2
+  else
+    echo "Helm chart discovery failed (ripgrep exit $status)." >&2
+  fi
+  exit "$status"
+}
+
+: > "$scratch/images"
 while IFS= read -r chart; do
-  helm template image-validation "$(dirname "$chart")" --namespace validation > "$scratch/rendered.yaml"
+  helm template image-validation "$(dirname "$chart")" --namespace validation > "$scratch/rendered.yaml" || {
+    echo "Could not render $chart for image verification." >&2
+    exit 1
+  }
   ruby -ryaml -e '
     def images(value)
       case value
@@ -30,8 +45,17 @@ while IFS= read -r chart; do
       end
     end
     YAML.load_stream(File.read(ARGV[0])).compact.each { |doc| images(doc) }
-  ' "$scratch/rendered.yaml" >> "$scratch/images"
-done < <(rg --files apps platform system -g Chart.yaml -g '!**/charts/**' | sort)
+  ' "$scratch/rendered.yaml" >> "$scratch/images" || {
+    echo "Could not extract images from $chart." >&2
+    exit 1
+  }
+done < "$scratch/charts"
+
+if [[ ! -s "$scratch/images" ]]; then
+  echo 'No rendered workload or generated mover images found to verify.' >&2
+  exit 1
+fi
+sort -u -o "$scratch/images" "$scratch/images"
 
 failures=0
 while IFS= read -r reference; do
@@ -44,6 +68,6 @@ while IFS= read -r reference; do
     echo "Image unavailable for linux/amd64: $reference" >&2
     failures=$((failures + 1))
   fi
-done < <(sort -u "$scratch/images")
+done < "$scratch/images"
 ((failures == 0)) || { echo "$failures rendered image(s) failed registry verification." >&2; exit 1; }
 echo "Every rendered workload and generated mover image is available for linux/amd64."
