@@ -34,17 +34,7 @@ jobs:
           ignore-unfixed: true
           exit-code: 1
 
-      - name: Trivy Kubernetes configuration scan
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          scan-type: config
-          scan-ref: .
-          severity: HIGH,CRITICAL
-          format: json
-          output: config-findings.json
-          exit-code: 0
-
-      - name: Reject new or changed configuration risks
+      - name: Scan and reject new or changed configuration risks
         env:
           BASE_REVISION: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
@@ -53,10 +43,29 @@ jobs:
           if [[ -z "$base_revision" || "$base_revision" =~ ^0+$ ]]; then
             base_revision=$(git rev-parse HEAD^)
           fi
-          base_dir=$(mktemp -d)
+          scan_dir=$(mktemp -d "$RUNNER_TEMP/trivy-config.XXXXXX")
+          cache_dir="$scan_dir/cache"
+          base_dir="$scan_dir/base"
+          cleanup() {
+            if [[ -f "$base_dir/.git" ]]; then
+              git worktree remove "$base_dir"
+            fi
+            rm -rf "$scan_dir"
+          }
+          trap cleanup EXIT
+
+          scan_config() {
+            trivy config --cache-dir "$cache_dir" --format json --severity HIGH,CRITICAL \
+              --exit-code 0 "$@"
+          }
+          scan_config --output config-findings.json .
+          # A failed download uses embedded checks. Discard any partial bundle
+          # so the baseline uses the same embedded checks in that case.
+          if [[ ! -s "$cache_dir/policy/metadata.json" ]]; then
+            trivy clean --cache-dir "$cache_dir" --checks-bundle
+          fi
           git worktree add --detach "$base_dir" "$base_revision"
-          trivy config --quiet --format json --severity HIGH,CRITICAL \
-            --output baseline-config-findings.json "$base_dir"
+          scan_config --skip-check-update --output baseline-config-findings.json "$base_dir"
           # Accepted vendored-chart findings are listed, with reasons and the
           # chart archive's digest, in .github/config-exceptions.json.
           python3 scripts/check-config-regressions.py \
