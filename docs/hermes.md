@@ -4,7 +4,11 @@ Hermes is deployed as an isolated, single-replica gateway in the `hermes`
 namespace. It has a Longhorn data volume, no Kubernetes service-account
 token, no Obsidian mount, and no cluster RBAC. Its local terminal backend is
 deliberately resource-limited because the agent can execute commands inside
-its pod.
+its pod. The root filesystem is read-only. The terminal can write persistent
+files under `/opt/data` and temporary files under `/tmp`; other paths such as
+`/opt/hermes` and `/var/tmp` are read-only. Temporary files disappear when the
+pod is replaced. The non-root initializer prepares the writable `/run`
+directory required by the s6 supervisor.
 
 Create a Secret named `hermes-env` before using the gateway. The deployed
 configuration supports Dex OIDC through a public PKCE client. Basic Auth is
