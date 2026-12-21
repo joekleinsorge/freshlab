@@ -19,11 +19,31 @@ spec:
     spec:
       automountServiceAccountToken: false
       securityContext:
+        runAsNonRoot: true
         runAsUser: 10000
         runAsGroup: 10000
         fsGroup: 10000
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        - name: prepare-run
+          image: nousresearch/hermes-agent:v1.0.7@sha256:23c880e74ba785f7a6a39455a712bf2a1d4c798d63aa29034919a1464383c68f
+          command: ["/bin/sh", "-c", "mkdir -p /work/run && chmod 0755 /work/run"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+          volumeMounts:
+            - name: run
+              mountPath: /work
       containers:
         - name: hermes
           image: nousresearch/hermes-agent:v1.0.7@sha256:23c880e74ba785f7a6a39455a712bf2a1d4c798d63aa29034919a1464383c68f
@@ -41,6 +61,13 @@ spec:
               value: https://hermes.kleinsorge.dev
             - name: HERMES_TERMINAL_BACKEND
               value: local
+            - name: S6_READ_ONLY_ROOT
+              value: "1"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
           ports:
             - name: api
               containerPort: 8642
@@ -58,6 +85,11 @@ spec:
               mountPath: /opt/data
             - name: shm
               mountPath: /dev/shm
+            - name: run
+              mountPath: /run
+              subPath: run
+            - name: tmp
+              mountPath: /tmp
           readinessProbe:
             tcpSocket:
               port: dashboard
@@ -78,6 +110,10 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: hermes-data
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
         - name: shm
           emptyDir:
             medium: Memory
