@@ -12,14 +12,167 @@ spec:
   retain: 0
   concurrency: 1
 ---
-apiVersion: longhorn.io/v1beta2
-kind: RecurringJob
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: freshlab-storage-maintenance
+  namespace: {{ .Release.Namespace }}
+data:
+  storage-maintenance.py: |
+{{ .Files.Get "files/storage-maintenance.py" | indent 4 }}
+{{- $jobs := list
+  (dict "action" "trim" "name" "freshlab-filesystem-trim" "schedule" "10 1 * * 6" "suspend" .Values.storageMaintenance.suspendTrim "deadline" 14400)
+  (dict "action" "cleanup" "name" "freshlab-snapshot-ticket-cleanup" "schedule" "45 */6 * * *" "suspend" .Values.storageMaintenance.suspendTicketCleanup "deadline" 600)
+-}}
+{{- range $job := $jobs }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $job.name }}
+  namespace: {{ $.Release.Namespace }}
+  {{- if eq $job.action "trim" }}
+  annotations:
+    # Adopt the generated CronJob before its old wave-zero owner is pruned.
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/sync-options: Replace=true
+  {{- end }}
+spec:
+  schedule: {{ $job.schedule | quote }}
+  timeZone: Etc/UTC
+  suspend: {{ $job.suspend }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: {{ $job.deadline }}
+      backoffLimit: 0
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: {{ $job.name }}
+        spec:
+          serviceAccountName: {{ $job.name }}
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: {{ $job.action }}
+              image: docker.io/library/python:3.13-alpine3.23@sha256:bf88c40985006a79ca25458159a4da1dffc457f9ae234e948b2d6df56ca5ebd2
+              command: [python3, -u, /maintenance/storage-maintenance.py, {{ $job.action }}, --apply]
+              env:
+                - name: POD_NAMESPACE
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.namespace
+                - name: PYTHONDONTWRITEBYTECODE
+                  value: "1"
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests:
+                  cpu: 20m
+                  memory: 32Mi
+                limits:
+                  cpu: 200m
+                  memory: 96Mi
+              volumeMounts:
+                - name: maintenance
+                  mountPath: /maintenance
+                  readOnly: true
+          volumes:
+            - name: maintenance
+              configMap:
+                name: freshlab-storage-maintenance
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $job.name }}
+  namespace: {{ $.Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $job.name }}
+  namespace: {{ $.Release.Namespace }}
+rules:
+  - apiGroups: [longhorn.io]
+    resources: [engines, volumeattachments{{ if eq $job.action "trim" }}, volumes{{ end }}]
+    verbs: [list]
+  {{- if eq $job.action "cleanup" }}
+  - apiGroups: [longhorn.io]
+    resources: [snapshots]
+    verbs: [get, list]
+  - apiGroups: [longhorn.io]
+    resources: [engines]
+    verbs: [get]
+  - apiGroups: [longhorn.io]
+    resources: [volumeattachments]
+    verbs: [patch]
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $job.name }}
+  namespace: {{ $.Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $job.name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $job.name }}
+    namespace: {{ $.Release.Namespace }}
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
 metadata:
   name: freshlab-filesystem-trim
+rules:
+  - apiGroups: [""]
+    resources: [persistentvolumes]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: freshlab-filesystem-trim
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: freshlab-filesystem-trim
+subjects:
+  - kind: ServiceAccount
+    name: freshlab-filesystem-trim
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: freshlab-filesystem-trim-manager
   namespace: {{ .Release.Namespace }}
 spec:
-  task: filesystem-trim
-  cron: "10 1 * * 6"
-  groups: [default]
-  retain: 0
-  concurrency: 1
+  podSelector:
+    matchLabels:
+      app: longhorn-manager
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: freshlab-filesystem-trim
+      ports:
+        - protocol: TCP
+          port: 9500

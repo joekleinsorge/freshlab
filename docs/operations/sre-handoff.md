@@ -448,3 +448,43 @@ and regenerates GRUB.
 - Next: confirm compatible kits and qualify capacity and storage placement
   for the first installation. Hold voter power work until the preflight
   passes. No purchase, shutdown, or installation has been made for this stage.
+
+### Longhorn filesystem trim and snapshot tickets, 2026-12-21 UTC
+
+- The weekly job had no successful runs. Its December 19 logs named three
+  engine attachments without a mounted filesystem. Seven snapshot tickets
+  on six volumes had no matching Longhorn Snapshot object or engine snapshot.
+  Two December 15 snapshots were already marked removed and did not own the
+  tickets. Application attachments, including RomM after its return, are
+  separate CSI tickets and must not be removed.
+- The `freshlab-filesystem-trim` Kubernetes CronJob keeps the Saturday 01:10
+  UTC schedule. It looks for a live workload and satisfied CSI attachment,
+  verifies that the bound Longhorn PV is a filesystem, and trims serially
+  through Longhorn. A mount disappearing before the call is a skip; other
+  errors fail the job. The daily Longhorn snapshot cleanup job still handles
+  purging; the trim runner does not issue an extra purge.
+- Longhorn 1.13.1 fixes a [V1 trim data-loss bug](https://github.com/longhorn/longhorn/issues/14695).
+  Updating the manager alone does not update existing engines. Longhorn stages
+  eligible engine upgrades at one per node. The trim runner reports a mounted
+  volume as blocked until both the running and desired engine are at a fixed
+  version and the engine confirms snapshot removal is disabled. A green Job
+  with no trimmed volumes is not proof of maintenance.
+- `freshlab-snapshot-ticket-cleanup` runs every six hours. It only removes
+  generated snapshot tickets that have had a stable status for six hours and
+  whose snapshot is missing both in Kubernetes and from a running, stable
+  engine. It rechecks both before patching, and tests the attachment resource
+  version and the exact ticket values. It never deletes a snapshot, removes
+  finalizers, or edits CSI tickets. A snapshot that still exists may be
+  retrying; investigate its operation rather than removing its attachment.
+- After reconciliation, confirm all managers use 1.13.1 and the trim
+  CronJob has the Freshlab job template and no Longhorn owner reference. The
+  old Longhorn RecurringJob of the same name must be absent. Watch etcd and
+  volume health while the engines upgrade. Check the cleanup job log, confirm
+  the previously orphan-only volumes detached, and confirm active CSI tickets
+  and retained snapshots remain. At the next scheduled run, require a Complete
+  trim Job with at least one trimmed volume and no blocked or failed volumes.
+- To stop either operation in Git, set `storageMaintenance.suspendTrim` or
+  `storageMaintenance.suspendTicketCleanup` to `true`. Do not restore the
+  previous unguarded trim during rollback. Suspend trim before attempting an
+  engine downgrade. Treat any quorum, storage, or serving regression as a
+  reason to stop the rollout; do not force-detach volumes or delete replicas.
