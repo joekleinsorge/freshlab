@@ -363,10 +363,10 @@ more. Keep the claim at 2Gi, because Kubernetes rejects a smaller request.
    return 200, and that `https://argocd-mcp.kleinsorge.dev/mcp` returns 401.
    Also check that both blackbox probes return to 1.
 2. At metal1's next boot, confirm `pcie_aspm=off` in `/proc/cmdline`, node
-   readiness, the watchdog and Longhorn rebuilds. Do not reboot solely
-   for this change. If a planned reboot is chosen, require metal2 and
-   metal3 Ready and etcd healthy. Skip the drain because the other two
-   voters cannot hold metal1's requests.
+   readiness, the watchdog and Longhorn rebuilds. Do not reboot solely for
+   this change. Hold planned power work until the [capacity, quorum and
+   storage gates](../adr/0002-stage-control-plane-memory-upgrades.md#installation-gates-and-acceptance)
+   pass. Do not treat skipping the drain as a way around a failed gate.
 3. After the Frigate restart reconciles, confirm frigate-config reads 2 GiB
    in the claim and in `df` inside the pod, `frigate.db-wal` is under 10 MB,
    no process holds read mark 1 for long, and the front watchdog is quiet.
@@ -435,3 +435,16 @@ and regenerates GRUB.
   protection leaves the live flags in place. Disabling scheduling does
   not cancel an in-flight rebuild; assess its progress and spare replicas
   before any emergency intervention.
+
+### Staged memory capacity, 2026-12-21 UTC
+
+- All three voters were Ready and etcd was ready. The live check still
+  failed each voter loss at 23.3 GiB requested against 15.8 GiB with the
+  20% reserve. CPU passed at 9.83 against 11.20 cores.
+- The [selected two-kit stage](../adr/0002-stage-control-plane-memory-upgrades.md)
+  projects at least 28.6 GiB after any single voter loss. The captured load
+  fits; the observed 30.4 GiB transition peak does not. Peak validation is
+  still open. No resource requests or reservations changed.
+- Next: confirm compatible kits and qualify capacity and storage placement
+  for the first installation. Hold voter power work until the preflight
+  passes. No purchase, shutdown, or installation has been made for this stage.

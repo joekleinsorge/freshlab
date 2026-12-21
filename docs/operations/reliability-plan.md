@@ -4,7 +4,8 @@ Tracking issue: https://github.com/joekleinsorge/freshlab/issues/200
 
 ## Acceptance criteria
 
-- All four nodes Ready, with no DiskPressure, MemoryPressure, or PIDPressure.
+- All three control-plane nodes Ready with no DiskPressure, MemoryPressure, or PIDPressure.
+- The 20% failure-capacity check passes after every single-node exclusion, including during representative backups or rollouts.
 - Active Longhorn volumes healthy; important PVCs have two independent replicas.
 - No stuck snapshot purge or engine upgrade. Root filesystems normally have 30% free.
 - Important application backups are less than eight hours old; bulk media less than 26 hours old.
@@ -24,6 +25,7 @@ Tracking issue: https://github.com/joekleinsorge/freshlab/issues/200
 - [x] Establish host-level health checks and independent missing-run detection.
 - [x] Complete a disposable restore and application-level verification.
 - [x] Publish a priced, compatible storage isolation and migration specification.
+- [ ] Stage two 32 GB voter upgrades and verify live N+1 capacity, including peak load.
 
 ## Recovery controls
 
@@ -88,5 +90,6 @@ is underway; remaining initial backups and storage reclamation are pending.
   UID 26/GID 999 and Mealie UID/GID 1001. Capability-free root could not read
   PostgreSQL's private directory or restore Mealie ownership; using the actual
   owner fixed both failures without changing live data permissions.
-- Aggregate N+1 memory headroom fails for loss of metal0 during backup activity;
-  the hardware spec includes a 16-to-32 GiB metal1 upgrade and current pricing.
+- Aggregate N+1 memory headroom fails for loss of any of the three voters. The
+  [staged two-kit decision](../adr/0002-stage-control-plane-memory-upgrades.md)
+  records the projected budgets, maintenance gates, and open peak validation.
