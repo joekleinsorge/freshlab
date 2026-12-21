@@ -1,9 +1,10 @@
 # Freshlab metal provisioning
 
-Freshlab nodes run Ubuntu Server 26.04 LTS on amd64. The supported topology is
-three k3s control-plane nodes (`metal1` through `metal3`) and one worker
-(`metal0`). Keeping three control-plane nodes preserves an odd-sized etcd
-quorum while still using all four machines.
+Freshlab nodes run Ubuntu Server 26.04 LTS on amd64. The active inventory has
+three k3s control-plane nodes (`metal1` through `metal3`), preserving the
+odd-sized etcd quorum. The unavailable worker (`metal0`) stays out of active
+provisioning. Worker examples below require restoring its inventory entry after
+it passes the [rejoin checks](../docs/operations/resilience.md#hardware).
 
 ## Install Ubuntu
 
@@ -40,7 +41,7 @@ From this directory, validate connectivity, Ubuntu version, sudo access,
 hardware sizing, interface name, and disk name:
 
 ```shell
-make preflight ANSIBLE_LIMIT=metal0 ANSIBLE_EXTRA_ARGS=--ask-become-pass
+make preflight ANSIBLE_LIMIT=metal2 ANSIBLE_EXTRA_ARGS=--ask-become-pass
 ```
 
 The password prompt is for the `lab` account's sudo password. Passwordless sudo
@@ -51,7 +52,7 @@ can be configured separately, but is not required.
 Prepare or update Ubuntu hosts without installing or changing k3s:
 
 ```shell
-make prepare ANSIBLE_LIMIT=metal0,metal2 ANSIBLE_EXTRA_ARGS=--ask-become-pass
+make prepare ANSIBLE_LIMIT=metal2 ANSIBLE_EXTRA_ARGS=--ask-become-pass
 ```
 
 With the documented passwordless sudo rule in place, omit
@@ -90,10 +91,9 @@ hardware watchdog (`iTCO_wdt`, loaded by `freshlab-watchdog-module.service`).
 Set `k3s_version` in `roles/k3s/defaults/main.yml`, and keep
 `operations_kubectl_version` in `roles/operations_runner/defaults/main.yml` on
 the same minor. Then run `make cluster`. The k3s play uses `serial: 1`: each
-node gets the new binary and is restarted in turn, `metal1` through `metal3`
-first and then `metal0`. A node must report Ready on the new kubelet version
-before the next one starts, and the first failure stops the rollout. Upgrade
-one Kubernetes minor at a time.
+node gets the new binary and is restarted in turn, following inventory order.
+A node must report Ready on the new kubelet version before the next one starts,
+and the first failure stops the rollout. Upgrade one Kubernetes minor at a time.
 
 Do not reinstall or reinitialize multiple control-plane nodes at once. Preserve
 at least two healthy etcd members, or a tested etcd snapshot, throughout a

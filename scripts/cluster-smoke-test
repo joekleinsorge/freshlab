@@ -13,7 +13,7 @@ for tool in "${required_tools[@]}"; do
 done
 
 failures=0
-echo "Checking node pressure, required replicas, backup freshness, and snapshot cleanup..."
+echo "Checking node pressure, Longhorn health, required replicas, backup freshness, and snapshot cleanup..."
 python3 "${repo_root}/scripts/check-cluster-state.py" || failures=$((failures + 1))
 echo "Waiting for every node to report Ready..."
 # The collective wait may list every node on timeout, including healthy voters.
@@ -58,19 +58,6 @@ unbound="$(kubectl get pvc -A -o json | jq -r '
 ')"
 if [[ -n "${unbound}" ]]; then
   printf 'Unbound storage claims:\n%s\n' "${unbound}" >&2
-  failures=$((failures + 1))
-fi
-
-echo "Checking Longhorn volume health and replica redundancy..."
-unhealthy_volumes="$(kubectl -n longhorn get volumes.longhorn.io -o json | jq -r '
-  .items[]
-  | select(.status.robustness == "faulted"
-      or (.status.state != "detached" and .status.robustness != "healthy"))
-  | [.status.kubernetesStatus.namespace, .status.kubernetesStatus.pvcName,
-     .metadata.name, .status.state, .status.robustness] | @tsv
-')"
-if [[ -n "${unhealthy_volumes}" ]]; then
-  printf 'Unhealthy Longhorn volumes:\n%s\n' "${unhealthy_volumes}" >&2
   failures=$((failures + 1))
 fi
 

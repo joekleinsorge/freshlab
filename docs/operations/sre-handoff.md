@@ -109,9 +109,9 @@ Correlate with Git, node boot times and [hardware history](../hardware-and-clust
 
 ## Remaining work in priority order
 
-1. Restore metal0 power and check POST, root media, kernel, previous boot
-   and memory integrity before scheduling workloads. Preserve both stranded
-   volumes. Check fresh leases and storage before considering any cleanup.
+1. Keep metal0 out of service. Preserve both stranded volumes. If hardware
+   recovery resumes, check POST, root media, kernel, previous boot and
+   memory integrity before allowing the node to rejoin.
 2. Keep Frigate on interim storage until its current data and the previous
    recording set have verified recovery paths. The interim volume has a
    single RW replica on metal1, attached to Frigate on metal3, and no direct
@@ -286,8 +286,9 @@ The 08:01 run timed out after 15 minutes on five applications. alloy,
 istio-system, kube-prometheus-stack, node-problem-detector and
 smartctl-exporter stay Progressing because their DaemonSets still count
 metal0. The kube-prometheus-stack automated sync that started on Dec 14 is
-still Running, waiting on the node-exporter DaemonSet. Both clear only when
-metal0 returns. Relaxing the gate would hide that degradation.
+still Running, waiting on the node-exporter DaemonSet. At the time, the offline
+worker was still a scheduling target. Removing that record clears the DaemonSet
+blockage without relaxing the revision gate.
 
 A read-only local run of `scripts/cluster-smoke-test` at 08:38 showed what the
 gate hides. Six failures are already known: metal0 readiness and pressure,
@@ -352,8 +353,7 @@ more. Keep the claim at 2Gi, because Kubernetes rejects a smaller request.
 1. After Argo CD applies `lan-routes.yaml`, check from metal3 that
    `https://argocd.kleinsorge.dev/` and `https://workflows.kleinsorge.dev/`
    return 200, and that `https://argocd-mcp.kleinsorge.dev/mcp` returns 401.
-   Also check that both blackbox probes return to 1. The smoke test stays red
-   until metal0 is back.
+   Also check that both blackbox probes return to 1.
 2. At metal1's next boot, confirm `pcie_aspm=off` in `/proc/cmdline`, node
    readiness, the watchdog and Longhorn rebuilds. Do not reboot solely
    for this change. If a planned reboot is chosen, require metal2 and
@@ -365,8 +365,32 @@ more. Keep the claim at 2Gi, because Kubernetes rejects a smaller request.
    After a day, confirm frigate-media-interim stays above 25% free and the
    WAL stays small. If the WAL grows again, find the thread holding the
    transaction before restarting.
-4. Restore metal0 power and keep the remaining items above in order.
+4. Treat metal0 as out of service. Do not wait for hardware recovery to
+   verify the surviving cluster.
 
 Rollback: set `disable_pcie_aspm` back to false for metal1, rerun the same
 `make prepare` command and boot once. The removal task deletes the drop-in
 and regenerates GRUB.
+
+### Three-node operation, 2026-12-20 UTC
+
+- The API and all three etcd voters were healthy. The offline worker still
+  counted toward eight DaemonSets and blocked the scheduled revision check.
+  At 23:39 UTC, removed only the Kubernetes Node after verifying its lease,
+  role, pod placement and lack of attached volumes. The worker's failed power-on
+  attempt was the basis for treating it as offline. Do not reconnect it or
+  schedule on it until it passes the hardware and storage rejoin checks.
+- Both historical claims remain Bound and detached. Their stopped Longhorn
+  replicas still reference the original disk. Do not remove the Longhorn node
+  or either replica. The Frigate archive PV uses the `Delete` reclaim policy,
+  so deleting its PVC is not safe. The active Prometheus and Frigate claims
+  were unchanged.
+- RomM had a current off-node backup but one assets replica. Metal3 had room
+  above the storage floor; the second copy reached healthy on that node at
+  23:40 UTC. Keep the two-replica requirement and verify the live route before
+  declaring RomM available. Metal2's Longhorn exclusion is unchanged.
+- Check the tested Git revision, all published routes and the next scheduled
+  smoke and watchdog runs. Refresh the surviving host health timer's copy of
+  the code and policy as documented in [Testing](testing.md#checks-outside-kubernetes).
+  Do not revert by recreating a stale Kubernetes Node. If RomM causes pressure,
+  scale its two Deployments back to zero in Git and retain the rebuilt replica.

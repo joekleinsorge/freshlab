@@ -27,14 +27,9 @@ metal:
         metal1: {ansible_host: 192.168.1.101, disk: nvme0n1, network_interface: enp2s0, mac_address: 'b0:4f:13:06:82:1d', disable_pcie_aspm: true}
         metal2: {ansible_host: 192.168.1.102, disk: nvme0n1, network_interface: enp2s0, mac_address: 'b0:4f:13:06:08:33', disable_pcie_aspm: true}
         metal3: {ansible_host: 192.168.1.103, disk: nvme0n1, network_interface: enp2s0, mac_address: 'b0:4f:13:06:82:ee', disable_pcie_aspm: true}
-    workers:
-      hosts:
-        # mac_address (for `make wake`) is unrecorded: metal0 was offline when
-        # the others were collected.  Add it from `ip -br link` once it is back.
-        metal0: {ansible_host: 192.168.1.100, disk: sda, network_interface: enp1s0}
-# Hosts running the freshlab-ops GitHub runner and host health timer
-# (metal/operations.yml).  Keep them on different machines.
+    # Leave the unavailable worker out of provisioning until it is safe to rejoin.
+# Host running the freshlab-ops GitHub runner and host health timer
+# (metal/operations.yml). The worker runner is out of service.
 ops_runners:
   hosts:
-    metal0:
     metal3:

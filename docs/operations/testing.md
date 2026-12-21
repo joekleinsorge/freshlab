@@ -23,8 +23,11 @@ make smoke-test
 It waits for all nodes, requires every Argo CD Application to be `Synced` and
 `Healthy`, discovers Gateway API hostnames, and checks every HTTPS endpoint. It also rejects node pressure, missing or stale
 backups, insufficient independent replicas for important PVCs, and snapshot errors.
-The scheduled workflow expects `kubectl`, `jq`, `curl`, DNS access, and a working
-kubeconfig on its self-hosted runner.
+A historical claim that is explicitly listed in `preserved_offline_claims` may
+remain faulted only while it is Bound, detached and unused. A missing claim,
+new Pod reference or attachment fails the check. This does not exempt any
+active claim or route. The scheduled workflow expects `kubectl`, `jq`, `curl`,
+DNS access, and a working kubeconfig on its self-hosted runner.
 
 ## Storage and security benchmarks
 
@@ -39,11 +42,11 @@ See [the benchmark runbook](../../test/benchmark/README.md) for commands.
 
 `metal/operations.yml` provisions an unprivileged `freshlab-ops` GitHub runner and
 an independent five-minute systemd health timer on each host in the `ops_runners`
-inventory group (metal0 and metal3, registered as `<host>-ops`). This avoids relying on
-ARC or Kubernetes scheduling to detect an API outage, and losing one host no longer
-stops the smoke check (metal0 alone left it queued during NODE-006); a GitHub-hosted watchdog requires the latest
-completed main-branch smoke check to have succeeded within two hours. A newer
-failed/cancelled run cannot be hidden by an older success.
+inventory group. Metal3 is the only active runner while metal0 is out of service.
+The smoke check runs outside Kubernetes and does not rely on ARC. GitHub's
+independent watchdog still requires the latest completed main-branch smoke check
+to have succeeded within two hours. A newer failed or cancelled run cannot be
+hidden by an older success.
 
 Provision its narrow API identity without printing credentials:
 
@@ -68,6 +71,9 @@ independent watchdog has no dependency on the homelab API, DNS, or Prometheus.
 The host timer publishes `freshlab_host_health_failed` and its last-run timestamp
 to the existing node-exporter textfile directory. Inspect failures using
 `journalctl -u freshlab-host-health`; Prometheus alerts on failing or missing checks.
+For changes only to the health code or policy, use
+`ansible-playbook -i metal/inventories/prod.yml -u lab metal/operations.yml --tags host-health-code`
+to refresh the timer's local copy without reinstalling or registering the runner.
 
 ## Scheduled run freshness
 
