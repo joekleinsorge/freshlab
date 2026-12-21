@@ -19,9 +19,21 @@ spec:
         app.kubernetes.io/name: autobrr
     spec:
       automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        # Reapply group access even when a restore leaves mixed ownership below /config.
+        fsGroup: 65532
+        fsGroupChangePolicy: Always
+        seccompProfile: {type: RuntimeDefault}
       containers:
         - name: autobrr
           image: ghcr.io/autobrr/autobrr:v1.92.0@sha256:31e3bddf14c9e9ade98610b3f105626dbc67e99b9574e03f3c3866dac01f5fb4
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
           env:
             - name: TZ
               value: America/New_York

@@ -103,7 +103,7 @@
       "groupSlug": null
     },
     {
-      "description": "Turned off: qBittorrent and the rest of the arr stack (Autobrr, Prowlarr, Radarr, Sonarr and Seerr, all 0 replicas), Recyclarr (suspended CronJob) and the retired Immich PostgreSQL 16 rollback (0 replicas, kept on PostgreSQL 16 for its data). Their manifests fail the configuration scan gate, so updates only open failing PRs. Remove a path here when its workload is turned back on",
+      "description": "Turned off: qBittorrent and the rest of the arr stack (Autobrr, Prowlarr, Radarr, Sonarr and Seerr, all 0 replicas), Recyclarr (suspended CronJob) and the retired Immich PostgreSQL 16 rollback (0 replicas, kept on PostgreSQL 16 for its data). Skip updates while these workloads are inactive. Remove a path here when its workload is turned back on and passes the configuration scan gate",
       "matchFileNames": [
         "apps/autobrr/**",
         "apps/prowlarr/**",
