@@ -1,11 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-refs="$({
-  rg --no-heading --no-line-number --only-matching \
-    --glob '*.yaml' --glob '*.yml' --glob '!**/charts/**' \
-    "image:[[:space:]]*['\"]?[^'\"[:space:]]+" . || true
-} | sed -E "s/.*image:[[:space:]]*['\"]?([^'\"[:space:]]+).*/\1/" | sort -u)"
+command -v rg >/dev/null || { echo 'Missing required tool: rg (ripgrep)' >&2; exit 1; }
+
+if matches=$(rg --no-config --no-heading --no-line-number --only-matching \
+  --glob '*.yaml' --glob '*.yml' --glob '!**/charts/**' \
+  "image:[[:space:]]*['\"]?[^'\"[:space:]]+" .); then
+  refs=$(printf '%s\n' "$matches" | sed -E "s/.*image:[[:space:]]*['\"]?([^'\"[:space:]]+).*/\1/" | sort -u)
+else
+  status=$?
+  if ((status != 1)); then
+    echo "Image reference scan failed (ripgrep exit $status)." >&2
+    exit "$status"
+  fi
+  echo 'No image references found to check for digest pinning.'
+  exit 0
+fi
 
 unpinned=()
 while IFS= read -r ref; do

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+command -v rg >/dev/null || { echo 'Missing required tool: rg (ripgrep)' >&2; exit 1; }
+
+if rg --no-config --files-with-matches --glob '!freshlab-secrets/*.sops.yaml' \
+  'JWT_SECRET_KEY:[[:space:]]*[0-9a-f]{64,}' .; then
+  echo 'Plaintext JWT_SECRET_KEY values found in the files listed above.' >&2
+  exit 1
+else
+  status=$?
+  if ((status != 1)); then
+    echo "Plaintext manifest scan failed (ripgrep exit $status)." >&2
+    exit "$status"
+  fi
+fi
+
+echo 'No plaintext JWT_SECRET_KEY values found.'

@@ -42,6 +42,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Install manifest scanning tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ripgrep ruby
+
       # Renovate 44 requires Node 24; the runner image's default is older.
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -52,9 +57,7 @@ jobs:
         run: npx --yes --package renovate@44.83.0 renovate-config-validator
 
       - name: Reject plaintext Kubernetes secret values
-        run: |
-          ! rg --glob '!freshlab-secrets/*.sops.yaml' \
-            'JWT_SECRET_KEY:[[:space:]]*[0-9a-f]{64,}' .
+        run: ./scripts/check-plaintext-manifests
 
       # Match the Helm major/minor bundled in Argo CD's repo-server.  The
       # runner's preinstalled Helm 3 cannot render the Immich chart that
@@ -64,18 +67,18 @@ jobs:
         with:
           version: v4.3.3
 
-      - name: Install pinned Kubernetes schema validator
+      - name: Install pinned schema and registry tools
         run: |
           go install github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          go install github.com/google/go-containerregistry/cmd/crane@v0.22.1
+          gopath=$(go env GOPATH)
+          echo "$gopath/bin" >> "$GITHUB_PATH"
 
       - name: Render, lint, and validate all Kubernetes manifests
         run: make validate-manifests
 
       - name: Verify rendered images and generated backup movers exist
         run: |
-          go install github.com/google/go-containerregistry/cmd/crane@v0.22.1
-          export PATH="$(go env GOPATH)/bin:$PATH"
           FAIL_ON_UNPINNED_IMAGES=true ./scripts/check-image-pinning.sh
           ./scripts/check-vendored-charts.sh
           ./scripts/check-rendered-images

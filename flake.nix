@@ -23,6 +23,8 @@
               kubernetes-helm
               kustomize
               pre-commit
+              ripgrep
+              ruby
               shellcheck
               sops
               yamllint
