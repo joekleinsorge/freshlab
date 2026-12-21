@@ -33,3 +33,20 @@ service addresses:
 - Prowlarr: `http://prowlarr.prowlarr.svc.cluster.local:9696`
 - qBittorrent: `http://qbittorrent.qbittorrent.svc.cluster.local:8080`
 - Plex: `http://plex.plex.svc.cluster.local:32400`
+
+## Reactivate Autobrr
+
+Autobrr is paused in Git, and Renovate skips it while it is paused. Before
+reactivating it, check that `autobrr-config` is bound and has a recent successful
+VolSync backup. Set `replicas` to `1` in `apps/autobrr/app.yaml` and remove the
+`apps/autobrr/**` entry from the paused-workload rule in `renovate.json`. Keep the
+existing image pin for the first rollout so startup and image updates can be
+verified separately.
+
+Autobrr runs as UID/GID 65532 with a read-only root filesystem. The pod's
+`fsGroup` gives it read/write access to `/config`, including files left by the
+previous root container. It changes group ownership and permissions, not the
+file owner or the claim. After Argo CD syncs, check rollout readiness and confirm
+the saved Autobrr configuration is present. If startup fails with config
+permission errors, return to zero replicas and inspect the PVC and backup before
+changing permissions or restoring data. Do not delete the claim.
