@@ -21,6 +21,10 @@ frigate_config.fetch("cameras").each do |name, camera|
         "Frigate #{name} must explicitly enable object detection; Frigate 0.18 defaults it off")
 end
 
+record = frigate_config.fetch("record")
+check((record.keys & %w[events retain]).empty?,
+      "Frigate must use the 0.18 recording schema; legacy events and retain can misstate effective retention")
+
 # Rates measured on 2026-12-19: the back camera reports motion in every segment,
 # so motion retention stores about 60 GiB a day, and alert and detection clips
 # kept past that add about 5 GiB a day. A smaller claim leaves Frigate on its
@@ -34,10 +38,8 @@ frigate_media_claim = frigate_resources.find do |d|
   d["kind"] == "PersistentVolumeClaim" && d.dig("metadata", "name") == frigate_media_claim_name
 end
 if frigate_media_claim
-  record = frigate_config.fetch("record")
-  motion_days = [record.dig("retain", "days"), record.dig("motion", "days"), record.dig("continuous", "days")].compact.max.to_f
-  clip_days = [record.dig("events", "retain", "default"), record.dig("alerts", "retain", "days"),
-               record.dig("detections", "retain", "days")].compact.max.to_f
+  motion_days = %w[motion continuous].map { |tier| Float(record.fetch(tier).fetch("days")) }.max
+  clip_days = %w[alerts detections].map { |tier| Float(record.fetch(tier).fetch("retain").fetch("days")) }.max
   needed_gib = (motion_days * 60 + [clip_days - motion_days, 0].max * 5) / 0.75
   requested = frigate_media_claim.dig("spec", "resources", "requests", "storage").to_s
   check(requested.match?(/\A\d+Gi\z/), "Frigate media claim size must be in Gi, got #{requested.inspect}")

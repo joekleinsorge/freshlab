@@ -278,6 +278,14 @@ passed before and after, and all three control-plane nodes stayed Ready.
   shrinking a claim, so do not revert the size; the claim is deleted when
   Frigate returns to the restore claim.
 
+The Helm values use the Frigate 0.18 recording schema: no continuous
+retention, one day of motion recordings, and five days each for alert and
+detection recordings in motion mode. Frigate's migration ignored the old
+per-object recording overrides; the separate per-object snapshot retention
+is unchanged. The 110 GiB interim claim still fits the recording policy.
+A change to the recording configuration restarts Frigate once. After Argo CD
+reconciles it, check the effective retention and confirm new segments land.
+
 ### Cluster smoke test failure, 2026-12-19 UTC
 
 Every scheduled smoke run since Dec 13 fails at "Wait for the tested Git
