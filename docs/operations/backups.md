@@ -99,6 +99,14 @@ paused, stale, failed, or incorrectly targeted backup sources. New backup source
 start paused until their first backup is admitted serially. A paused required
 source deliberately fails the policy. Commit its unpaused state after success.
 
+The old Prometheus database and Frigate recording archive remain detached on
+metal0's disk. The `preserved_offline_claims` entries keep their identities in
+view without claiming they are usable or backed up. Do not delete the claim,
+PV, volume, or only replica to make a health check pass. Restore historical data
+to a separate claim, and remove the exception before putting the preserved
+claim back into service. Frigate continues to use its separate interim media
+claim; its config backup is still required.
+
 The chosen homelab recovery scope is the existing off-node NAS copy. No additional
 off-site destination or independent-copy infrastructure is required. Longhorn
 replicas are availability copies; the NAS repositories are the restore source.

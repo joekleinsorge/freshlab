@@ -1,9 +1,18 @@
 {
   "expected_nodes": [
-    "metal0",
     "metal1",
     "metal2",
     "metal3"
+  ],
+  "preserved_offline_claims": [
+    {
+      "namespace": "frigate",
+      "pvc": "frigate-media-restore-20261003"
+    },
+    {
+      "namespace": "kube-prometheus-stack",
+      "pvc": "prometheus-kube-prometheus-stack-prometheus-db-prometheus-kube-prometheus-stack-prometheus-0"
+    }
   ],
   "volumes": [
     {
@@ -19,13 +28,6 @@
       "backup_source": "frigate-config",
       "min_replicas": 2,
       "max_backup_age_hours": 8
-    },
-    {
-      "namespace": "frigate",
-      "pvc": "frigate-media-restore-20261003",
-      "backup_source": "frigate-media",
-      "min_replicas": 1,
-      "max_backup_age_hours": 26
     },
     {
       "namespace": "plex",

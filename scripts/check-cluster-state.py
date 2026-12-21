@@ -78,6 +78,40 @@ def deletion_pending_until_attach(snapshot, volume, engines, now, max_age_hours)
     return False
 
 
+def assess_volume_health(state, policy):
+    failures = []
+    preserved = set()
+    claims = {(p["metadata"]["namespace"], p["metadata"]["name"]): p for p in state["pvc"]}
+    volumes = {v["metadata"]["name"]: v for v in state["volumes.longhorn.io"]}
+    mounted_or_pending = {
+        (pod["metadata"]["namespace"], mount["persistentVolumeClaim"]["claimName"])
+        for pod in state.get("pods", []) if pod.get("status", {}).get("phase") not in ("Failed", "Succeeded")
+        for mount in pod["spec"].get("volumes", []) if "persistentVolumeClaim" in mount
+    }
+    for item in policy.get("preserved_offline_claims", []):
+        key = (item["namespace"], item["pvc"])
+        claim = claims.get(key, {})
+        volume_id = claim.get("spec", {}).get("volumeName")
+        volume = volumes.get(volume_id, {})
+        label = "/".join(key)
+        status = volume.get("status", {})
+        if claim.get("status", {}).get("phase") != "Bound" or not volume:
+            failures.append(f"Preserved PVC {label}: bound Longhorn volume is missing")
+        elif (key in mounted_or_pending or volume.get("spec", {}).get("nodeID")
+              or status.get("currentNodeID") or status.get("state") != "detached"):
+            failures.append(f"Preserved PVC {label}: now in use; return it to the active storage policy")
+        else:
+            preserved.add(volume_id)
+    for name, volume in volumes.items():
+        status = volume.get("status", {})
+        if name not in preserved and (status.get("robustness") == "faulted"
+                or (status.get("state") != "detached" and status.get("robustness") != "healthy")):
+            claim = status.get("kubernetesStatus", {})
+            label = "/".join(filter(None, (claim.get("namespace"), claim.get("pvcName")))) or name
+            failures.append(f"Longhorn volume {label}: {status.get('state')} and {status.get('robustness')}")
+    return failures
+
+
 def assess(state, policy, now):
     failures = []
     nodes = {n["metadata"]["name"]: n for n in state["nodes"]}
@@ -153,10 +187,12 @@ def assess(state, policy, now):
     return failures
 
 
-def collect():
+def collect(include_pods=False):
     state = {}
     resources = ("nodes", "pvc", "volumes.longhorn.io", "replicas.longhorn.io",
                  "replicationsources.volsync.backube", "snapshots.longhorn.io", "engines.longhorn.io")
+    if include_pods:
+        resources += ("pods",)
     for resource in resources:
         command = ["kubectl", "--request-timeout=15s", "get", resource, "-A", "-o", "json"]
         result = subprocess.run(command, text=True, capture_output=True, timeout=20, check=True)
@@ -168,14 +204,16 @@ def main():
     os.environ.setdefault("KUBECONFIG", str(ROOT / "metal/kubeconfig.yaml"))
     try:
         policy = json.loads(Path(os.getenv("FRESHLAB_HEALTH_POLICY", str(POLICY))).read_text())
-        failures = assess(collect(), policy, dt.datetime.now(dt.timezone.utc))
+        state = collect(include_pods=bool(policy.get("preserved_offline_claims")))
+        failures = assess(state, policy, dt.datetime.now(dt.timezone.utc))
+        failures += assess_volume_health(state, policy)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         print(f"Reliability checks could not complete: {error}", file=sys.stderr)
         return 1
     if failures:
         print("Reliability policy failures:\n" + "\n".join(f" - {f}" for f in failures), file=sys.stderr)
         return 1
-    print("Node pressure, replica policy, backup freshness, and snapshot checks passed.")
+    print("Node pressure, Longhorn health, replica policy, backup freshness, and snapshot checks passed.")
     return 0
 
 
