@@ -215,23 +215,20 @@ frigate:
           height: 720
           fps: 5
     record:
-      # Keep Frigate's event/review pipeline active, but do not retain recordings.
       enabled: true
-      retain:
+      continuous:
+        days: 0
+      motion:
         days: 1
-        mode: motion
-      events:
+      # Frigate applies review recording retention by severity, not by object label.
+      alerts:
         retain:
-          default: 5
+          days: 5
           mode: motion
-          objects:
-            person: 7
-            car: 7
-            bus: 7
-            motorcycle: 7
-            cat: 5
-            dog: 5
-            bird: 3
+      detections:
+        retain:
+          days: 5
+          mode: motion
     snapshots:
       enabled: True
       # Preserve detail for identification in Home Assistant alerts and Frigate review.
