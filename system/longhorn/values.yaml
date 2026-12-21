@@ -5,6 +5,10 @@ storageNodes:
     allowScheduling: true
     evictionRequested: false
 
+storageMaintenance:
+  suspendTrim: false
+  suspendTicketCleanup: false
+
 longhorn:
   preUpgradeChecker:
     jobEnabled: true
@@ -16,6 +20,11 @@ longhorn:
     # One rebuild per node: parallel rebuilds plus image pulls saturated metal2's
     # NVMe, which etcd shares, and knocked the node NotReady (2026-10-05).
     concurrentReplicaRebuildPerNodeLimit: 1
+    # A manager update does not replace running engines. Move healthy V1 engines
+    # to the trim fix in stages without upgrading multiple engines on one node.
+    concurrentAutomaticEngineUpgradePerNodeLimit: 1
+    # Trim must not expire retained recovery points.
+    removeSnapshotsDuringFilesystemTrim: false
     # New volumes default to two copies; explicitly disposable volumes can
     # opt out. Existing per-volume replica counts require separate migration.
     defaultReplicaCount: 2
