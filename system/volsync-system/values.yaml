@@ -312,3 +312,15 @@ backups:
       schedule: "32 4,10,16,22 * * *"
       paused: false
       moverSecurityContext: *uid0
+    - namespace: long-table
+      pvc: long-table-data
+      schedule: "47 3,9,15,21 * * *"
+      paused: false
+      moverSecurityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault

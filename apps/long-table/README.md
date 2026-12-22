@@ -18,3 +18,9 @@ The table and speech images are built from the merged `long-table` default branc
 3. Keep `long-table-data`; deleting or replacing it loses the journal and locally added voices. The current database and audio cache are on this single claim.
 
 The daily table is not a separate test. The table server convenes a three-voice Opus table on its first start after 08:00 container time, so the first rollout with `long-table-claude-token` makes the first token-backed request. Roll out only after Claude allowance is above the 20% reserve, or set `TABLE_DAILY_ENABLED=0` in the Deployment until then.
+
+## Restore
+
+VolSync backs up `long-table-data` every six hours to the restic REST server, in the repository `/freshlab/long-table-data` under the same login as the Remind backups. The restic secret is `long-table-data-volsync-restic` in the `long-table` namespace.
+
+To restore: scale the `long-table` Deployment to zero, create a VolSync ReplicationDestination for `long-table-data` that uses that restic secret, and let it finish into a new claim. Check the journal in the restored copy before pointing the Deployment at it, then scale back up. Replacing the live claim without a checked copy loses the journal and locally added voices.
