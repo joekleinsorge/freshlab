@@ -30,7 +30,7 @@ def main():
             conditions = {c['type']: c['status'] for c in node['status']['conditions']}
             if conditions.get('Ready') != 'True' or any(conditions.get(p) != 'False' for p in ['DiskPressure', 'MemoryPressure', 'PIDPressure']):
                 raise SystemExit('Resolve node readiness/pressure before increasing replication')
-    for item in policy['volumes']:
+    for item in policy['volumes'] + policy.get('replica_only_volumes', []):
         claim = get('pvc', item['namespace'], item['pvc'])
         name = claim['spec']['volumeName']
         volume = get('volumes.longhorn.io', 'longhorn', name)
