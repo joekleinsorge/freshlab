@@ -107,12 +107,15 @@ to a separate claim, and remove the exception before putting the preserved
 claim back into service. Frigate continues to use its separate interim media
 claim; its config backup is still required.
 
-The interim media claim has no backup: its recordings are short-lived and are
-discarded when Frigate returns to the restored claim. Its `replica_only_volumes`
-entry still requires two Longhorn copies on separate nodes, so losing one node
-does not stop recording. `scripts/check-cluster-state.py` checks the copies but
-not a backup, and `scripts/reconcile-storage-policy.py` raises the replica count
-like any other entry.
+The interim media claim, `frigate-media-interim-replicated`, has no backup: its
+recordings are short-lived and are discarded when Frigate returns to the
+restored claim. Its `replica_only_volumes` entry still requires two Longhorn
+copies on separate nodes, so losing one node does not stop recording.
+`scripts/check-cluster-state.py` checks the copies but not a backup, and
+`scripts/reconcile-storage-policy.py` raises the replica count like any other
+entry. The configuration test fails if the claim Frigate records to has no
+such entry. The earlier single-copy claim, `frigate-media-interim`, stays
+detached until its recordings age out, then a later change removes it.
 
 The chosen homelab recovery scope is the existing off-node NAS copy. No additional
 off-site destination or independent-copy infrastructure is required. Longhorn

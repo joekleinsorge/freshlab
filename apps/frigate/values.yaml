@@ -363,8 +363,8 @@ frigate:
       # intact for forensics; use the independently restored VolSync claim
       # (frigate-media-restore-20261003).  That claim's only copy is on metal0,
       # which is dark, so record to the interim claim until metal0 is back
-      # (templates/media-interim-pvc.yaml).
-      existingClaim: frigate-media-interim
+      # (templates/media-interim-replicated-pvc.yaml).
+      existingClaim: frigate-media-interim-replicated
       # subPath: some-subpath
 
       # -- [access mode](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#access-modes) to use for the PVC

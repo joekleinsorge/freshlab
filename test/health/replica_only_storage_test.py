@@ -17,11 +17,12 @@ class ReplicaOnlyStorageTest(unittest.TestCase):
     def setUp(self):
         self.now = dt.datetime(2026, 12, 22, 13, tzinfo=dt.timezone.utc)
         self.policy = {'expected_nodes': [], 'volumes': [], 'replica_only_volumes': [
-            {'namespace': 'frigate', 'pvc': 'frigate-media-interim', 'min_replicas': 2}]}
-        # Live reading on 2026-12-22: one copy, on metal2, and no VolSync source.
+            {'namespace': 'frigate', 'pvc': 'frigate-media-interim-replicated', 'min_replicas': 2}]}
+        # The previous interim volume as read live on 2026-12-22: one copy, on
+        # metal2, and no VolSync source.
         self.state = {
             'nodes': [],
-            'pvc': [{'metadata': {'namespace': 'frigate', 'name': 'frigate-media-interim'},
+            'pvc': [{'metadata': {'namespace': 'frigate', 'name': 'frigate-media-interim-replicated'},
                      'spec': {'volumeName': VOLUME}, 'status': {'phase': 'Bound'}}],
             'volumes.longhorn.io': [{'metadata': {'name': VOLUME}, 'spec': {'numberOfReplicas': 1}}],
             'replicas.longhorn.io': [{'spec': {'volumeName': VOLUME, 'nodeID': 'metal2',
@@ -30,8 +31,8 @@ class ReplicaOnlyStorageTest(unittest.TestCase):
 
     def test_single_copy_fails_the_policy(self):
         self.assertEqual(self.assess_failures(), [
-            'PVC frigate/frigate-media-interim: configured replicas below policy minimum 2',
-            'PVC frigate/frigate-media-interim: only 1 independent healthy replica(s), need 2'])
+            'PVC frigate/frigate-media-interim-replicated: configured replicas below policy minimum 2',
+            'PVC frigate/frigate-media-interim-replicated: only 1 independent healthy replica(s), need 2'])
 
     def test_two_copies_on_separate_nodes_pass_without_a_backup(self):
         self.state['volumes.longhorn.io'][0]['spec']['numberOfReplicas'] = 2

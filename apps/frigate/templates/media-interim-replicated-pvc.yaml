@@ -1,0 +1,30 @@
+# Interim recordings volume.  The real media volume,
+# frigate-media-restore-20261003, has its only Longhorn copy on metal0, which
+# is dark.  Frigate records here meanwhile.  When metal0 is back, point
+# media.existingClaim at the restore volume again and delete this file (its
+# interim recordings are then discarded).
+#
+# Copies: the recordings have no backup, so reliability-policy.json requires two
+# Longhorn copies on separate nodes, and losing one node does not stop
+# recording.  The longhorn class creates both copies empty, so no bulk rebuild
+# runs; on 2026-12-22 rebuilding the previous claim's 112 GiB onto metal1 was
+# followed by that node going NotReady.
+#
+# Size: the back camera reports motion in every segment, so one day of motion
+# retention is close to continuous recording of both cameras.  Measured on
+# 2026-12-19: about 60 GiB per day of recordings, plus about 5 GiB per day of
+# alert and detection clips kept for their longer retention.  At 40Gi Frigate
+# lived on its emergency "less than 1 hour left" cleanup, which stopped
+# freeing space and let the disk fill.  110Gi holds the configured retention
+# with the 25% free the PVC alerts expect (test/health/config_test.rb).
+# Longhorn volumes can grow but not shrink.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: frigate-media-interim-replicated
+spec:
+  storageClassName: longhorn
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 110Gi
