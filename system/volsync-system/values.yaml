@@ -99,9 +99,8 @@ backups:
       # filesystem (675 ext4 errors since the 2026-11-27 power-cycle) is checked.
       # Paused 2026-12-14 (NODE-006): metal0 is dark, so the source's only replica
       # is unreachable and the mover hung in ContainerCreating beside Frigate.
-      # Frigate records to frigate-media-interim-replicated meanwhile (not backed
-      # up; 1-day retention).  Resume after metal0 is back and Frigate uses this
-      # claim again.
+      # Frigate records to frigate-media-interim meanwhile (not backed up; 1-day
+      # retention).  Resume after metal0 is back and Frigate uses this claim again.
       paused: true
       # Initial snapshot export is complete. Direct Restic copies make recurring
       # media backups incremental without another Longhorn snapshot export.
