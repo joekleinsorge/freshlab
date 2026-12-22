@@ -108,11 +108,15 @@ for host in "${hosts[@]}"; do
   if [[ "${host}" == argocd-mcp.kleinsorge.dev ]]; then path=/mcp; fi
   # Plex's API root requires a token; its browser application lives at /web/.
   if [[ "${host}" == plex.kleinsorge.dev ]]; then path=/web/; fi
+  # The home-only host answers 2xx to the home LAN and 403 to any other
+  # source; either proves the shared gateway routed the request.
+  home_only_denied=0
+  if [[ "${host}" == table.kleinsorge.dev ]]; then home_only_denied=1; fi
   printf 'Checking https://%s%s ... ' "${host}" "${path}"
   if status="$(curl --location --silent --show-error --output /dev/null \
     --connect-timeout 10 --max-time 45 --retry 2 \
     --write-out '%{http_code}' "https://${host}${path}")" \
-    && { [[ "${status}" =~ ^[23][0-9][0-9]$ ]] || { [[ "${path}" == /mcp ]] && [[ "${status}" == 401 ]]; }; }; then
+    && { [[ "${status}" =~ ^[23][0-9][0-9]$ ]] || { [[ "${path}" == /mcp ]] && [[ "${status}" == 401 ]]; } || { ((home_only_denied)) && [[ "${status}" == 403 ]]; }; }; then
     echo "${status}"
   else
     echo "failed (${status:-no response})"

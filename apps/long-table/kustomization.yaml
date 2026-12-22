@@ -7,9 +7,3 @@ resources:
   - route.yaml
   - pvc.yaml
   - networkpolicy.yaml
-
-images:
-  - name: ghcr.io/joekleinsorge/long-table
-    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
-  - name: ghcr.io/joekleinsorge/long-table-speech
-    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000

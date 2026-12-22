@@ -47,6 +47,9 @@ spec:
             - {name: LONG_TABLE_LIBRARY_DB, value: /app/data/library.sqlite}
             - {name: TABLE_JOURNAL, value: /app/data/journal.sqlite}
             - {name: TABLE_AUDIO_CACHE, value: /app/data/audio}
+            # The read-only root filesystem leaves HOME unwritable; the Agent SDK's
+            # config and session files go to the /tmp emptyDir instead.
+            - {name: CLAUDE_CONFIG_DIR, value: /tmp/claude}
             - name: CLAUDE_CODE_OAUTH_TOKEN
               valueFrom:
                 secretKeyRef:
