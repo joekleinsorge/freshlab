@@ -23,4 +23,14 @@ The daily table is not a separate test. The table server convenes a three-voice 
 
 VolSync backs up `long-table-data` every six hours to the restic REST server, in the repository `/freshlab/long-table-data` under the same login as the Remind backups. The restic secret is `long-table-data-volsync-restic` in the `long-table` namespace.
 
-To restore: scale the `long-table` Deployment to zero, create a VolSync ReplicationDestination for `long-table-data` that uses that restic secret, and let it finish into a new claim. Check the journal in the restored copy before pointing the Deployment at it, then scale back up. Replacing the live claim without a checked copy loses the journal and locally added voices.
+To restore, use the shared workflow from `docs/operations/backups.md`, which always creates a new claim and never replaces the live one:
+
+```shell
+make restore \
+  NAMESPACE=long-table \
+  SOURCE_PVC=long-table-data \
+  RESTORE_PVC=<new claim> \
+  CAPACITY=10Gi
+```
+
+Check the journal in the restored claim before pointing the Deployment at it, scaling `long-table` to zero first. Replacing the live claim without a checked copy loses the journal and locally added voices.
