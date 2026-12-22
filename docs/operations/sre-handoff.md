@@ -551,3 +551,25 @@ and regenerates GRUB.
   back at frigate-media-interim; Frigate restarts once more on the single
   copy. Keep the new claim's template unless its recordings are no longer
   needed, because removing it deletes them.
+
+### Host health timer refresh for the two-copy check, 2026-12-22 UTC
+
+- Before the refresh, metal3's copy of the reliability policy did not name
+  frigate-media-interim-replicated, so the host timer did not check its
+  copies. The hourly smoke check already did, because it runs from a fresh
+  checkout of main.
+- At 15:11, the `host-health-code` tag replaced metal3's copies of
+  `scripts/check-cluster-state.py` and
+  `docs/operations/reliability-policy.json`. A check-mode run first showed
+  that only those two files would change. The installed hashes matched main,
+  and the GitHub runner service kept its process, start time and zero
+  restarts.
+- A manual run of the installed checker, given a policy copy requiring three
+  copies of the claim on standard input, reported the claim below that
+  minimum with two independent healthy replicas. `sudo -u freshlab-ops`
+  cannot open the caller's `/dev/stdin`, so pass the copy as
+  `FRESHLAB_HEALTH_POLICY=<(cat)` inside a shell running as that account;
+  nothing is written to the host.
+- The 15:15 sample, the first after the refresh, reported only the stale
+  Plex configuration backup. The claim then had two healthy RW replicas, on
+  metal1 and metal2.
