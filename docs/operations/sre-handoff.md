@@ -488,3 +488,25 @@ and regenerates GRUB.
   previous unguarded trim during rollback. Suspend trim before attempting an
   engine downgrade. Treat any quorum, storage, or serving regression as a
   reason to stop the rollout; do not force-detach volumes or delete replicas.
+
+### Host health timer refresh, 2026-12-21 UTC
+
+- At 02:48, the `host-health-code` tag replaced metal3's copies of
+  `scripts/check-cluster-state.py` and
+  `docs/operations/reliability-policy.json`. A check-mode run first showed
+  that only those two files would change. The installed hashes matched main,
+  and the GitHub runner service kept its process, start time and zero
+  restarts.
+- Before the refresh, every sample failed on the removed worker and the
+  historical Frigate restore claim. The 02:51 sample passed.
+- In the next 35 hours, 312 of 387 samples passed. Until 10:18 on
+  2026-12-22, each failure run lasted seven samples or fewer. They reported
+  attached-and-degraded volumes, mostly VolSync source and cache volumes, or
+  claims briefly short of two healthy replicas. From 10:18 to 11:28,
+  configuration claims including Radarr's, Sonarr's and Prowlarr's were short
+  of two healthy replicas.
+- From 11:17 on 2026-12-22, every sample fails on a stale Plex
+  configuration backup. The 09:07 mover requests 3 GiB of memory, and no
+  node has that much memory unrequested, so the pod stays Pending. The timer
+  is reporting a real capacity gap; do not change the checker or policy to
+  clear it.
