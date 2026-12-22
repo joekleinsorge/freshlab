@@ -521,9 +521,13 @@ and regenerates GRUB.
 - Evidence: the copy moved from metal1 to metal2 between 06:05 and 06:28.
   Longhorn then rebuilt a throwaway copy onto metal1 twice, 06:35–07:55 and
   10:10–11:11, and removed the second as surplus. metal1 went NotReady
-  07:52–08:00 and 10:15–10:18 without rebooting. It logged up to 136 slow
-  etcd WAL fdatasyncs in 15 minutes, and its NVMe reached 86 °C. The cause
-  of those stalls is being investigated separately.
+  07:52–08:00 and 10:15–10:18 without rebooting. It logged up to about 68
+  slow etcd WAL fdatasyncs in 15 minutes, and its NVMe reached 86 °C. The
+  cause of those stalls is being investigated separately.
+  `freshlab_etcd_slow_wal_fsync_events` counts the last two minutes and is
+  collected and scraped each minute, so `sum_over_time` counts each event
+  about twice: that 15-minute peak summed to 136. Use `max_over_time` to
+  look for stalls and halve a sum to estimate the count.
 - Change: Frigate records to a new 110 GiB claim,
   frigate-media-interim-replicated, on the two-copy `longhorn` class.
   Longhorn creates both copies empty, so no bulk rebuild runs. metal3 had
@@ -537,14 +541,19 @@ and regenerates GRUB.
   Frigate's database, but their files are on the old claim, so they do not
   play. Motion recordings age out after a day and alert and detection
   recordings after five days.
-- After reconciliation: confirm the new claim is Bound with two healthy RW
-  replicas on separate nodes, new segments land on it, and the old claim is
-  detached with its replica intact. `scripts/check-cluster-state.py` must
-  report no replica failure for the new claim. Refresh the host health
-  timer's copy of the code and policy as documented in
-  [Testing](testing.md#checks-outside-kubernetes). Watch metal1's etcd
-  fdatasyncs and readiness for an hour; its copy takes about 60 GiB of
-  writes a day.
+- Verified after reconciliation, 14:48–15:54: Argo CD applied the change at
+  14:48:54 and reads frigate Synced and Healthy. The new claim's replicas,
+  on metal1 and metal2, have been RW and healthy since 14:49:13. Longhorn
+  read the volume healthy in every sample of the following hour.
+- Frigate mounts the new claim at `/media` and wrote segments for both
+  cameras from 14:49:33. By 15:54 it held 517 segments and 1.2 GiB.
+- The old claim is detached. Its one replica is stopped on metal2, has no
+  failure and still holds 113.5 GiB.
+- `scripts/check-cluster-state.py` reported only the stale Plex
+  configuration backup. The host health timer refresh is in the next
+  section.
+- From 14:45 to 15:53, metal1 stayed Ready, as it has been since 10:17:52.
+  No voter logged a slow etcd fdatasync, and metal1's NVMe peaked at 58 °C.
 - After 2026-12-27: delete `apps/frigate/templates/media-interim-pvc.yaml`.
   Argo CD then prunes the old claim, and its reclaim policy deletes the data.
 - Rollback: point `persistence.media.existingClaim` and the policy entry
