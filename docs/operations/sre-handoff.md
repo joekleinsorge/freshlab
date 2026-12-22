@@ -113,9 +113,9 @@ Correlate with Git, node boot times and [hardware history](../hardware-and-clust
    recovery resumes, check POST, root media, kernel, previous boot and
    memory integrity before allowing the node to rejoin.
 2. Keep Frigate on interim storage until its current data and the previous
-   recording set have verified recovery paths. The interim volume has a
-   single RW replica on metal1, attached to Frigate on metal3, and no direct
-   VolSync source. The original backup is intentionally paused. Do not
+   recording set have verified recovery paths. The interim volume,
+   frigate-media-interim-replicated, keeps two RW replicas on separate nodes
+   and has no direct VolSync source. The original backup is intentionally paused. Do not
    redirect its backup repository.
 3. Authelia and Frigate config each had two RW copies out of three. metal2
    remains excluded for storage. Recheck the exclusion, link errors, thermal
@@ -370,7 +370,7 @@ more. Keep the claim at 2Gi, because Kubernetes rejects a smaller request.
 3. After the Frigate restart reconciles, confirm frigate-config reads 2 GiB
    in the claim and in `df` inside the pod, `frigate.db-wal` is under 10 MB,
    no process holds read mark 1 for long, and the front watchdog is quiet.
-   After a day, confirm frigate-media-interim stays above 25% free and the
+   After a day, confirm the interim media claim stays above 25% free and the
    WAL stays small. If the WAL grows again, find the thread holding the
    transaction before restarting.
 4. Treat metal0 as out of service. Do not wait for hardware recovery to
@@ -510,3 +510,44 @@ and regenerates GRUB.
   node has that much memory unrequested, so the pod stays Pending. The timer
   is reporting a real capacity gap; do not change the checker or policy to
   clear it.
+
+### Frigate interim recordings on two copies, 2026-12-22 UTC
+
+- Impact: frigate-media-interim had one Longhorn copy and no backup. Its
+  replica count of 1 was set live on Dec 14 and never declared. Losing the
+  node holding that copy stops recording, so it failed the storage gate for
+  voter power work in [ADR 0002](../adr/0002-stage-control-plane-memory-upgrades.md#installation-gates-and-acceptance).
+  No recordings were lost.
+- Evidence: the copy moved from metal1 to metal2 between 06:05 and 06:28.
+  Longhorn then rebuilt a throwaway copy onto metal1 twice, 06:35–07:55 and
+  10:10–11:11, and removed the second as surplus. metal1 went NotReady
+  07:52–08:00 and 10:15–10:18 without rebooting. It logged up to 136 slow
+  etcd WAL fdatasyncs in 15 minutes, and its NVMe reached 86 °C. The cause
+  of those stalls is being investigated separately.
+- Change: Frigate records to a new 110 GiB claim,
+  frigate-media-interim-replicated, on the two-copy `longhorn` class.
+  Longhorn creates both copies empty, so no bulk rebuild runs. metal3 had
+  350 of 437 GiB scheduled, so hard anti-affinity places the copies on
+  metal1 and metal2. Its `replica_only_volumes` policy entry requires two
+  healthy copies on separate nodes without a backup. The configuration test
+  fails when the claim Frigate records to has no such entry. Frigate
+  restarts once.
+- Data: nothing is deleted. The old claim stays in Git, detached, with its
+  copy on metal2. Recordings and clips from before the switch stay listed in
+  Frigate's database, but their files are on the old claim, so they do not
+  play. Motion recordings age out after a day and alert and detection
+  recordings after five days.
+- After reconciliation: confirm the new claim is Bound with two healthy RW
+  replicas on separate nodes, new segments land on it, and the old claim is
+  detached with its replica intact. `scripts/check-cluster-state.py` must
+  report no replica failure for the new claim. Refresh the host health
+  timer's copy of the code and policy as documented in
+  [Testing](testing.md#checks-outside-kubernetes). Watch metal1's etcd
+  fdatasyncs and readiness for an hour; its copy takes about 60 GiB of
+  writes a day.
+- After 2026-12-27: delete `apps/frigate/templates/media-interim-pvc.yaml`.
+  Argo CD then prunes the old claim, and its reclaim policy deletes the data.
+- Rollback: point `persistence.media.existingClaim` and the policy entry
+  back at frigate-media-interim; Frigate restarts once more on the single
+  copy. Keep the new claim's template unless its recordings are no longer
+  needed, because removing it deletes them.

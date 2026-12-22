@@ -23,6 +23,8 @@ make smoke-test
 It waits for all nodes, requires every Argo CD Application to be `Synced` and
 `Healthy`, discovers Gateway API hostnames, and checks every HTTPS endpoint. It also rejects node pressure, missing or stale
 backups, insufficient independent replicas for important PVCs, and snapshot errors.
+Claims in `replica_only_volumes`, such as Frigate's interim recordings, need
+their copies but no backup.
 A historical claim that is explicitly listed in `preserved_offline_claims` may
 remain faulted only while it is Bound, detached and unused. A missing claim,
 new Pod reference or attachment fails the check. This does not exempt any

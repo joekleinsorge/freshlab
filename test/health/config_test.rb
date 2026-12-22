@@ -47,6 +47,13 @@ if frigate_media_claim
         "Frigate media claim #{frigate_media_claim_name} requests #{requested} but its retention needs " \
         "#{needed_gib.ceil}Gi to stay above the 25% free PVC alert")
 end
+# Losing one node must not stop recording, so whichever claim Frigate records to
+# needs a policy entry that keeps two Longhorn copies on separate nodes.
+reliability_policy = JSON.parse(File.read("docs/operations/reliability-policy.json"))
+media_policy = (reliability_policy.fetch("volumes") + reliability_policy.fetch("replica_only_volumes", []))
+               .find { |item| item["namespace"] == "frigate" && item["pvc"] == frigate_media_claim_name }
+check(media_policy && media_policy.fetch("min_replicas") >= 2,
+      "Frigate media claim #{frigate_media_claim_name.inspect} needs a reliability-policy entry with min_replicas >= 2")
 values = YAML.load_file("system/istio-system/values.yaml")
 bootstrap_namespaces = YAML.load_stream(File.read("freshlab-secrets/namespaces.yaml")).compact
 gateway = routes.find { |d| d["kind"] == "Gateway" && d.dig("metadata", "name") == "freshlab" }

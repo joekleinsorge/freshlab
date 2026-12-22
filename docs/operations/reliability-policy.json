@@ -14,6 +14,13 @@
       "pvc": "prometheus-kube-prometheus-stack-prometheus-db-prometheus-kube-prometheus-stack-prometheus-0"
     }
   ],
+  "replica_only_volumes": [
+    {
+      "namespace": "frigate",
+      "pvc": "frigate-media-interim-replicated",
+      "min_replicas": 2
+    }
+  ],
   "volumes": [
     {
       "namespace": "remind",

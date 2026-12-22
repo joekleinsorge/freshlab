@@ -112,6 +112,28 @@ def assess_volume_health(state, policy):
     return failures
 
 
+def replica_failures(item, claims, volumes, replicas):
+    """Return the claim's Longhorn volume name and its replica-policy failures."""
+    label = f"{item['namespace']}/{item['pvc']}"
+    claim = claims.get((item["namespace"], item["pvc"]))
+    if not claim or claim.get("status", {}).get("phase") != "Bound":
+        return None, [f"Required PVC {label} is missing or unbound"]
+    volume_name = claim.get("spec", {}).get("volumeName")
+    failures = []
+    minimum = item["min_replicas"]
+    if volumes.get(volume_name, {}).get("spec", {}).get("numberOfReplicas", 0) < minimum:
+        failures.append(f"PVC {label}: configured replicas below policy minimum {minimum}")
+    replica_nodes = {
+        r["spec"].get("nodeID") for r in replicas
+        if r["spec"].get("volumeName") == volume_name
+        and r["spec"].get("healthyAt") and not r["spec"].get("failedAt")
+        and r["spec"].get("nodeID")
+    }
+    if len(replica_nodes) < minimum:
+        failures.append(f"PVC {label}: only {len(replica_nodes)} independent healthy replica(s), need {minimum}")
+    return volume_name, failures
+
+
 def assess(state, policy, now):
     failures = []
     nodes = {n["metadata"]["name"]: n for n in state["nodes"]}
@@ -125,28 +147,17 @@ def assess(state, policy, now):
     claims = {(p["metadata"]["namespace"], p["metadata"]["name"]): p for p in state["pvc"]}
     volumes = {v["metadata"]["name"]: v for v in state["volumes.longhorn.io"]}
     sources = {(s["metadata"]["namespace"], s["metadata"]["name"]): s for s in state["replicationsources.volsync.backube"]}
+    replicas = state["replicas.longhorn.io"]
+    for item in policy.get("replica_only_volumes", []):
+        failures += replica_failures(item, claims, volumes, replicas)[1]
     required_volumes = {}
     for item in policy["volumes"]:
-        key = (item["namespace"], item["pvc"])
-        label = "/".join(key)
-        claim = claims.get(key)
-        if not claim or claim.get("status", {}).get("phase") != "Bound":
-            failures.append(f"Required PVC {label} is missing or unbound")
+        label = f"{item['namespace']}/{item['pvc']}"
+        volume_name, problems = replica_failures(item, claims, volumes, replicas)
+        failures += problems
+        if volume_name is None:
             continue
-        volume_name = claim.get("spec", {}).get("volumeName")
         required_volumes[volume_name] = item["max_backup_age_hours"]
-        volume = volumes.get(volume_name, {})
-        minimum = item["min_replicas"]
-        if volume.get("spec", {}).get("numberOfReplicas", 0) < minimum:
-            failures.append(f"PVC {label}: configured replicas below policy minimum {minimum}")
-        replica_nodes = {
-            r["spec"].get("nodeID") for r in state["replicas.longhorn.io"]
-            if r["spec"].get("volumeName") == volume_name
-            and r["spec"].get("healthyAt") and not r["spec"].get("failedAt")
-            and r["spec"].get("nodeID")
-        }
-        if len(replica_nodes) < minimum:
-            failures.append(f"PVC {label}: only {len(replica_nodes)} independent healthy replica(s), need {minimum}")
         source = sources.get((item["namespace"], item["backup_source"]))
         if not source:
             failures.append(f"PVC {label}: required backup source is missing")

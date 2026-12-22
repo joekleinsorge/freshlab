@@ -1,18 +1,11 @@
-# Interim recordings volume (NODE-006, 2026-12-14).  The real media volume,
-# frigate-media-restore-20261003, has its only Longhorn copy on metal0, which
-# is dark.  Frigate records here meanwhile.  When metal0 is back, point
-# media.existingClaim at the restore volume again and delete this file (its
-# interim recordings are then discarded).
-#
-# Size: the back camera reports motion in every segment, so one day of motion
-# retention is close to continuous recording of both cameras.  Measured on
-# 2026-12-19: about 60 GiB per day of recordings, plus about 5 GiB per day of
-# alert and detection clips kept for their longer retention.  At 40Gi Frigate
-# lived on its emergency "less than 1 hour left" cleanup, which stopped
-# freeing space and let the disk fill.  110Gi holds the configured retention
-# with the 25% free the PVC alerts expect (test/health/config_test.rb), and
-# still fits Longhorn's scheduling headroom on the node holding its replica
-# while metal0 is dark.  Longhorn volumes can grow but not shrink.
+# Retired interim recordings volume (NODE-006, 2026-12-14).  It held a single
+# Longhorn copy, and adding a second meant rebuilding about 112 GiB onto metal1;
+# on 2026-12-22 two such rebuilds were each followed by metal1 going NotReady.
+# Frigate records to frigate-media-interim-replicated instead
+# (media-interim-replicated-pvc.yaml).  This claim stays detached so recordings
+# and snapshots from before the switch stay on disk until the five-day alert
+# and detection retention has passed.  Delete this file after 2026-12-27; with
+# Argo CD's prune that deletes the claim and its data (reclaim policy Delete).
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
