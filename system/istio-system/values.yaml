@@ -87,6 +87,10 @@ externallyManagedNamespaces:
 # ExternalDNS uses this value when reconciling their individual HTTPRoutes.
 publicGatewayAddress: 192.168.1.228
 
+# Home LAN allowed to reach table.kleinsorge.dev through the shared gateway.
+# Requests from any other source are denied by long-table-home-only.
+longTableHomeCIDR: 192.168.1.0/24
+
 # Retired entries retain Namespace ownership without rendering a public route.
 appRoutes:
   - {namespace: authelia, name: authelia, hostname: authelia.kleinsorge.dev, service: authelia, port: 80}

@@ -1,0 +1,81 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: long-table
+  namespace: long-table
+  labels:
+    app: long-table
+    app.kubernetes.io/name: long-table
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: long-table}
+  template:
+    metadata:
+      labels: {app: long-table, app.kubernetes.io/name: long-table}
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: ghcr-pull
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: NotIn
+                    values: [metal0]
+      containers:
+        - name: app
+          image: ghcr.io/joekleinsorge/long-table
+          ports:
+            - {name: http, containerPort: 3000, protocol: TCP}
+          env:
+            - {name: HOST, value: "0.0.0.0"}
+            - {name: PORT, value: "3000"}
+            - {name: TABLE_DAILY_ENABLED, value: "1"}
+            - {name: TABLE_SPEECH_URL, value: "http://long-table-speech.long-table.svc.cluster.local:8000"}
+            - {name: LONG_TABLE_LIBRARY_DB, value: /app/data/library.sqlite}
+            - {name: TABLE_JOURNAL, value: /app/data/journal.sqlite}
+            - {name: TABLE_AUDIO_CACHE, value: /app/data/audio}
+            - name: CLAUDE_CODE_OAUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: long-table-claude-token
+                  key: CLAUDE_CODE_OAUTH_TOKEN
+          resources:
+            requests: {cpu: 250m, memory: 2Gi}
+            limits: {cpu: "2", memory: 4Gi}
+          readinessProbe:
+            httpGet: {path: /api/voices, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: {path: /api/voices, port: http}
+            periodSeconds: 30
+            timeoutSeconds: 5
+          startupProbe:
+            httpGet: {path: /api/voices, port: http}
+            periodSeconds: 5
+            failureThreshold: 60
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: data, mountPath: /app/data}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: long-table-data}
+        - name: tmp
+          emptyDir: {sizeLimit: 1Gi}
