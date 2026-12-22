@@ -406,3 +406,11 @@ rules = (monitoring + YAML.load_stream(File.read("apps/kindle-weather/prometheus
         .flat_map { |group| group["rules"] }
 check(rules.count { |rule| rule["alert"] && rule["expr"].to_s.include?('probe_success{job="blackbox-http"') } == 1,
       "Keep one shared blackbox alert for the same endpoint failure")
+
+longhorn_default_settings = YAML.safe_load(
+  render("system/longhorn").find { |d| d["kind"] == "ConfigMap" && d.dig("metadata", "name") == "longhorn-default-setting" }
+                           .dig("data", "default-setting.yaml")
+)
+check(longhorn_default_settings["replica-auto-balance"] == "disabled",
+      "Longhorn auto-balance rebuilds every copy on a briefly not-ready node and deletes the duplicate when it returns (NODE-007)")
+puts "Longhorn replica placement checks passed."

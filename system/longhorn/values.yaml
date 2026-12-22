@@ -28,9 +28,22 @@ longhorn:
     # New volumes default to two copies; explicitly disposable volumes can
     # opt out. Existing per-volume replica counts require separate migration.
     defaultReplicaCount: 2
-    replicaAutoBalance: best-effort
-    # This threshold only balances between disks within one node. It does not
-    # evacuate a full single-disk node; free-space checks provide that warning.
+    # Auto-balance counts a copy on a node that is briefly not ready or
+    # unschedulable as missing and builds a new copy at once, skipping the
+    # replenishment wait below; when the node returns it deletes the copy on
+    # the fuller disk.  Its 3-minute manager-down tolerance misses this because
+    # the copies go unknown.  On 2026-12-22 that built and then deleted copies of
+    # about 20 healthy volumes, two of them Frigate's 113 GiB interim volume
+    # onto metal1, whose rebuild writes knocked metal1 NotReady and set off the
+    # next round (NODE-007).  Failed and missing copies still rebuild through
+    # replenishment.  A node that returns empty gets no copies by itself, and a
+    # lowered replica count keeps its surplus copies until they are removed by
+    # hand; see docs/longhorn-rebuild-recovery.md.
+    replicaAutoBalance: disabled
+    # Only best-effort auto-balance reads this, so it applies only to a volume
+    # whose own setting is best-effort.  It balances between disks within one
+    # node and does not evacuate a full single-disk node; free-space checks
+    # provide that warning.
     replicaAutoBalanceDiskPressurePercentage: 70
     # Replicas must live on different nodes; a node loss must not remove both
     # copies of a volume.
