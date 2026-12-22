@@ -476,6 +476,18 @@ and regenerates GRUB.
   version and the exact ticket values. It never deletes a snapshot, removes
   finalizers, or edits CSI tickets. A snapshot that still exists may be
   retrying; investigate its operation rather than removing its attachment.
+- Only the two schedules may start these Jobs. At 19:11 UTC, when Argo CD
+  created the shared `freshlab-storage-maintenance` ConfigMap, Reloader
+  started an unscheduled trim Job; the engine guard blocked all 22 volumes.
+  With `autoReloadAll`, Reloader 1.4 reacts to a ConfigMap being created,
+  changed or deleted, and to its own restart. It then starts a Job from each
+  CronJob that mounts the ConfigMap. It also deletes and recreates each Job
+  that mounts it, scheduled and finished Jobs included, which runs them
+  again. The ConfigMap therefore carries `reloader.stakater.com/ignore:
+  "true"`, which also covers Jobs created before it. Both CronJobs and their
+  Job template carry `reloader.stakater.com/auto: "false"`.
+  `test/health/config_test.rb` fails without either. Prove Reloader behaviour
+  in an isolated cluster, never by changing the live ConfigMap.
 - After reconciliation, confirm all managers use 1.13.1 and the trim
   CronJob has the Freshlab job template and no Longhorn owner reference. The
   old Longhorn RecurringJob of the same name must be absent. Watch etcd and

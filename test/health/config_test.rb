@@ -227,6 +227,28 @@ check(kindle_route&.dig("spec", "parentRefs")&.all? { |parent| parent["sectionNa
       kindle_route.dig("spec", "rules", 0, "backendRefs", 0, "name") == "kindle-weather-service",
       "Kindle public routing must retain HTTPS on the active Service")
 
+# Reloader runs with autoReloadAll. Without these opt-outs a create, change or
+# delete of a mounted ConfigMap starts Jobs from the maintenance CronJobs and
+# recreates their finished Jobs; on 2026-12-21 that ran an unscheduled trim.
+# The ConfigMap's ignore also covers Jobs created before the opt-outs existed.
+longhorn = render("system/longhorn")
+maintenance_cronjobs = longhorn.select { |d| d["kind"] == "CronJob" }
+check(maintenance_cronjobs.any?, "Longhorn maintenance CronJobs are missing")
+maintenance_cronjobs.each do |cronjob|
+  name = cronjob.dig("metadata", "name")
+  check(cronjob.dig("metadata", "annotations", "reloader.stakater.com/auto") == "false" &&
+        cronjob.dig("spec", "jobTemplate", "metadata", "annotations", "reloader.stakater.com/auto") == "false",
+        "#{name} and the Jobs it creates must opt out of Reloader so only the schedule starts them")
+  pod = cronjob.dig("spec", "jobTemplate", "spec", "template", "spec")
+  mounted = pod.fetch("volumes", []).filter_map { |v| v.dig("configMap", "name") } +
+            pod.fetch("containers").flat_map { |c| c.fetch("envFrom", []) }.filter_map { |e| e.dig("configMapRef", "name") }
+  mounted.each do |config_name|
+    config = longhorn.find { |d| d["kind"] == "ConfigMap" && d.dig("metadata", "name") == config_name }
+    check(config&.dig("metadata", "annotations", "reloader.stakater.com/ignore") == "true",
+          "ConfigMap #{config_name} used by #{name} must be ignored by Reloader")
+  end
+end
+
 puts "Health configuration regression checks passed."
 
 remind = YAML.load_file("apps/remind/deployment.yaml")
