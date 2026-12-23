@@ -16,6 +16,8 @@ import (
 
 func int32p(v int32) *int32 { return &v }
 
+// rolloutFixture is a canary at step 1 (a timed pause after 10%) of a
+// five-step plan, the shape Argo Rollouts reports for the rollout demo.
 func rolloutFixture(t *testing.T) *Rollout {
 	t.Helper()
 	var ro Rollout
@@ -26,6 +28,7 @@ func rolloutFixture(t *testing.T) *Rollout {
 	  ]}}},
 	  "status": {
 	    "phase": "Paused", "currentStepIndex": 1, "currentPodHash": "new", "stableRS": "old",
+	    "replicas": 3, "readyReplicas": 3,
 	    "pauseConditions": [{"reason": "CanaryPauseStep", "startTime": "2026-12-10T10:00:00Z"}],
 	    "canary": {"weights": {"canary": {"weight": 10, "podTemplateHash": "new"}, "stable": {"weight": 90, "podTemplateHash": "old"}},
 	               "currentBackgroundAnalysisRunStatus": {"name": "run-1", "status": "Running"}}
@@ -37,22 +40,6 @@ func rolloutFixture(t *testing.T) *Rollout {
 	return &ro
 }
 
-func TestParseSteps(t *testing.T) {
-	steps := parseSteps(rolloutFixture(t).Spec.Strategy.Canary.Steps)
-	if len(steps) != 5 {
-		t.Fatalf("got %d steps", len(steps))
-	}
-	if steps[0].Kind != "setWeight" || *steps[0].Weight != 10 || steps[0].Label != "10%" {
-		t.Errorf("step 0 = %+v", steps[0])
-	}
-	if steps[1].Kind != "pause" || steps[1].Seconds == nil || *steps[1].Seconds != 60 {
-		t.Errorf("step 1 = %+v", steps[1])
-	}
-	if steps[3].Seconds != nil || steps[3].Label != "wait for you" {
-		t.Errorf("indefinite pause = %+v", steps[3])
-	}
-}
-
 func TestParseRolloutDuration(t *testing.T) {
 	for in, want := range map[string]time.Duration{`30`: 30 * time.Second, `"45"`: 45 * time.Second, `"5m"`: 5 * time.Minute, `"1h"`: time.Hour} {
 		if got, ok := parseRolloutDuration(json.RawMessage(in)); !ok || got != want {
@@ -61,60 +48,6 @@ func TestParseRolloutDuration(t *testing.T) {
 	}
 	if _, ok := parseRolloutDuration(json.RawMessage(`"soon"`)); ok {
 		t.Error("nonsense duration accepted")
-	}
-}
-
-func TestBuildRolloutView(t *testing.T) {
-	ro := rolloutFixture(t)
-	v := buildRolloutView(ro, map[string]string{"old": "1.1.0", "new": "1.2.0"}, nil, nil)
-	if !v.InProgress || v.CanaryWeight != 10 || v.StableVersion != "1.1.0" || v.CanaryVersion != "1.2.0" {
-		t.Fatalf("view = %+v", v)
-	}
-	want := time.Date(2026, 12, 10, 10, 1, 0, 0, time.UTC)
-	if !v.WaitingOnStep || v.PauseEndsAt == nil || !v.PauseEndsAt.Equal(want) {
-		t.Errorf("pause ends %v, want %v", v.PauseEndsAt, want)
-	}
-
-	ro.Status.Abort = true
-	if v := buildRolloutView(ro, nil, nil, nil); v.CanaryWeight != 0 || !v.Aborted {
-		t.Errorf("aborted canary must carry no weight: %+v", v)
-	}
-
-	ro.Status.Abort = false
-	ro.Status.Canary.Weights = nil
-	ro.Status.CurrentStepIndex = int32p(3)
-	if v := buildRolloutView(ro, nil, nil, nil); v.CanaryWeight != 50 {
-		t.Errorf("weight without traffic routing = %d, want 50", v.CanaryWeight)
-	}
-
-	ro.Status.StableRS = "new"
-	if v := buildRolloutView(ro, nil, nil, nil); v.InProgress || v.CanaryWeight != 0 || v.CanaryVersion != "" {
-		t.Errorf("finished rollout = %+v", v)
-	}
-}
-
-func TestEventsNewestFirst(t *testing.T) {
-	t1 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	t2 := t1.Add(time.Minute)
-	events := []Event{{Reason: "old", LastTimestamp: &t1}, {Reason: "new", EventTime: &t2}}
-	v := buildRolloutView(rolloutFixture(t), nil, nil, events)
-	if v.Events[0].Reason != "new" {
-		t.Errorf("events not sorted newest first: %+v", v.Events)
-	}
-}
-
-func TestImageVersion(t *testing.T) {
-	tags := map[string]string{"sha256:abc": "1.2.0"}
-	cases := map[string]string{
-		"ghcr.io/x/demo@sha256:abc":                   "1.2.0",
-		"ghcr.io/x/demo:1.0.0@sha256:fff":             "1.0.0",
-		"localhost:5000/demo:2.0":                     "2.0",
-		"localhost:5000/demo@sha256:0123456789abcdef": "sha256:0123456789ab",
-	}
-	for in, want := range cases {
-		if got := imageVersion(in, tags); got != want {
-			t.Errorf("%s -> %s, want %s", in, got, want)
-		}
 	}
 }
 
@@ -169,8 +102,8 @@ func TestPlanAction(t *testing.T) {
 
 	last := rolloutFixture(t)
 	last.Status.CurrentStepIndex = int32p(5)
-	if p, _ := planAction(ActionSkip, last); !strings.Contains(marshal(p.Status), `"currentStepIndex":5`) {
-		t.Errorf("skip past the last step: %s", marshal(p.Status))
+	if _, err := planAction(ActionSkip, last); err == nil {
+		t.Error("Next step now was accepted on the last step, where it has nothing to skip to")
 	}
 }
 
@@ -186,60 +119,6 @@ func TestULID(t *testing.T) {
 	p := newPromotion("proj", "dev", "ABCDEF1234", time.Now())
 	if !strings.HasPrefix(p.Metadata.Name, "dev.") || !strings.HasSuffix(p.Metadata.Name, ".abcdef1") || p.Metadata.Name != strings.ToLower(p.Metadata.Name) {
 		t.Errorf("promotion name %q", p.Metadata.Name)
-	}
-}
-
-const stageJSON = `{
-  "metadata": {"name": "prod"},
-  "spec": {"requestedFreight": [{"sources": {"stages": ["dev"]}}]},
-  "status": {
-    "autoPromotionEnabled": false,
-    "health": {"status": "Healthy"},
-    "freightHistory": [
-      {"items": {"Warehouse/rollout-demo": {"name": "f2"}}},
-      {"items": {"Warehouse/rollout-demo": {"name": "f2"}}},
-      {"items": {"Warehouse/rollout-demo": {"name": "f1"}}}
-    ],
-    "lastPromotion": {"name": "prod.x.f2", "freight": {"name": "f2"}, "status": {"phase": "Succeeded"}}
-  }
-}`
-
-const freightJSON = `{"items": [
-  {"metadata": {"name": "f1", "creationTimestamp": "2026-12-01T00:00:00Z"}, "alias": "old-owl",
-   "images": [{"tag": "1.0.0", "digest": "sha256:aaa"}], "status": {"verifiedIn": {"dev": {}, "prod": {}}}},
-  {"metadata": {"name": "f3", "creationTimestamp": "2026-12-03T00:00:00Z"}, "alias": "new-newt",
-   "images": [{"tag": "1.2.0", "digest": "sha256:ccc"}], "status": {}},
-  {"metadata": {"name": "f2", "creationTimestamp": "2026-12-02T00:00:00Z"}, "alias": "mid-mole",
-   "images": [{"tag": "1.1.0", "digest": "sha256:bbb"}], "status": {"verifiedIn": {"dev": {}}, "currentlyIn": {"prod": {}}}}
-]}`
-
-func TestApplyStage(t *testing.T) {
-	var st Stage
-	var fl FreightList
-	if err := json.Unmarshal([]byte(stageJSON), &st); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal([]byte(freightJSON), &fl); err != nil {
-		t.Fatal(err)
-	}
-	sortFreightNewestFirst(fl.Items)
-	if fl.Items[0].Metadata.Name != "f3" {
-		t.Fatalf("freight not newest first: %s", fl.Items[0].Metadata.Name)
-	}
-	var v StageView
-	applyStage(&v, &st, fl.Items)
-	if v.Current == nil || v.Current.Version != "1.1.0" {
-		t.Errorf("current = %+v", v.Current)
-	}
-	if v.Previous == nil || v.Previous.Version != "1.0.0" {
-		t.Errorf("rollback target must skip repeats of the current Freight: %+v", v.Previous)
-	}
-	// f3 is not verified in dev, f2 is current: only f1 is promotable to prod.
-	if len(v.Promotable) != 1 || v.Promotable[0].Name != "f1" {
-		t.Errorf("promotable = %+v", v.Promotable)
-	}
-	if v.LastPromotion == nil || v.LastPromotion.Version != "1.1.0" || v.Health != "Healthy" {
-		t.Errorf("stage = %+v", v)
 	}
 }
 
@@ -278,14 +157,32 @@ func TestAuth(t *testing.T) {
 	}
 }
 
-// fakeAPI is just enough of the Kubernetes API for the handlers.
-type fakeAPI struct {
+// fakeCluster is just enough of the Kubernetes API for the handlers: a prod
+// environment on 1.0.0 and a dev environment that has finished 1.1.0, with
+// 1.1.0 cleared for prod.
+type fakeCluster struct {
 	mu       sync.Mutex
 	requests []string
 	bodies   map[string]string
+	refuse   string // freight name whose deploy the pipeline refuses
 }
 
-func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+const stageJSON = `{
+  "metadata": {"name": "prod"},
+  "spec": {"requestedFreight": [{"sources": {"stages": ["dev"]}}]},
+  "status": {"lastPromotion": {"name": "prod.x.f1", "freight": {"name": "f1"}, "status": {"phase": "Succeeded"}}}
+}`
+
+const freightJSON = `{"items": [
+  {"metadata": {"name": "f1", "creationTimestamp": "2026-12-01T00:00:00Z"},
+   "images": [{"tag": "1.0.0", "digest": "sha256:aaa"}], "status": {"verifiedIn": {"dev": {}, "prod": {}}}},
+  {"metadata": {"name": "f2", "creationTimestamp": "2026-12-02T00:00:00Z"},
+   "images": [{"tag": "1.1.0", "digest": "sha256:bbb"}], "status": {"verifiedIn": {"dev": {}}}},
+  {"metadata": {"name": "f3", "creationTimestamp": "2026-12-03T00:00:00Z"},
+   "images": [{"tag": "1.2.0", "digest": "sha256:ccc"}], "status": {}}
+]}`
+
+func (f *fakeCluster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	f.mu.Lock()
 	key := r.Method + " " + r.URL.Path
@@ -294,36 +191,43 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	p := r.URL.Path
+	ns := strings.Split(p, "/")[5]
+	prod := ns == "rollout-demo"
 	switch {
 	case r.Method == http.MethodPost && strings.HasSuffix(p, "/promotions"):
 		var promo Promotion
 		_ = json.Unmarshal(body, &promo)
-		if promo.Spec.Freight == "f3" {
+		if promo.Spec.Freight == f.refuse {
 			w.WriteHeader(http.StatusForbidden)
-			_, _ = w.Write([]byte(`{"kind":"Status","message":"Freight f3 is not available to Stage prod"}`))
+			_, _ = w.Write([]byte(`{"kind":"Status","message":"Freight is not available to Stage prod"}`))
 			return
 		}
 		_, _ = w.Write(body)
 	case r.Method != http.MethodGet:
 		_, _ = w.Write([]byte(`{}`))
 	case strings.HasSuffix(p, "/rollouts/rollout-demo"):
-		_, _ = w.Write([]byte(`{"metadata":{"name":"rollout-demo","namespace":"` + strings.Split(p, "/")[5] + `"},
-		  "spec":{"strategy":{"canary":{"steps":[{"setWeight":10},{"pause":{}}]}}},
-		  "status":{"currentStepIndex":1,"currentPodHash":"new","stableRS":"old","phase":"Paused",
-		    "canary":{"weights":{"canary":{"weight":10},"stable":{"weight":90}}}}}`))
+		hash := "h110"
+		if prod {
+			hash = "h100"
+		}
+		_, _ = w.Write([]byte(`{"metadata":{"name":"rollout-demo","namespace":"` + ns + `"},
+		  "spec":{"strategy":{"canary":{"steps":[{"setWeight":10},{"pause":{"duration":"60s"}},{"setWeight":100}]}}},
+		  "status":{"currentStepIndex":3,"currentPodHash":"` + hash + `","stableRS":"` + hash + `","phase":"Healthy","replicas":2,"readyReplicas":2}}`))
 	case strings.HasSuffix(p, "/replicasets"):
 		_, _ = w.Write([]byte(`{"items":[
-		  {"metadata":{"labels":{"rollouts-pod-template-hash":"old"},"ownerReferences":[{"kind":"Rollout","name":"rollout-demo"}]},
-		   "spec":{"template":{"spec":{"containers":[{"image":"ghcr.io/x/demo@sha256:bbb"}]}}}},
-		  {"metadata":{"labels":{"rollouts-pod-template-hash":"new"},"ownerReferences":[{"kind":"Rollout","name":"rollout-demo"}]},
-		   "spec":{"template":{"spec":{"containers":[{"image":"ghcr.io/x/demo@sha256:ccc"}]}}}}]}`))
+		  {"metadata":{"labels":{"rollouts-pod-template-hash":"h100"},"annotations":{"rollout.argoproj.io/revision":"1"},"ownerReferences":[{"kind":"Rollout","name":"rollout-demo"}]},
+		   "spec":{"template":{"spec":{"containers":[{"image":"ghcr.io/x/demo:1.0.0@sha256:aaa"}]}}}},
+		  {"metadata":{"labels":{"rollouts-pod-template-hash":"h110"},"annotations":{"rollout.argoproj.io/revision":"2"},"ownerReferences":[{"kind":"Rollout","name":"rollout-demo"}]},
+		   "spec":{"template":{"spec":{"containers":[{"image":"ghcr.io/x/demo:1.1.0@sha256:bbb"}]}}}}]}`))
 	case strings.HasSuffix(p, "/events"), strings.HasSuffix(p, "/analysisruns"):
 		_, _ = w.Write([]byte(`{"items":[]}`))
 	case strings.HasSuffix(p, "/freights"):
 		_, _ = w.Write([]byte(freightJSON))
-	case strings.Contains(p, "/freights/"):
-		_, _ = w.Write([]byte(`{"metadata":{"name":"f1"},"images":[{"tag":"1.0.0"}]}`))
 	case strings.Contains(p, "/stages/"):
+		if strings.HasSuffix(p, "/dev") {
+			_, _ = w.Write([]byte(`{"metadata":{"name":"dev"},"spec":{"requestedFreight":[{"sources":{"direct":true}}]},"status":{}}`))
+			return
+		}
 		_, _ = w.Write([]byte(stageJSON))
 	default:
 		w.WriteHeader(http.StatusNotFound)
@@ -331,13 +235,13 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func newTestServer(t *testing.T) (*httptest.Server, *fakeAPI) {
+func newTestServer(t *testing.T) (*httptest.Server, *fakeCluster) {
 	t.Helper()
-	api := &fakeAPI{bodies: map[string]string{}}
+	api := &fakeCluster{bodies: map[string]string{}, refuse: "f3"}
 	kube := httptest.NewServer(api)
 	t.Cleanup(kube.Close)
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
-	cfg := `{"kargoURL":"https://kargo.example","apps":[{"name":"rollout-demo","project":"kargo-rollout-demo","stages":[
+	cfg := `{"apps":[{"name":"rollout-demo","project":"kargo-rollout-demo","environments":[
 	  {"name":"dev","namespace":"rollout-demo-dev","rollout":"rollout-demo"},
 	  {"name":"prod","namespace":"rollout-demo","rollout":"rollout-demo"}]}]}`
 	if err := os.WriteFile(cfgPath, []byte(cfg), 0o600); err != nil {
@@ -370,7 +274,9 @@ func postJSON(t *testing.T, url, body string, portalHeader bool) (*http.Response
 	return resp, out
 }
 
-func TestAppsEndpoint(t *testing.T) {
+// Intent: "Where a version runs comes from live Rollouts", and Promote sits
+// between neighbours "when allowed".
+func TestAppsEndpointReadsVersionsFromRollouts(t *testing.T) {
 	portal, _ := newTestServer(t)
 	resp, err := http.Get(portal.URL + "/api/apps")
 	if err != nil {
@@ -383,78 +289,83 @@ func TestAppsEndpoint(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		t.Fatal(err)
 	}
-	if len(out.Apps) != 1 || len(out.Apps[0].Stages) != 2 {
-		t.Fatalf("apps = %+v", out.Apps)
+	app := out.Apps[0]
+	if len(app.Envs) != 2 || app.Envs[0].Name != "dev" || app.Envs[0].Version != "1.1.0" || app.Envs[1].Version != "1.0.0" {
+		t.Fatalf("envs = %+v", app.Envs)
 	}
-	dev := out.Apps[0].Stages[0]
-	if len(dev.Errors) != 0 || dev.Rollout == nil {
-		t.Fatalf("dev = %+v", dev)
+	if len(app.Links) != 1 || app.Links[0].Promote == nil || app.Links[0].Promote.Version != "1.1.0" {
+		t.Errorf("Promote must be offered for 1.1.0, cleared in dev: %+v", app.Links)
 	}
-	if dev.Rollout.StableVersion != "1.1.0" || dev.Rollout.CanaryVersion != "1.2.0" || dev.Rollout.CanaryWeight != 10 {
-		t.Errorf("versions should come from Freight digests: %+v", dev.Rollout)
-	}
-	if out.Apps[0].KargoURL != "https://kargo.example/project/kargo-rollout-demo" {
-		t.Errorf("kargo url %q", out.Apps[0].KargoURL)
+	if got := app.Envs[1].Pods; got.Total != 2 || got.Ready != 2 {
+		t.Errorf("prod pods = %+v", got)
 	}
 }
 
 func TestRolloutActionEndpoint(t *testing.T) {
 	portal, api := newTestServer(t)
-
-	if resp, _ := postJSON(t, portal.URL+"/api/apps/rollout-demo/stages/dev/rollout/skip", "{}", false); resp.StatusCode != http.StatusForbidden {
-		t.Errorf("request without the portal header: %d", resp.StatusCode)
+	if resp, _ := postJSON(t, portal.URL+"/api/apps/rollout-demo/envs/dev/rollout/abort", "{}", false); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("a write without the portal header must be refused: %d", resp.StatusCode)
 	}
-	if resp, _ := postJSON(t, portal.URL+"/api/apps/other/stages/dev/rollout/skip", "{}", true); resp.StatusCode != http.StatusNotFound {
-		t.Errorf("unconfigured app: %d", resp.StatusCode)
+	if resp, _ := postJSON(t, portal.URL+"/api/apps/nope/envs/dev/rollout/abort", "{}", true); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("unknown app: %d", resp.StatusCode)
 	}
-	if resp, _ := postJSON(t, portal.URL+"/api/apps/rollout-demo/stages/dev/rollout/delete", "{}", true); resp.StatusCode != http.StatusNotFound {
+	if resp, _ := postJSON(t, portal.URL+"/api/apps/rollout-demo/envs/dev/rollout/explode", "{}", true); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("unknown action: %d", resp.StatusCode)
 	}
-
-	resp, out := postJSON(t, portal.URL+"/api/apps/rollout-demo/stages/dev/rollout/skip", "{}", true)
-	if resp.StatusCode != 200 {
-		t.Fatalf("skip: %d %v", resp.StatusCode, out)
+	resp, out := postJSON(t, portal.URL+"/api/apps/rollout-demo/envs/dev/rollout/pause", "{}", true)
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(out["error"], "no rollout in progress") {
+		t.Errorf("pause on a finished rollout: %d %v", resp.StatusCode, out)
 	}
-	statusKey := "PATCH /apis/argoproj.io/v1alpha1/namespaces/rollout-demo-dev/rollouts/rollout-demo/status"
-	if got := api.bodies[statusKey]; got != `{"status":{"currentStepIndex":2,"pauseConditions":null}}` {
-		t.Errorf("status patch = %q (requests %v)", got, api.requests)
-	}
-	if !strings.Contains(api.bodies["POST /api/v1/namespaces/rollout-demo-dev/events"], "anonymous (127.0.0.1) skipped the current step") {
-		t.Errorf("no audit event recorded: %v", api.requests)
-	}
-
-	if resp, out := postJSON(t, portal.URL+"/api/apps/rollout-demo/stages/dev/rollout/retry", "{}", true); resp.StatusCode != http.StatusConflict {
-		t.Errorf("retry on a running rollout: %d %v", resp.StatusCode, out)
+	for _, r := range api.requests {
+		if strings.HasPrefix(r, "PATCH") {
+			t.Errorf("a refused action must not patch the Rollout: %s", r)
+		}
 	}
 }
 
-func TestPromoteEndpoint(t *testing.T) {
+// Intent: Promote and Roll back act through the server's own lookup of the
+// build, and the pipeline's refusal reaches the page.
+func TestDeployEndpoint(t *testing.T) {
 	portal, api := newTestServer(t)
-	resp, out := postJSON(t, portal.URL+"/api/apps/rollout-demo/stages/prod/promote", `{"freight":"f1"}`, true)
-	if resp.StatusCode != 200 || !strings.Contains(out["message"], "1.0.0") {
-		t.Fatalf("promote: %d %v", resp.StatusCode, out)
+	resp, out := postJSON(t, portal.URL+"/api/apps/rollout-demo/envs/prod/deploy", `{"version":"1.1.0"}`, true)
+	if resp.StatusCode != 200 || out["message"] != "Deploying 1.1.0 to prod." {
+		t.Fatalf("deploy: %d %v", resp.StatusCode, out)
 	}
 	var promo Promotion
 	_ = json.Unmarshal([]byte(api.bodies["POST /apis/kargo.akuity.io/v1alpha1/namespaces/kargo-rollout-demo/promotions"]), &promo)
-	if promo.Spec.Stage != "prod" || promo.Spec.Freight != "f1" || promo.Metadata.Namespace != "kargo-rollout-demo" {
+	if promo.Spec.Stage != "prod" || promo.Spec.Freight != "f2" {
 		t.Errorf("promotion = %+v", promo)
 	}
-
-	resp, out = postJSON(t, portal.URL+"/api/apps/rollout-demo/stages/prod/promote", `{"freight":"f3"}`, true)
-	if resp.StatusCode != http.StatusConflict || !strings.Contains(out["error"], "not available") {
-		t.Errorf("Kargo's refusal should reach the page: %d %v", resp.StatusCode, out)
+	if !strings.Contains(api.bodies["POST /api/v1/namespaces/rollout-demo/events"], "asked to deploy 1.1.0 to prod") {
+		t.Errorf("no audit event: %v", api.requests)
 	}
-	if resp, _ := postJSON(t, portal.URL+"/api/apps/rollout-demo/stages/prod/promote", `{"freight":"../x"}`, true); resp.StatusCode != http.StatusBadRequest {
-		t.Errorf("invalid freight name: %d", resp.StatusCode)
+
+	// 1.2.0 is not cleared for prod: the server refuses without asking the pipeline.
+	before := len(api.requests)
+	resp, out = postJSON(t, portal.URL+"/api/apps/rollout-demo/envs/prod/deploy", `{"version":"1.2.0"}`, true)
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(out["error"], "cannot be deployed to prod yet") {
+		t.Errorf("uncleared version: %d %v", resp.StatusCode, out)
+	}
+	for _, r := range api.requests[before:] {
+		if strings.HasPrefix(r, "POST") {
+			t.Errorf("an uncleared version reached the pipeline: %s", r)
+		}
+	}
+	if resp, _ := postJSON(t, portal.URL+"/api/apps/rollout-demo/envs/prod/deploy", `{"version":"../x"}`, true); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("invalid version: %d", resp.StatusCode)
 	}
 }
 
 func TestConfigValidation(t *testing.T) {
 	dir := t.TempDir()
+	env := `"environments":[{"name":"s","namespace":"n","rollout":"r"}]`
 	for name, body := range map[string]string{
-		"empty":   `{"apps":[]}`,
-		"unknown": `{"apps":[{"name":"a","project":"p","stages":[{"name":"s","namespace":"n","rollout":"r"}]}],"extra":1}`,
-		"badname": `{"apps":[{"name":"A B","project":"p","stages":[{"name":"s","namespace":"n","rollout":"r"}]}]}`,
+		"empty":      `{"apps":[]}`,
+		"unknown":    `{"apps":[{"name":"a","project":"p",` + env + `}],"extra":1}`,
+		"badname":    `{"apps":[{"name":"A B","project":"p",` + env + `}]}`,
+		"badformat":  `{"apps":[{"name":"a","project":"p","metrics":{"m":{"label":"M","format":"bytes"}},` + env + `}]}`,
+		"badrepo":    `{"apps":[{"name":"a","project":"p","repo":"no-slash",` + env + `}]}`,
+		"escapepath": `{"apps":[{"name":"a","project":"p","repo":"o/r","sourcePath":"../x",` + env + `}]}`,
 	} {
 		p := filepath.Join(dir, name)
 		_ = os.WriteFile(p, []byte(body), 0o600)
@@ -462,20 +373,61 @@ func TestConfigValidation(t *testing.T) {
 			t.Errorf("%s config accepted", name)
 		}
 	}
+	good := filepath.Join(dir, "good")
+	_ = os.WriteFile(good, []byte(`{"apps":[{"name":"a","project":"p","repo":"o/r","sourcePath":"images/a","image":"ghcr.io/o/a",
+	  "metrics":{"m":{"label":"M","format":"percent"}},`+env+`}]}`), 0o600)
+	if _, err := loadConfig(good); err != nil {
+		t.Errorf("valid config refused: %v", err)
+	}
 }
 
-func TestStaticPage(t *testing.T) {
-	portal, _ := newTestServer(t)
-	resp, err := http.Get(portal.URL + "/")
+// The shipped config must load, so a bad edit fails here and not in the pod.
+func TestShippedConfigLoads(t *testing.T) {
+	cfg, err := loadConfig("../../platform/rollout-portal/config.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != 200 || !strings.Contains(string(body), "Rollout portal") {
-		t.Fatalf("index: %d", resp.StatusCode)
+	app := cfg.Apps[0]
+	if app.Metrics["success-rate"].Format != "percent" || app.Metrics["p95-latency"].Format != "milliseconds" {
+		t.Errorf("metrics = %+v", app.Metrics)
 	}
-	if !strings.Contains(resp.Header.Get("Content-Security-Policy"), "default-src 'self'") {
-		t.Error("missing CSP")
+}
+
+// Intent: "No Kargo words" and "no dark-mode block, no theme switch".
+func TestStaticPageHasNoPipelineWordsOrThemeSwitch(t *testing.T) {
+	portal, _ := newTestServer(t)
+	for _, path := range []string{"/", "/app.css", "/app.js"} {
+		resp, err := http.Get(portal.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != 200 {
+			t.Fatalf("%s: %d", path, resp.StatusCode)
+		}
+		text := strings.ToLower(string(body))
+		for _, word := range []string{"kargo", "warehouse", "freight", "prefers-color-scheme", "color-scheme: dark"} {
+			if strings.Contains(text, word) {
+				t.Errorf("%s contains %q", path, word)
+			}
+		}
+		if path == "/" && !strings.Contains(resp.Header.Get("Content-Security-Policy"), "default-src 'self'") {
+			t.Error("missing CSP")
+		}
+	}
+}
+
+func TestFontsAreBundled(t *testing.T) {
+	portal, _ := newTestServer(t)
+	for _, f := range []string{"SpaceGrotesk-wght.ttf", "JetBrainsMono-wght.ttf", "OFL.txt"} {
+		resp, err := http.Get(portal.URL + "/fonts/" + f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 200 {
+			t.Errorf("/fonts/%s: %d", f, resp.StatusCode)
+		}
 	}
 }

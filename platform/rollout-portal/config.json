@@ -1,11 +1,17 @@
 {
-  "kargoURL": "https://kargo.kleinsorge.dev",
   "argocdURL": "https://argocd.kleinsorge.dev",
   "apps": [
     {
       "name": "rollout-demo",
       "project": "kargo-rollout-demo",
-      "stages": [
+      "repo": "joekleinsorge/freshlab",
+      "sourcePath": "images/rollout-demo",
+      "image": "ghcr.io/joekleinsorge/rollout-demo",
+      "metrics": {
+        "success-rate": {"label": "Success rate", "format": "percent"},
+        "p95-latency": {"label": "p95 latency", "format": "milliseconds"}
+      },
+      "environments": [
         {
           "name": "dev",
           "namespace": "rollout-demo-dev",

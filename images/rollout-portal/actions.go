@@ -93,9 +93,10 @@ func planAction(action RolloutAction, ro *Rollout) (Patches, error) {
 			return refuse("only canary rollouts have steps")
 		}
 		idx, steps := stepIndex(ro), len(ro.Spec.Strategy.Canary.Steps)
-		if idx < steps {
-			idx++
+		if idx >= steps {
+			return refuse("the rollout is on its last step")
 		}
+		idx++
 		p := Patches{Status: map[string]any{"status": map[string]any{"pauseConditions": nil, "currentStepIndex": idx}}}
 		unpause(&p)
 		return p, nil
