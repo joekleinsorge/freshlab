@@ -17,6 +17,12 @@ kind: ConfigMap
 metadata:
   name: freshlab-storage-maintenance
   namespace: {{ .Release.Namespace }}
+  annotations:
+    # Reloader runs with autoReloadAll. When this ConfigMap is created, changed
+    # or deleted, it starts a Job from each CronJob that mounts it, and deletes
+    # and recreates each Job that mounts it, finished ones included. That ran
+    # an unscheduled trim on 2026-12-21. Only the schedules may start these.
+    reloader.stakater.com/ignore: "true"
 data:
   storage-maintenance.py: |
 {{ .Files.Get "files/storage-maintenance.py" | indent 4 }}
@@ -31,12 +37,15 @@ kind: CronJob
 metadata:
   name: {{ $job.name }}
   namespace: {{ $.Release.Namespace }}
-  {{- if eq $job.action "trim" }}
   annotations:
+    # The CronJob and every Job it creates also stay out of Reloader for any
+    # other ConfigMap or Secret they come to mount.
+    reloader.stakater.com/auto: "false"
+    {{- if eq $job.action "trim" }}
     # Adopt the generated CronJob before its old wave-zero owner is pruned.
     argocd.argoproj.io/sync-wave: "-1"
     argocd.argoproj.io/sync-options: Replace=true
-  {{- end }}
+    {{- end }}
 spec:
   schedule: {{ $job.schedule | quote }}
   timeZone: Etc/UTC
@@ -46,6 +55,9 @@ spec:
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 1
   jobTemplate:
+    metadata:
+      annotations:
+        reloader.stakater.com/auto: "false"
     spec:
       activeDeadlineSeconds: {{ $job.deadline }}
       backoffLimit: 0
