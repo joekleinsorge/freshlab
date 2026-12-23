@@ -488,6 +488,18 @@ and regenerates GRUB.
   Job template carry `reloader.stakater.com/auto: "false"`.
   `test/health/config_test.rb` fails without either. Prove Reloader behaviour
   in an isolated cluster, never by changing the live ConfigMap.
+- Both Jobs retry a Kubernetes API answer of 429 up to five times, waiting
+  1, 2, 4, 8 and 16 seconds or the server's longer `Retry-After` (at most 30),
+  and log each retry with the server's message. Only the controller-manager
+  leader's API server builds every resource cache at start. The others build
+  the cache for a Longhorn resource on the first request for it and answer
+  `429 storage is (re)initializing` until it is full. On 2026-12-22 at 18:45
+  UTC that failed a cleanup run, the first to list snapshots through metal1's
+  API server since its 10:14 restart. There was no flow-control rejection.
+  Expect a retry line after any API server restart. Retries that use up all
+  five point at flow control instead, so read
+  `apiserver_flowcontrol_rejected_requests_total` in Prometheus. Other errors,
+  including 5xx answers and refused connections, still fail the run.
 - After reconciliation, confirm all managers use 1.13.1 and the trim
   CronJob has the Freshlab job template and no Longhorn owner reference. The
   old Longhorn RecurringJob of the same name must be absent. Watch etcd and
