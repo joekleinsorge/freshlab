@@ -87,6 +87,14 @@ metadata:
   name: freshlab-gateway-infrastructure
   namespace: istio-system
 data:
+  # Local keeps the client address: forwarding to a pod on another node would
+  # SNAT it to a node address and the home-only AuthorizationPolicies would
+  # refuse it. Cilium L2 announcements ignore endpoints, so the lease holder
+  # must always run a gateway pod; the dedicated CiliumL2AnnouncementPolicy
+  # (metal/roles/cilium) limits the lease to the nodes pinned below.
+  service: |
+    spec:
+      externalTrafficPolicy: Local
   deployment: |
     spec:
       # Two gateway pods provide continuity during a node restart or a
@@ -98,7 +106,9 @@ data:
       strategy:
         type: RollingUpdate
         rollingUpdate:
-          maxSurge: 1
+          # Both eligible nodes already hold a pod, so a surge pod could not
+          # schedule anyway.
+          maxSurge: 0
           maxUnavailable: 1
       template:
         spec:
@@ -112,6 +122,15 @@ data:
               value: 100m
               effect: NoSchedule
           affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                  - matchExpressions:
+                      - key: kubernetes.io/hostname
+                        operator: In
+                        values:
+                          - metal2
+                          - metal3
             podAntiAffinity:
               requiredDuringSchedulingIgnoredDuringExecution:
                 - labelSelector:

@@ -9,7 +9,7 @@ import unittest
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/cluster-smoke-test"
 
 class SmokeTest(unittest.TestCase):
-    def run_check(self, failing=False, gateway_failing=False, wait_failed=False):
+    def run_check(self, failing=False, gateway_failing=False, wait_failed=False, outside_home=False):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             kubectl = root / "kubectl"
@@ -31,15 +31,16 @@ elif 'deployments,statefulsets,daemonsets' in args:
  data = [{'kind':'Deployment','metadata':{'namespace':'app','name':'app'},'spec':{'replicas':1},'status':{'readyReplicas':0 if os.getenv('FAIL_CASE') else 1}},
          {'kind':'Deployment','metadata':{'namespace':'tailscale','name':'subnet-router'},'spec':{'replicas':0},'status':{}}]
 elif 'pvc' in args: data = []
-else: data = [{'spec':{'hostnames':['*.kleinsorge.dev','app.kleinsorge.dev','argocd-mcp.kleinsorge.dev']}}]
+else: data = [{'spec':{'hostnames':['*.kleinsorge.dev','app.kleinsorge.dev','argocd-mcp.kleinsorge.dev'] + (['table.kleinsorge.dev'] if os.getenv('OUTSIDE_HOME') else [])}}]
 print(json.dumps(data if isinstance(data, dict) else {'items':data}))
 """)
             curl = root / "curl"
             curl.write_text("""#!/usr/bin/env python3
-import sys
+import os, sys
 url=sys.argv[-1]
 if '*' in url: sys.exit(1)
-print('401' if url.endswith('/mcp') else '200', end='')
+if os.getenv('OUTSIDE_HOME') and 'app.' in url: print('403', end=''); sys.exit(0)
+print('403' if os.getenv('OUTSIDE_HOME') and 'table.' in url else '401' if url.endswith('/mcp') else '200', end='')
 """)
             kubectl.chmod(0o755)
             curl.chmod(0o755)
@@ -51,6 +52,8 @@ print('401' if url.endswith('/mcp') else '200', end='')
                 env["FAIL_CASE"] = "1"
             if gateway_failing:
                 env["GATEWAY_FAIL"] = "1"
+            if outside_home:
+                env["OUTSIDE_HOME"] = "1"
             if wait_failed:
                 env["WAIT_FAILED"] = "1"
             return subprocess.run(["bash", str(SCRIPT)], env=env, text=True, capture_output=True)
@@ -79,6 +82,13 @@ print('401' if url.endswith('/mcp') else '200', end='')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Shared gateway is not Accepted and Programmed", result.stderr)
         self.assertIn("Shared gateway has no Ready generated pod", result.stderr)
+
+    def test_home_only_host_may_answer_403_from_outside_the_home_network(self):
+        # The home-only Long Table host answers 403 to the CI runner, and only that host may.
+        result = self.run_check(outside_home=True)
+        self.assertIn("Checking https://table.kleinsorge.dev/ ... 403", result.stdout)
+        self.assertIn("Checking https://app.kleinsorge.dev/ ... failed (403)", result.stdout)
+        self.assertIn("1 health check(s) failed", result.stderr)
 
 if __name__ == "__main__":
     unittest.main()

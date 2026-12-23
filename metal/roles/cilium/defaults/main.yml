@@ -16,6 +16,19 @@ gateway_api_required_crds:
   - backendtlspolicies
   - tlsroutes
 cilium_additional_load_balancer_pools: []
+# Services announced only from nodes that always run one of their pods. The
+# public gateway uses externalTrafficPolicy Local so it sees real client
+# addresses, and Cilium drops Local traffic on a lease holder without a local
+# pod. These nodes must match the gateway's required node affinity in
+# system/istio-system/templates/gateway.yaml.
+cilium_l2_dedicated_policies:
+  - name: public-gateway
+    serviceLabel:
+      key: gateway.networking.k8s.io/gateway-name
+      value: freshlab
+    nodes:
+      - metal2
+      - metal3
 cilium_bgp:
   enabled: false
   nodeSelector:
