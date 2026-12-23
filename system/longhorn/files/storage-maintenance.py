@@ -5,6 +5,7 @@ import json
 import os
 import re
 import ssl
+import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -20,6 +21,13 @@ ENGINE_IMAGE = re.compile(r'(?:docker.io/)?longhornio/longhorn-engine:v(\d+)\.(\
 MIN_ENGINE = (1, 13, 1)
 TRIM_LABELS = ('recurring-job-group.longhorn.io/default',
                'recurring-job.longhorn.io/freshlab-filesystem-trim')
+# Seconds to wait before each retry of a request the API server answered with 429.
+# An API server builds its cache of a resource on the first request for it after
+# starting, and answers 429 until the cache is full; that failed a cleanup run on
+# 2026-12-22. Flow control also answers 429 under load. The 31 s total fits inside
+# the cleanup Job's 600 s deadline, and a longer Retry-After from the server wins.
+RETRY_DELAYS = (1, 2, 4, 8, 16)
+MAX_RETRY_AFTER = 30
 
 
 class Kubernetes:
@@ -29,15 +37,27 @@ class Kubernetes:
         self.tls = ssl.create_default_context(cafile=str(ACCOUNT / 'ca.crt'))
 
     def request(self, path, patch=None):
-        request = Request(self.base + path)
-        request.add_header('Authorization', 'Bearer ' + (ACCOUNT / 'token').read_text().strip())
-        request.add_header('Accept', 'application/json')
-        if patch is not None:
-            request.method = 'PATCH'
-            request.data = json.dumps(patch).encode()
-            request.add_header('Content-Type', 'application/json-patch+json')
-        with urlopen(request, timeout=20, context=self.tls) as response:
-            return json.load(response)
+        for attempt, delay in enumerate(RETRY_DELAYS + (None,), 1):
+            request = Request(self.base + path)
+            request.add_header('Authorization', 'Bearer ' + (ACCOUNT / 'token').read_text().strip())
+            request.add_header('Accept', 'application/json')
+            if patch is not None:
+                request.method = 'PATCH'
+                request.data = json.dumps(patch).encode()
+                request.add_header('Content-Type', 'application/json-patch+json')
+            try:
+                with urlopen(request, timeout=20, context=self.tls) as response:
+                    return json.load(response)
+            except HTTPError as error:
+                # A 429 means the API server did not run the request, so a patch is safe
+                # to resend; its resourceVersion test still rejects a stale one.
+                if error.code != 429 or delay is None:
+                    raise
+                delay = max(delay, retry_after(error))
+                print(f'Retrying {request.get_method()} {path} in {delay}s '
+                      f'({attempt} of {len(RETRY_DELAYS)}): {status_message(error)}')
+                error.close()
+                time.sleep(delay)
 
     def path(self, resource, name=''):
         return f'/apis/longhorn.io/v1beta2/namespaces/{self.namespace}/{resource}' + (
@@ -59,6 +79,20 @@ class Kubernetes:
 
     def pv(self, name):
         return self.request('/api/v1/persistentvolumes/' + quote(name, safe=''))
+
+
+def retry_after(error):
+    try:
+        return min(int(error.headers.get('Retry-After', 0)), MAX_RETRY_AFTER)
+    except ValueError:
+        return 0
+
+
+def status_message(error):
+    try:
+        return json.load(error).get('message') or f'HTTP {error.code}'
+    except (AttributeError, OSError, ValueError):
+        return f'HTTP {error.code}'
 
 
 def by_name(items):
