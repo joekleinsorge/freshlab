@@ -2,17 +2,17 @@
 
 The app runs at `https://table.kleinsorge.dev`. The shared gateway excludes this hostname from public DNS and denies requests outside the configured home network. The app uses the local speech service and stores its library, journal, and audio cache on the `long-table-data` Longhorn claim.
 
-The table and speech images are built from the merged `long-table` default branch. `deployment.yaml` names the table image by its full revision tag, `e7e9d11620e6f995f4b9d193b67b6b8763ee3b9d`, and `speech.yaml` names the speech image by `391174f5e35fa733289ed7aa59635ba3ec99cbd7`. Each carries its published registry digest beside it, where `scripts/check-image-pinning.sh` reads it. The table reads `CLAUDE_CODE_OAUTH_TOKEN` from the SOPS-managed `long-table-claude-token` Secret. No client bundle or served file contains that value.
+The table and speech images are built from the merged `long-table` default branch. `deployment.yaml` names the table image and `speech.yaml` names the speech image, each by the full `long-table` commit id it was built from, with its published registry digest beside it, where `scripts/check-image-pinning.sh` reads it. Read the deployed builds from those manifests. The table reads `CLAUDE_CODE_OAUTH_TOKEN` from the SOPS-managed `long-table-claude-token` Secret. No client bundle or served file contains that value.
 
 ## Speech memory
 
-The speech service loads Kokoro on its first speech request and faster-whisper on its first transcription, then keeps both loaded. A local run of the pinned revision used 86 MiB idle, about 1.5 GiB after speech, about 3.2 GiB once transcription had loaded, and 4.2 GiB at peak with speech and transcription at once. It never reached the 5Gi limit.
+The speech service loads Kokoro on its first speech request and faster-whisper on its first transcription, then keeps both loaded. A local run of speech build `391174f5e35fa733289ed7aa59635ba3ec99cbd7` used 86 MiB idle, about 1.5 GiB after speech, about 3.2 GiB once transcription had loaded, and 4.2 GiB at peak with speech and transcription at once. It never reached the 5Gi limit.
 
 Its 2Gi request is below the fully loaded figure because no voter had 3Gi of unreserved memory while metal0 is out of the cluster. Only metal3 had room. With both models loaded, the service can bring a voter near the kubelet's 2Gi soft-eviction threshold. The kubelet then evicts the pod furthest over its request, which is likely this one. The Deployment replaces it, and it reloads its models on the next request. Raise the request to about 3.5Gi once the voter memory upgrade in [ADR 0002](../../docs/adr/0002-stage-control-plane-memory-upgrades.md) gives a voter room for it.
 
 ## Redeploy
 
-1. Update the image digest in `deployment.yaml` or `speech.yaml` after publishing the image.
+1. Update the image's commit id tag and digest in `deployment.yaml` or `speech.yaml` after publishing the image.
 2. Review the rendered app with `kustomize build apps/long-table` and validate the manifests.
 3. Merge the change and let Argo CD reconcile the `long-table` application.
 4. Check the Deployment and both containers become Ready, then open the HTTPS page from the home network.
