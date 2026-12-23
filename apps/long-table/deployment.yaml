@@ -36,7 +36,7 @@ spec:
                     values: [metal0]
       containers:
         - name: app
-          image: ghcr.io/joekleinsorge/long-table:391174f5e35fa733289ed7aa59635ba3ec99cbd7@sha256:6f2068c70d23737cc3d572eda1344dfe62afd7a93126f7bc24c6664ee63ce351
+          image: ghcr.io/joekleinsorge/long-table:e7e9d11620e6f995f4b9d193b67b6b8763ee3b9d@sha256:4f372b6e0232e59ea45b90adc87ac6887c9076f46ef91fee1b9b0b0231ca0d04
           ports:
             - {name: http, containerPort: 3000, protocol: TCP}
           env:
