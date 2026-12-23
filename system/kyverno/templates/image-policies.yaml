@@ -62,7 +62,20 @@ spec:
               subjectRegExp: '^https://github\.com/joekleinsorge/.*'
         ctlog:
           url: https://rekor.sigstore.dev
+    # OpenFI's image is signed with a one-time local key (FIRE-28), so this key is trusted only for the digest-pinned OpenFI reference.
+    - name: openfi
+      cosign:
+        key:
+          data: |
+            -----BEGIN PUBLIC KEY-----
+            MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEtHIu27IkdE1JO0WZqvZ+RadT4f0r
+            4cEbwccZwEtiXDid1DKFMfWizSJP19AbL/yRxjs+GAOT15ZPRA7HOAiRow==
+            -----END PUBLIC KEY-----
   validations:
-    - message: Freshlab images must carry a GitHub Actions keyless signature.
+    - message: Freshlab images must carry a GitHub Actions keyless signature, except OpenFI's pinned image, which carries its signature from the OpenFI key.
       expression: >-
-        images.containers.map(image, verifyImageSignatures(image, [attestors.github])).all(e, e > 0)
+        images.containers.map(image,
+          image.startsWith('ghcr.io/joekleinsorge/openfi@')
+            ? verifyImageSignatures(image, [attestors.openfi])
+            : verifyImageSignatures(image, [attestors.github])
+        ).all(e, e > 0)
