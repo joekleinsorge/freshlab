@@ -32,6 +32,11 @@ The built-in Dex administrator belongs to `freshlab-admins`; Argo CD maps that
 group to the admin role while all other authenticated users are read-only.
 Argo Workflows uses the same group for its administrative service account.
 
+Kargo's UI runs OIDC discovery and its PKCE token exchange from the browser,
+so its origin is listed in Dex's `web.allowedOrigins`. Add any other client
+that talks to Dex from the browser there too; without it the browser blocks
+the request and sign-in fails before the Dex login page appears.
+
 Keep the Argo CD local administrator enabled as break-glass access until an
 interactive OIDC login to both Argo CD and Argo Workflows has been verified.
 After that verification, set `argo-cd.configs.cm.admin.enabled: false`.
