@@ -21,6 +21,9 @@ spec:
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
+      # Jellyfin's default server name is the host name. A fixed one keeps the
+      # name clients list from changing with every new pod.
+      hostname: jellyfin
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
