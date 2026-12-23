@@ -9,6 +9,12 @@ dex:
         inCluster: true
     oauth2:
       skipApprovalScreen: true
+    # Kargo's UI runs OIDC discovery and the PKCE token exchange from the
+    # browser, so Dex must answer its origin with CORS headers. Without this,
+    # Kargo's SSO Login shows "OIDC: Failed to fetch".
+    web:
+      allowedOrigins:
+        - https://kargo.kleinsorge.dev
     # Keep OIDC refresh tokens valid long enough that the configured clients
     # do not force an interactive login during normal day-to-day use.
     expiry:

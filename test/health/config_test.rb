@@ -370,6 +370,15 @@ check(bootstrap_namespaces.any? { |n| n["kind"] == "Namespace" && n.dig("metadat
       "freshlab-secrets must own the kargo-rollout-demo namespace that holds its Git credentials")
 puts "Rollout demo canary and Kargo pipeline checks passed."
 
+# Kargo's UI fetches Dex discovery and exchanges its PKCE code from the
+# browser. Without a CORS origin for it, SSO Login fails with "OIDC: Failed to
+# fetch".
+kargo_ui_origin = "https://#{YAML.load_file('system/kargo/values.yaml').dig('kargo', 'api', 'host')}"
+dex_config_secret = render("platform/dex").find { |d| d["kind"] == "Secret" && d.dig("data", "config.yaml") }
+dex_config = YAML.safe_load(dex_config_secret.dig("data", "config.yaml").unpack1("m"))
+check(dex_config.dig("web", "allowedOrigins").to_a.include?(kargo_ui_origin),
+      "Dex must allow CORS from the Kargo UI at #{kargo_ui_origin} or Kargo SSO cannot reach Dex")
+
 # The rollout portal acts on Rollouts and creates Kargo Promotions with no
 # login (by choice, like the Rollouts dashboard), so its rights and network
 # exposure must stay narrow.
