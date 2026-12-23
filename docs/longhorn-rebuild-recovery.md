@@ -38,3 +38,38 @@ cluster and 40-endpoint smoke test passed after recovery.
 Manager startup additionally reported that numeric `engine-replica-timeout`
 values could not be parsed into the expected map of strings. Helm values now
 quote the existing 20-second values so the intended setting can be applied.
+
+## Replica auto-balance is disabled
+
+Longhorn's global `replica-auto-balance` setting is `disabled` (NODE-007 in
+the [hardware log](hardware-and-cluster-issues.md)). In Longhorn 1.13.1,
+auto-balance counts a copy as present only if its node is ready and
+schedulable. A copy on a node that is briefly not ready, unschedulable or
+missing its manager pod counted as missing, so auto-balance built a new copy
+at once without the 600-second replenishment wait. When the node returned, it
+deleted the copy on the fuller disk. On 2026-12-22 every brief drop started a
+round of full-size rebuilds. Their writes knocked metal1 NotReady, which
+started the next round.
+
+Longhorn still repairs redundancy without auto-balance:
+
+- A copy that fails, for example because its node is gone, is replaced after
+  the 600-second wait. If the node returns first, Longhorn reuses that copy and
+  fast rebuild copies only the changed data.
+- Raising a volume's replica count adds copies.
+- Requesting eviction of a node or disk moves its copies and then removes them.
+
+It no longer rebalances on its own:
+
+- A node or disk that returns empty, or a new one, gets copies only from new
+  volumes and from replacements of failed copies.
+- After a volume's replica count is lowered, its surplus healthy copies stay.
+
+To rebalance one volume, first check that all voters are Ready and have been
+stable for at least 30 minutes, and that no rebuild is running. Then set that
+volume's `spec.replicaAutoBalance` to `best-effort`. Wait for the new copy to
+be healthy and the surplus copy to be gone, and set the field back to
+`ignored`. Work on one volume at a time, and watch etcd slow WAL fsyncs and
+NVMe temperature on the receiving node. Stop at once if a voter goes NotReady.
+This is a temporary recovery operation; Git keeps the global setting
+disabled.

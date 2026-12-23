@@ -523,7 +523,8 @@ and regenerates GRUB.
   10:10–11:11, and removed the second as surplus. metal1 went NotReady
   07:52–08:00 and 10:15–10:18 without rebooting. It logged up to about 68
   slow etcd WAL fdatasyncs in 15 minutes, and its NVMe reached 86 °C. The
-  cause of those stalls is being investigated separately.
+  [auto-balance rebuild loop](#longhorn-auto-balance-rebuild-loop-2026-12-22-utc)
+  entry records the cause of those stalls.
   `freshlab_etcd_slow_wal_fsync_events` counts the last two minutes and is
   collected and scraped each minute, so `sum_over_time` counts each event
   about twice: that 15-minute peak summed to 136. Use `max_over_time` to
@@ -582,3 +583,44 @@ and regenerates GRUB.
 - The 15:15 sample, the first after the refresh, reported only the stale
   Plex configuration backup. The claim then had two healthy RW replicas, on
   metal1 and metal2.
+
+### Longhorn auto-balance rebuild loop, 2026-12-22 UTC
+
+- Impact: from 06:04 to 11:11, Longhorn built and then deleted copies of
+  about 20 healthy volumes. Frigate's 113 GiB interim volume was copied onto
+  metal1 twice. metal1 went NotReady at 07:51-08:00 and 10:15-10:18 while
+  writing those copies. Prometheus and the retained k3s journals were the
+  sources; Loki only held data from 10:06.
+- Cause: each new copy appeared within a minute of a Longhorn node going
+  briefly not ready or unschedulable. Longhorn 1.13.1's auto-balance counts
+  only copies on ready, schedulable nodes. It treated the other copies as
+  missing and rebuilt them at once, without the 600-second replenishment
+  wait. Its 3-minute manager-down tolerance did not apply because the copies
+  were already unknown. When the node returned, auto-balance deleted the copy
+  on the fuller disk. The rebuild writes caused the next NotReady.
+- Stall: during both metal1 rebuilds its P300 held at 77.85 °C. It wrote
+  16-50 MB/s at 79-97% busy, with 52-63 ms per write. etcd logged WAL
+  fdatasyncs of 1.2-2.1 s. The kubelet's lease updates to the local API
+  server timed out, so the node went NotReady. SMART showed no media errors
+  and no host thermal-management transitions. metal1 still runs with ASPM L1
+  enabled; its configured `pcie_aspm=off` waits for its next boot.
+- Git sets `replicaAutoBalance: disabled`. Argo CD updates the
+  `longhorn-default-setting` ConfigMap, and Longhorn applies it to the live
+  setting without restarting anything. No volume, replica, PVC or backup
+  changes. Before the change, no volume had a surplus copy, two copies on
+  one node or a rebuild in progress, so nothing waits to be rebalanced. The
+  old `frigate-media-restore-20261003` volume keeps its own `best-effort`
+  override; it is detached and faulted, so it cannot rebuild.
+- After reconciliation, confirm the live setting is `disabled`. Over the
+  next day, expect no new copy unless a copy failed and stayed failed for 10
+  minutes. For a disposable test volume, remove its metal1 copy, then watch
+  metal1's readiness, slow WAL fsyncs and NVMe temperature during the
+  rebuild. Stop the test if a voter goes NotReady, metal1 logs more than 20
+  slow WAL fsyncs in 15 minutes, or its NVMe reaches 75 °C.
+- Remaining risk: a full-size rebuild onto a heatsink-less P300 still heats
+  it to about 78 °C and slows its writes. Heatsinks (HW-007), separate
+  Longhorn disks (ADR 0001) and activating metal1's ASPM change remain the
+  fixes. Rebalancing after a node returns is now manual; follow
+  [Longhorn replica rebuild recovery](../longhorn-rebuild-recovery.md#replica-auto-balance-is-disabled).
+- Rollback: restore `replicaAutoBalance: best-effort` in Git only with all
+  voters stable. The loop returns with the next brief node drop.
