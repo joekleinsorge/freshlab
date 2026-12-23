@@ -392,6 +392,7 @@ kube-prometheus-stack:
                 - https://frigate.kleinsorge.dev
                 - https://monitoring.kleinsorge.dev
                 - https://home.kleinsorge.dev
+                - https://jellyfin.kleinsorge.dev/health
                 - https://kindle-weather.kleinsorge.dev
                 - https://photos.kleinsorge.dev
                 - https://plex.kleinsorge.dev/identity
