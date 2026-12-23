@@ -449,6 +449,30 @@ and regenerates GRUB.
   for the first installation. Hold voter power work until the preflight
   passes. No purchase, shutdown, or installation has been made for this stage.
 
+### First memory install window, 2026-12-22 UTC
+
+- All three voters were Ready and etcd was ready. The live check failed each
+  voter loss at 26.3 GiB requested against 15.8 GiB, including a Pending
+  3 GiB Plex backup mover. CPU also failed at 11.76 against 11.20 cores.
+  Two Longhorn v1.13.0 instance managers, one on metal2 and one on metal3,
+  still hosted eight running engines after the move to v1.13.1. Each requests
+  0.84 cores. They leave when those volumes restart on the new managers.
+- A week of Prometheus data shows that trimming requests cannot close the
+  gap. Each workload's weekly peak working set sums to 17.7 GiB, above the
+  15.8 GiB budget.
+- Even with every household app paused, metal1 and metal3 cannot carry
+  metal2's load at the 20% reserve. The operator approved
+  [the first-install plan](../adr/0002-stage-control-plane-memory-upgrades.md#installation-gates-and-acceptance):
+  install on metal2 first, then metal3. For the metal2 install only, pause
+  the household apps except Frigate, MQTT and the Intel GPU plugin, and
+  suspend scheduled backups. That leaves 18.3 GiB requested against 19.7 GiB
+  allocatable. Actual use at 18:42 projected about 19.8 GiB on the two hosts'
+  29.7 GiB.
+- Next: buy the two kits. When they are at hand, prepare the pause change,
+  a no-eviction drain, and a replenishment hold for the window. The hold
+  needs its own approval. No purchase, pause, drain or installation has
+  been made.
+
 ### Longhorn filesystem trim and snapshot tickets, 2026-12-21 UTC
 
 - The weekly job had no successful runs. Its December 19 logs named three
