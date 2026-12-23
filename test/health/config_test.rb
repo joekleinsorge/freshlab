@@ -142,6 +142,18 @@ dedicated_https_routes.each do |route|
         "#{hostnames.join(', ')} shared-gateway route must not change its public DNS record")
 end
 
+# The home-only host must stay out of public DNS and admit only the home LAN on
+# the shared gateway. Comparing against the values file keeps the CIDR in one place.
+long_table_route = YAML.load_file("apps/long-table/route.yaml")
+check(long_table_route.dig("metadata", "annotations", "external-dns.alpha.kubernetes.io/exclude") == "true",
+      "The Long Table route must keep its public DNS exclusion")
+long_table_policy = routes.find { |d| d["kind"] == "AuthorizationPolicy" && d.dig("metadata", "name") == "long-table-home-only" }
+check(long_table_policy&.dig("spec", "action") == "DENY" &&
+      long_table_policy.dig("spec", "selector", "matchLabels") == {"gateway.networking.k8s.io/gateway-name" => "freshlab"} &&
+      long_table_policy.dig("spec", "rules") == [{"from" => [{"source" => {"notIpBlocks" => [values["longTableHomeCIDR"]]}}],
+                                                  "to" => [{"operation" => {"hosts" => ["table.kleinsorge.dev"]}}]}],
+      "The Long Table policy must deny table.kleinsorge.dev from outside longTableHomeCIDR on the freshlab gateway")
+
 root_applicationset = argocd_resources.find { |d| d["kind"] == "ApplicationSet" && d.dig("metadata", "name") == "root" }
 check(root_applicationset&.dig("spec", "syncPolicy", "applicationsSync") == "sync",
       "ApplicationSet must synchronize the full application lifecycle")

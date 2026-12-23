@@ -1,0 +1,19 @@
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: long-table-home-only
+  namespace: istio-system
+spec:
+  selector:
+    matchLabels:
+      gateway.networking.k8s.io/gateway-name: freshlab
+  action: DENY
+  rules:
+    - from:
+        - source:
+            notIpBlocks:
+              - {{ .Values.longTableHomeCIDR | quote }}
+      to:
+        - operation:
+            hosts:
+              - table.kleinsorge.dev

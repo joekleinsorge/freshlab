@@ -1,0 +1,32 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: long-table-ingress
+  namespace: long-table
+spec:
+  podSelector:
+    matchLabels: {app: long-table}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: istio-system
+      ports:
+        - {protocol: TCP, port: 3000}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: long-table-speech-ingress
+  namespace: long-table
+spec:
+  podSelector:
+    matchLabels: {app: long-table-speech}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: long-table}
+      ports:
+        - {protocol: TCP, port: 8000}

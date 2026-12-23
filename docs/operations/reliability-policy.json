@@ -30,6 +30,13 @@
       "max_backup_age_hours": 8
     },
     {
+      "namespace": "long-table",
+      "pvc": "long-table-data",
+      "backup_source": "long-table-data",
+      "min_replicas": 2,
+      "max_backup_age_hours": 8
+    },
+    {
       "namespace": "frigate",
       "pvc": "frigate-config",
       "backup_source": "frigate-config",

@@ -53,6 +53,11 @@ hajimari:
       matchNames:
         - hajimari
     customApps:
+      - group: Thinking
+        apps:
+          - name: The Long Table
+            url: https://table.kleinsorge.dev
+            icon: mdi:table-chair
       - group: Media
         apps:
           - name: Plex
