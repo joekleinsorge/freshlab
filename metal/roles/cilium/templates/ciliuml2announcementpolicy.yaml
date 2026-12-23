@@ -3,5 +3,39 @@ kind: CiliumL2AnnouncementPolicy
 metadata:
   name: default
 spec:
+{% if cilium_l2_dedicated_policies %}
+  # A service owned by a dedicated policy must not also match this one: a node
+  # is eligible for the lease if any policy selects it, so this policy would
+  # let nodes outside the dedicated nodeSelector take the lease.
+  serviceSelector:
+    matchExpressions:
+{% for policy in cilium_l2_dedicated_policies %}
+      - key: {{ policy.serviceLabel.key }}
+        operator: NotIn
+        values:
+          - {{ policy.serviceLabel.value | quote }}
+{% endfor %}
+{% endif %}
   externalIPs: true
   loadBalancerIPs: true
+{% for policy in cilium_l2_dedicated_policies %}
+---
+apiVersion: cilium.io/v2alpha1
+kind: CiliumL2AnnouncementPolicy
+metadata:
+  name: {{ policy.name }}
+spec:
+  serviceSelector:
+    matchLabels:
+      {{ policy.serviceLabel.key }}: {{ policy.serviceLabel.value | quote }}
+  nodeSelector:
+    matchExpressions:
+      - key: kubernetes.io/hostname
+        operator: In
+        values:
+{% for node in policy.nodes %}
+          - {{ node }}
+{% endfor %}
+  externalIPs: true
+  loadBalancerIPs: true
+{% endfor %}

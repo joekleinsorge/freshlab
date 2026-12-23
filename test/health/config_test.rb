@@ -81,6 +81,24 @@ check(gateway_anti_affinity&.any? { |term|
   term["topologyKey"] == "kubernetes.io/hostname" &&
     term.dig("labelSelector", "matchLabels", "gateway.networking.k8s.io/gateway-name") == "freshlab"
 }, "Shared Gateway replicas must be placed on separate nodes")
+# Source of this check: the home-only rule needs the real client address, so the
+# gateway Service is Local; Cilium L2 then drops traffic at a lease holder that
+# has no local gateway pod, so the lease must be limited to the pinned nodes.
+gateway_service = YAML.safe_load(gateway_infrastructure.dig("data", "service"))
+check(gateway_service.dig("spec", "externalTrafficPolicy") == "Local",
+      "Shared Gateway Service must use externalTrafficPolicy Local to keep client addresses")
+pinned_nodes = gateway_deployment.dig("spec", "template", "spec", "affinity", "nodeAffinity",
+                                      "requiredDuringSchedulingIgnoredDuringExecution", "nodeSelectorTerms")
+                                 &.flat_map { |term| term["matchExpressions"] }
+                                 &.find { |expr| expr["key"] == "kubernetes.io/hostname" && expr["operator"] == "In" }
+                                 &.fetch("values")
+l2_defaults = YAML.load_file("metal/roles/cilium/defaults/main.yml")
+l2_gateway_policy = l2_defaults.fetch("cilium_l2_dedicated_policies").find do |policy|
+  policy.dig("serviceLabel", "key") == "gateway.networking.k8s.io/gateway-name" &&
+    policy.dig("serviceLabel", "value") == "freshlab"
+end
+check(pinned_nodes && l2_gateway_policy && l2_gateway_policy.fetch("nodes").sort == pinned_nodes.sort,
+      "Shared Gateway pods must be pinned to exactly the nodes its L2 announcement policy allows")
 gateway_pdb = routes.find { |d| d["kind"] == "PodDisruptionBudget" && d.dig("metadata", "name") == "freshlab-public-gateway" }
 check(gateway_pdb&.dig("spec", "minAvailable") == 1,
       "Shared Gateway must retain one replica during voluntary disruption")
