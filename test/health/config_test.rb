@@ -412,9 +412,9 @@ check(platform_project&.dig("spec", "destinations")&.any? { |d| d["namespace"] =
 
 portal_config = JSON.parse(portal_find.call("ConfigMap", "rollout-portal-config").dig("data", "config.json"))
 portal_config.fetch("apps").each do |app|
-  app.fetch("stages").each do |stage|
+  app.fetch("environments").each do |stage|
     dir = demo_stages.key?(stage["namespace"]) ? "apps/#{stage['namespace']}" : nil
-    check(dir, "Rollout portal stage #{stage['namespace']} has no known manifests to grant access")
+    check(dir, "Rollout portal environment #{stage['namespace']} has no known manifests to grant access")
     rendered = YAML.load_stream(Open3.capture2("kubectl", "kustomize", dir).first).compact
     # Argo CD places namespace-less objects in the stage's namespace; the prod
     # render also holds the Kargo project's Role of the same name.
@@ -428,7 +428,7 @@ portal_config.fetch("apps").each do |app|
   end
   kargo_role = kargo.find { |r| r["kind"] == "Role" && r.dig("metadata", "name") == "rollout-portal" && r.dig("metadata", "namespace") == app["project"] }
   promote_rule = kargo_role&.dig("rules")&.find { |rule| rule["resources"] == ["stages"] }
-  check(promote_rule && promote_rule["verbs"].include?("promote") && promote_rule["resourceNames"].sort == app["stages"].map { |s| s["name"] }.sort,
+  check(promote_rule && promote_rule["verbs"].include?("promote") && promote_rule["resourceNames"].sort == app["environments"].map { |s| s["name"] }.sort,
         "#{app['project']} must let the rollout portal promote exactly its configured Stages")
 end
 puts "Rollout portal exposure and RBAC checks passed."
