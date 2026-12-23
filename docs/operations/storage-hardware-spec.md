@@ -96,9 +96,11 @@ For each selected OptiPlex 3080 Micro, specify **two matched 16 GB DDR4 SO-DIMMs
 260-pin, 1.2 V, non-ECC, unbuffered, and rated for the host's supported speed.
 [Dell specifies two slots and up to 64 GB](https://www.dell.com/support/manuals/en-lv/optiplex-3080-micro/optiplex3080_micro_specs/memory?guid=guid-f806e6f5-3400-4366-90f0-4ca5c3361116&lang=en-us).
 Metal1's recorded configuration has both slots occupied by 8 GB DDR4-2666
-modules. Confirm the exact chassis, supported speed and slots on both selected
-hosts, and verify the supplier's exact part, warranty, stock and delivered
-price before buying. No RAM purchase or installation is recorded. Keep the
+modules. On 2026-12-22 all three voters reported OptiPlex 3080, board 006K82,
+BIOS 2.35.0 and 14.86 GiB of memory. The selected part is the Crucial
+CT2K16G4SFRA32A kit, two 16 GB DDR4-3200 SO-DIMMs, one kit each for metal2 and
+metal3. Confirm the supported speed and slots on both hosts, and verify the
+supplier's exact part, warranty, stock and delivered price before buying. No RAM purchase or installation is recorded. Keep the
 original memory sets available for rollback.
 
 ## Migration and verification
