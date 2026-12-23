@@ -1,18 +1,17 @@
 'use strict';
 (() => {
-  const POLL_MS = 3000;
-  const state = { data: null, app: null, stage: null, busy: false, promoteChoice: {}, toast: null };
-  const $ = (id) => document.getElementById(id);
+  const POLL_MS = 4000;
+  const state = { json: '', data: null, openKeys: new Set(), busy: false, toastTimer: null };
+  const page = document.getElementById('page');
 
-  // h('div', {class: 'x', title: '...'}, child, 'text', ...) — text is always
-  // set as text, never parsed as HTML: every value here comes from the cluster.
+  // h('div', {class: 'x'}, child, 'text', ...): text is always set as text,
+  // never parsed as HTML, because every value comes from the cluster.
   function h(tag, attrs, ...children) {
     const el = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs || {})) {
       if (v === undefined || v === null || v === false) continue;
       if (k === 'class') el.className = v;
       else if (k === 'on') for (const [ev, fn] of Object.entries(v)) el.addEventListener(ev, fn);
-      else if (k === 'style') Object.assign(el.style, v);
       else el.setAttribute(k, v === true ? '' : v);
     }
     for (const c of children.flat()) {
@@ -21,283 +20,298 @@
     }
     return el;
   }
+  const svg = (tag, attrs) => {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    return el;
+  };
 
-  const ago = (t) => {
-    if (!t) return '';
+  const dateFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+  const dateTimeFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const clockFmt = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + 's'}`;
+
+  function ago(t) {
     const s = Math.max(0, Math.round((Date.now() - new Date(t)) / 1000));
-    if (s < 60) return s + 's ago';
-    if (s < 3600) return Math.floor(s / 60) + 'm ago';
-    if (s < 86400) return Math.floor(s / 3600) + 'h ago';
-    return Math.floor(s / 86400) + 'd ago';
-  };
-  // Prometheus results arrive as "[0.996]"; show "0.996".
-  const metricValue = (v) => {
-    try {
-      const parsed = JSON.parse(v);
-      const nums = Array.isArray(parsed) ? parsed : [parsed];
-      if (nums.every((n) => typeof n === 'number')) return nums.map((n) => Number(n.toPrecision(3))).join(', ');
-    } catch (e) { /* not JSON: show as is */ }
-    return v;
-  };
-  const clock = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
-
-  function stageStatus(st) {
-    const ro = st.rollout;
-    if (st.errors && st.errors.length && !ro) return ['bad', 'Error'];
-    if (ro && ro.aborted) return ['bad', 'Aborted'];
-    if (ro && ro.inProgress && ro.paused) return ['warn', 'Paused'];
-    if (ro && ro.inProgress) return ['info', 'Canary ' + ro.canaryWeight + '%'];
-    if (st.promoting) return ['info', 'Promoting'];
-    if (ro && ro.phase === 'Degraded') return ['bad', 'Degraded'];
-    if (st.health === 'Unhealthy') return ['bad', 'Unhealthy'];
-    if (st.health === 'Healthy' || (ro && ro.phase === 'Healthy')) return ['ok', 'Healthy'];
-    return ['none', st.health || (ro && ro.phase) || 'Unknown'];
+    if (s < 60) return s + ' s ago';
+    if (s < 3600) return Math.floor(s / 60) + ' min ago';
+    if (s < 86400) return Math.floor(s / 3600) + ' h ago';
+    return Math.floor(s / 86400) + ' d ago';
+  }
+  function countdown(t) {
+    const s = Math.round((new Date(t) - Date.now()) / 1000);
+    if (s <= 0) return 'any moment';
+    return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
   }
 
-  function toast(kind, text) {
-    state.toast = { kind, text, until: Date.now() + 8000 };
-    renderToast();
-  }
-  function renderToast() {
-    const t = state.toast;
-    $('toast').replaceChildren(t && Date.now() < t.until ? h('div', { class: 'banner ' + t.kind }, t.text) : '');
+  function toast(text, bad) {
+    const box = document.getElementById('toast');
+    box.replaceChildren(h('div', { class: 'msg' + (bad ? ' bad' : '') }, text));
+    clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(() => box.replaceChildren(), bad ? 9000 : 4000);
   }
 
-  async function post(path, body) {
+  async function post(url, body) {
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Rollout-Portal': '1' },
+      body: JSON.stringify(body || {}),
+    });
+    const out = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(out.error || resp.statusText);
+    return out;
+  }
+
+  async function run(button, fn, confirmText) {
     if (state.busy) return;
+    if (confirmText && !window.confirm(confirmText)) return;
     state.busy = true;
-    render();
+    button.classList.add('busy');
     try {
-      const res = await fetch(path, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Rollout-Portal': '1' },
-        body: JSON.stringify(body || {}),
-      });
-      const out = await res.json().catch(() => ({}));
-      if (res.ok) toast('ok', out.message || 'Done.');
-      else toast('bad', out.error || ('Request failed: ' + res.status));
-    } catch (e) {
-      toast('bad', 'Request failed: ' + e.message);
+      toast((await fn()).message);
+    } catch (err) {
+      toast(err.message, true);
     } finally {
       state.busy = false;
       await refresh();
     }
   }
 
-  const base = () => '/api/apps/' + encodeURIComponent(state.app) + '/stages/' + encodeURIComponent(state.stage);
-  const act = (action, confirmText) => () => {
-    if (confirmText && !window.confirm(confirmText)) return;
-    post(base() + '/rollout/' + action);
-  };
-  const promote = (freight, label) => {
-    if (!window.confirm(label + '\n\nKargo will commit the change to Git and Argo Rollouts will run the canary.')) return;
-    post(base() + '/promote', { freight: freight.name });
-  };
-
-  function currentApp() {
-    return state.data && state.data.apps.find((a) => a.name === state.app);
+  function actionButton(app, env, a) {
+    const base = `/api/apps/${encodeURIComponent(app.name)}/envs/${encodeURIComponent(env.name)}`;
+    const fn = a.version
+      ? () => post(base + '/deploy', { version: a.version })
+      : () => post(`${base}/rollout/${a.id}`);
+    const btn = h('button', { type: 'button', class: a.danger ? 'danger' : '' }, a.label);
+    btn.addEventListener('click', () => run(btn, fn, a.confirm));
+    return btn;
   }
 
-  function renderPipeline(app) {
-    const nodes = [];
-    const newest = app.freight[0];
-    nodes.push(h('div', { class: 'node' },
-      h('div', { class: 'name' }, h('span', {}, 'Warehouse')),
-      h('div', { class: 'ver' }, newest ? newest.version : '—'),
-      h('div', { class: 'muted', style: { fontSize: '.8rem' } }, newest ? 'newest · ' + ago(newest.discoveredAt) : 'no Freight yet')));
-    for (const st of app.stages) {
-      const [cls, label] = stageStatus(st);
-      const ro = st.rollout;
-      const ver = ro && ro.inProgress && ro.canaryVersion && !ro.aborted
-        ? (ro.stableVersion || '?') + ' → ' + ro.canaryVersion
-        : (st.current ? st.current.version : (ro && ro.stableVersion) || '—');
-      nodes.push(h('span', { class: 'arrow', 'aria-hidden': 'true' }, '→'));
-      nodes.push(h('button', {
-        class: 'node' + (st.name === state.stage ? ' sel' : ''),
-        'aria-pressed': String(st.name === state.stage),
-        on: { click: () => { state.stage = st.name; render(); } },
-      },
-      h('div', { class: 'name' }, h('span', {}, st.name), h('span', { class: 'pill ' + cls }, label)),
-      h('div', { class: 'ver' }, ver),
-      h('div', { class: 'muted', style: { fontSize: '.8rem' } },
-        st.autoPromotion ? (st.autoPromotionHeld ? 'auto-promotion held' : 'auto-promotes') : 'manual promotion')));
-    }
-    $('pipeline').replaceChildren(...nodes);
+  // <details> keeps its open state across the redraw every few seconds.
+  function folded(key, summary, ...body) {
+    const d = h('details', { 'data-key': key }, h('summary', {}, summary), ...body);
+    if (state.openKeys.has(key)) d.open = true;
+    d.addEventListener('toggle', () => (d.open ? state.openKeys.add(key) : state.openKeys.delete(key)));
+    return d;
   }
 
-  function renderSteps(ro) {
-    const items = (ro.steps || []).map((s, i) => {
-      let cls = 'step';
-      const complete = !ro.inProgress && !ro.aborted;
-      if (ro.aborted && i === ro.stepIndex) cls += ' bad';
-      else if (complete || i < ro.stepIndex) cls += ' done';
-      else if (i === ro.stepIndex) cls += ' cur';
-      return h('div', { class: cls, title: s.kind }, s.label);
+  function sparkline(row) {
+    const W = 84, H = 30;
+    const el = svg('svg', { class: 'spark', viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${row.label}, recent readings` });
+    const values = row.points.filter((p) => p.state === 'pass' || p.state === 'fail').map((p) => p.value);
+    const top = Math.max(1e-9, ...values, row.threshold ?? 0) * 1.15;
+    const n = Math.max(row.points.length, 1);
+    const step = W / Math.max(n, 12);
+    const barW = Math.max(2, step - 1.5);
+    row.points.forEach((p, i) => {
+      const x = i * step;
+      const hgt = p.state === 'pass' || p.state === 'fail' ? Math.max(2, (p.value / top) * (H - 2)) : 2;
+      el.append(svg('rect', { class: 'bar ' + p.state, x, y: H - hgt, width: barW, height: hgt, rx: 1 }));
     });
-    let sub = '';
-    if (ro.inProgress && !ro.aborted) {
-      if (ro.paused) sub = 'Paused by a person. Resume to continue.';
-      else if (ro.pauseEndsAt) {
-        const left = Math.max(0, Math.round((new Date(ro.pauseEndsAt) - Date.now()) / 1000));
-        sub = 'Next step in ' + left + 's';
-      } else if (ro.waitingOnStep) sub = 'Waiting for you: skip the step or promote fully to continue.';
-      else sub = 'Step ' + Math.min(ro.stepIndex + 1, ro.steps.length) + ' of ' + ro.steps.length;
-    } else if (!ro.inProgress) sub = 'No canary running. The last rollout finished.';
-    return [h('div', { class: 'steps' }, items), h('p', { class: 'sub' }, sub)];
-  }
-
-  function renderTraffic(ro) {
-    const cw = ro.canaryWeight || 0;
-    const sw = 100 - cw;
-    return [
-      h('div', { class: 'split', role: 'img', 'aria-label': `Stable ${sw}%, canary ${cw}%` },
-        h('div', { style: { background: 'var(--stable)', flexGrow: String(sw) } }, sw >= 12 ? sw + '%' : ''),
-        h('div', { style: { background: 'var(--canary)', flexGrow: String(cw), justifyContent: 'flex-end' } }, cw >= 12 ? cw + '%' : '')),
-      h('div', { class: 'legend' },
-        h('span', {}, 'stable ' + (ro.stableVersion || '?')),
-        h('span', {}, ro.inProgress && ro.canaryVersion ? 'canary ' + ro.canaryVersion : '')),
-    ];
-  }
-
-  function renderAnalysis(ro) {
-    const a = ro.analysis;
-    if (!a) return h('p', { class: 'sub' }, 'No analysis has run for this revision.');
-    const rows = [];
-    for (const m of a.metrics) {
-      const last = m.measurements[m.measurements.length - 1];
-      rows.push(h('span', { title: m.condition || '' }, m.name));
-      rows.push(h('span', { class: 'dots' }, m.measurements.length
-        ? m.measurements.map((x) => h('span', { class: 'dot ' + x.phase, title: `${x.phase} · ${x.value ? metricValue(x.value) : '—'}${x.at ? ' · ' + clock(x.at) : ''}` }))
-        : h('span', { class: 'muted' }, 'waiting for the first measurement')));
-      rows.push(h('span', { class: 'muted' }, last ? (last.value ? metricValue(last.value) : last.phase) : ''));
+    if (row.threshold != null) {
+      const y = H - (row.threshold / top) * (H - 2);
+      el.append(svg('line', { class: 'limit', x1: 0, x2: W, y1: y, y2: y }));
     }
-    return [
-      h('p', { class: 'sub' }, `Analysis ${a.name}: ${a.phase || 'Pending'}${a.message ? ' — ' + a.message : ''}`),
-      h('div', { class: 'metrics' }, rows),
-    ];
+    return el;
   }
 
-  function renderControls(st) {
-    const ro = st.rollout || {};
-    const running = ro.inProgress && !ro.aborted;
-    const b = (label, enabled, onClick, extra) =>
-      h('button', Object.assign({ disabled: !enabled || state.busy, on: { click: onClick } }, extra || {}), label);
-    const controls = [];
-    if (ro.paused) controls.push(b('Resume', true, act('resume')));
-    else controls.push(b('Pause', running, act('pause')));
-    controls.push(b('Skip step', running, act('skip')));
-    controls.push(b('Promote fully', running, act('promote-full', `Send all ${st.name} traffic to ${ro.canaryVersion || 'the canary'} now, skipping the remaining steps?`)));
-    if (ro.aborted) controls.push(b('Retry', true, act('retry', `Retry the canary of ${ro.canaryVersion || 'this revision'} from the first step?`)));
-    else controls.push(b('Abort', running, act('abort', `Abort the canary? All ${st.name} traffic goes back to ${ro.stableVersion || 'stable'}.`), { class: 'danger' }));
+  function checksSection(env) {
+    const c = env.checks;
+    if (!c) return null;
+    const meta = c.live
+      ? 'Live, measuring now'
+      : `Canary of ${c.version}${c.at ? ', ' + dateFmt.format(new Date(c.at)) : ''}`;
+    return h('section', { class: 'section' },
+      h('div', { class: 'section-head' }, h('h4', {}, 'Health checks'), h('span', { class: 'meta' }, meta)),
+      c.rows.map((r) => h('div', { class: 'check' },
+        h('div', {}, h('div', { class: 'name' }, r.label), r.need && h('div', { class: 'need' }, 'needs ' + r.need)),
+        h('div', { class: 'reading ' + r.state }, r.reading),
+        sparkline(r),
+        h('span', { class: 'mark ' + r.state, title: r.state === 'nodata' ? 'No readings yet' : '' },
+          { pass: '✓', fail: '✕', error: '!', nodata: '–' }[r.state] || ''))));
+  }
 
-    controls.push(h('span', { class: 'sep' }));
-    const prev = st.previous;
-    // Kargo runs one Promotion per Stage at a time, and the current one lasts
-    // until the canary finishes. Mid-canary, Abort is the way back.
-    const busyHint = st.promoting ? 'Kargo is still promoting. Abort the canary to return traffic to stable now.' : undefined;
-    controls.push(b(prev ? 'Roll back to ' + prev.version : 'Roll back', !!prev && !st.promoting,
-      () => promote(prev, `Roll ${st.name} back to ${prev.version}?` + (st.autoPromotion ? '\nAuto-promotion will be held until you release it in Kargo.' : '')),
-      { title: busyHint || (prev ? undefined : 'Kargo has no earlier Freight for this stage.') }));
+  function stepTrack(steps, withState) {
+    return h('ol', { class: 'steps' }, steps.map((s) => h('li', { class: [withState ? s.state : '', s.kind === 'pause' ? 'pause' : ''].join(' ') },
+      h('span', { class: 't' }, s.kind === 'setWeight' ? s.label : ''),
+      h('span', { class: 'dot' }),
+      h('span', { class: 't' }, s.kind === 'pause' ? s.label : ''))));
+  }
 
-    const options = st.promotable || [];
-    if (options.length) {
-      const chosen = options.find((f) => f.name === state.promoteChoice[st.name]) || options[0];
-      state.promoteChoice[st.name] = chosen.name;
-      const sel = h('select', { 'aria-label': 'Freight to promote', on: { change: (e) => { state.promoteChoice[st.name] = e.target.value; } } },
-        options.map((f) => h('option', { value: f.name, selected: f.name === chosen.name }, f.version + (f.alias ? ' (' + f.alias + ')' : ''))));
-      controls.push(sel);
-      controls.push(b('Promote', !st.promoting, () => {
-        const f = options.find((x) => x.name === state.promoteChoice[st.name]);
-        if (f) promote(f, `Promote ${f.version} to ${st.name}?`);
-      }, { title: busyHint }));
+  function canaryPanel(app, env) {
+    const c = env.canary;
+    const actions = env.actions.filter((a) => !a.version && a.id !== 'retry');
+    const title = c.failed ? `Canary of ${c.to} stopped` : `Canary of ${c.to}`;
+    let meta = '';
+    if (!c.failed) {
+      meta = `Step ${c.stepNumber} of ${c.stepCount}`;
+      if (c.nextStepAt) meta += ' · next step in ';
+      if (c.waitingOnYou) meta += ' · waiting for you';
     }
-    return h('div', { class: 'controls' }, controls);
+    const metaEl = h('span', { class: 'when' }, meta);
+    if (!c.failed && c.nextStepAt) metaEl.append(h('span', { 'data-until': c.nextStepAt }, countdown(c.nextStepAt)));
+    return h('div', { class: 'panel canary' + (c.failed ? ' failed' : '') },
+      h('div', { class: 'panel-meta' }, h('h3', {}, title), metaEl),
+      env.traffic && env.traffic.length ? [
+        h('div', { class: 'split', role: 'img', 'aria-label': env.traffic.map((t) => `${t.version} ${t.percent}%`).join(', ') },
+          env.traffic.map((t) => {
+            const seg = h('div', { class: 'seg' + (t.canary ? ' canary' : '') });
+            seg.style.width = t.percent + '%';
+            return seg;
+          })),
+        h('div', { class: 'legend' }, env.traffic.map((t) => h('span', {}, h('i', { class: 'dot' + (t.canary ? ' canary' : '') }), `${t.version} · ${t.percent}%`))),
+      ] : null,
+      stepTrack(c.steps, true),
+      actions.length ? h('div', { class: 'buttons' }, actions.map((a) => actionButton(app, env, a))) : null);
   }
 
-  function renderActivity(ro) {
-    if (!ro.events || !ro.events.length) return h('p', { class: 'sub' }, 'No recent events.');
-    return h('div', { class: 'log' }, ro.events.map((e) =>
-      h('div', { class: e.type === 'Warning' ? 'warning' : '' },
-        h('span', { title: new Date(e.time).toString() }, clock(e.time)),
-        h('span', {}, e.reason),
-        h('span', {}, e.message))));
+  function errorPanels(app, env) {
+    const retry = env.actions.filter((a) => a.id === 'retry' || a.id === 'retry-deploy');
+    return env.errors.map((e, i) => h('div', { class: 'panel error' },
+      h('h3', {}, 'Something went wrong'),
+      h('p', {}, e.headline),
+      e.detail && folded(`${env.name}:error:${i}`, 'Show the raw message', h('pre', { class: 'raw' }, e.detail)),
+      i === env.errors.length - 1 && retry.length ? h('div', { class: 'buttons' }, retry.map((a) => actionButton(app, env, a))) : null));
   }
 
-  function renderStage(app) {
-    const st = app.stages.find((s) => s.name === state.stage) || app.stages[0];
-    if (!st) { $('stage').replaceChildren(); return; }
-    state.stage = st.name;
-    const ro = st.rollout;
-    const parts = [];
-    const [cls, label] = stageStatus(st);
-    parts.push(h('div', { class: 'stage-head' },
-      h('h3', {}, st.name), h('span', { class: 'muted' }, st.namespace), h('span', { class: 'pill ' + cls }, label),
-      h('span', { class: 'grow' }),
-      h('span', { class: 'links' },
-        st.url ? h('a', { href: st.url, target: '_blank', rel: 'noopener' }, 'Open app') : '',
-        st.argocdURL ? h('a', { href: st.argocdURL, target: '_blank', rel: 'noopener' }, 'Argo CD') : '')));
-    if (st.errors && st.errors.length) parts.push(h('ul', { class: 'banner bad errors' }, st.errors.map((e) => h('li', {}, e))));
-    if (st.promoting) parts.push(h('div', { class: 'banner info' }, `Kargo is promoting ${st.promoting.version} (${st.promoting.name}).`));
-    else if (st.lastPromotion && /Failed|Errored|Aborted/.test(st.lastPromotion.phase || '')) {
-      parts.push(h('div', { class: 'banner bad' }, `Last promotion of ${st.lastPromotion.version} ${st.lastPromotion.phase.toLowerCase()}${st.lastPromotion.message ? ': ' + st.lastPromotion.message : '.'}`));
+  function envColumn(app, env) {
+    const shown = env.canary && !env.canary.failed ? env.canary.to : env.version;
+    const pods = env.pods.total
+      ? (env.pods.ready === env.pods.total ? plural(env.pods.total, 'pod') : `${env.pods.ready} of ${plural(env.pods.total, 'pod')} ready`)
+      : 'no pods';
+    const idleButtons = env.canary ? [] : env.actions.filter((a) => a.id === 'rollback' || a.id === 'resume' || a.id === 'pause');
+    const col = h('div', { class: 'env' },
+      h('div', { class: 'label' }, env.name),
+      null,
+      h('div', { class: 'version' }, shown, env.canary && !env.canary.failed && h('span', { class: 'tag' }, 'canary')),
+      h('p', { class: 'status' }, h('span', { class: 'state ' + env.status }, env.statusText), ' · ' + pods));
+    col.append(...errorPanels(app, env));
+    if (env.canary) col.append(canaryPanel(app, env));
+    else {
+      col.append(h('p', { class: 'sub' },
+        `All traffic on ${env.version}.`, env.settledAt && ` Last rollout finished ${dateTimeFmt.format(new Date(env.settledAt))}.`));
+      if (idleButtons.length) col.append(h('div', { class: 'buttons' }, idleButtons.map((a) => actionButton(app, env, a))));
     }
-    if (ro && ro.aborted) parts.push(h('div', { class: 'banner bad' }, `Canary aborted. All traffic is on ${ro.stableVersion || 'stable'}.${ro.message ? ' ' + ro.message : ''}`));
-    if (st.autoPromotionHeld) parts.push(h('div', { class: 'banner warn' }, 'Auto-promotion is held because a person chose this Freight. Release the hold in Kargo to resume it.'));
-
-    if (ro) {
-      parts.push(h('h2', {}, 'Canary steps'), renderSteps(ro));
-      parts.push(h('h2', {}, 'Traffic'), renderTraffic(ro));
-      parts.push(h('h2', {}, 'Health checks'), renderAnalysis(ro));
+    const checks = checksSection(env);
+    if (checks) col.append(checks);
+    if (env.nextCanary) {
+      col.append(h('section', { class: 'section' },
+        h('div', { class: 'section-head' }, h('h4', {}, 'Next canary'), h('span', { class: 'meta' }, env.nextCanary.summary)),
+        stepTrack(env.nextCanary.steps, false)));
     }
-    parts.push(h('h2', {}, 'Controls'), renderControls(st));
-    if (ro) parts.push(h('h2', {}, 'Activity'), renderActivity(ro));
-    $('stage').replaceChildren(...parts.flat());
+    if (env.activity.length && (env.canary || env.errors.length)) {
+      col.append(h('section', { class: 'section' },
+        h('div', { class: 'section-head' }, h('h4', {}, 'Activity')),
+        h('ul', { class: 'activity' }, env.activity.map((e) => h('li', {}, h('span', { class: 'when' }, ago(e.time)), h('span', {}, e.message))))));
+    }
+    const links = [env.url && h('a', { href: env.url, target: '_blank', rel: 'noopener' }, `Open ${env.name} app ↗`),
+      env.argocdURL && h('a', { href: env.argocdURL, target: '_blank', rel: 'noopener' }, 'Argo CD ↗')].filter(Boolean);
+    if (links.length) col.append(h('div', { class: 'links' }, links));
+    return col;
   }
 
-  function renderFreight(app) {
-    $('freight').replaceChildren(...(app.freight.length ? app.freight.map((f) => h('tr', {},
-      h('td', {}, f.version), h('td', { class: 'muted' }, f.alias),
-      h('td', { class: 'muted', title: f.discoveredAt ? new Date(f.discoveredAt).toString() : '' }, ago(f.discoveredAt)),
-      h('td', {}, (f.verifiedIn || []).join(', ') || '—'),
-      h('td', {}, (f.currentlyIn || []).join(', ') || '—'))) : [h('tr', {}, h('td', { colspan: '5', class: 'muted' }, 'No Freight yet.'))]));
+  function linkColumn(app, link, from, to) {
+    const col = h('div', { class: 'link' }, h('div', { class: 'label' }, 'What changed'), null);
+    const c = link.changes;
+    if (link.same) {
+      col.append(h('div', { class: 'version nothing' }, 'Nothing'),
+        h('p', { class: 'sub' }, `${from.name} and ${to.name} both run ${from.version}.`));
+    } else if (c) {
+      const n = c.commits.length;
+      col.append(h('div', { class: 'version nothing' }, c.error ? 'Unknown' : n === 0 ? 'No app changes' : plural(n, 'change')),
+        h('p', { class: 'sub' }, `from ${to.name}'s ${to.version} to ${from.name}'s ${from.canary ? from.canary.to : from.version}`));
+      if (c.error) {
+        col.append(h('div', { class: 'panel error' }, h('p', {}, c.error.headline),
+          c.error.detail && folded(`${from.name}:changes`, 'Show the raw message', h('pre', { class: 'raw' }, c.error.detail)),
+          c.compareURL && h('p', {}, h('a', { href: c.compareURL, target: '_blank', rel: 'noopener' }, 'See the comparison on GitHub ↗'))));
+      }
+      c.commits.slice(0, 8).forEach((cm) => col.append(h('div', { class: 'commit' },
+        h('span', { class: 'subject' }, cm.subject),
+        h('span', { class: 'meta' }, h('a', { href: cm.url, target: '_blank', rel: 'noopener' }, cm.sha), ' · ' + dateFmt.format(new Date(cm.date))))));
+      if (n > 8 && c.compareURL) col.append(h('p', { class: 'more' }, h('a', { href: c.compareURL, target: '_blank', rel: 'noopener' }, `and ${n - 8} more ↗`)));
+    }
+    if (link.hint) col.append(h('p', { class: 'sub' }, link.hint));
+    return col;
+  }
+
+  function railCell(env) {
+    return h('div', { class: 'rail-cell' }, h('i', { class: 'node ' + env.status }));
+  }
+
+  function railLink(app, link, to) {
+    const cell = h('div', { class: 'rail-cell' });
+    if (link.promote) {
+      const btn = h('button', { type: 'button', class: 'pill' }, link.promote.label);
+      btn.addEventListener('click', () => run(btn,
+        () => post(`/api/apps/${encodeURIComponent(app.name)}/envs/${encodeURIComponent(to.name)}/deploy`, { version: link.promote.version }),
+        `Promote ${link.promote.version} to ${to.name}?`));
+      cell.append(btn);
+    } else {
+      cell.append(h('span', { class: 'pill' }, link.hint ? 'Not ready to promote' : 'Nothing to promote'));
+    }
+    return cell;
+  }
+
+  function appSection(app) {
+    // Environments and the links between them alternate across one grid.
+    const n = app.envs.length;
+    const grid = h('div', { class: 'grid' });
+    grid.style.gridTemplateColumns = app.envs.map((_, i) => (i + 1 < n ? 'minmax(0, 1fr) minmax(0, .85fr)' : 'minmax(0, 1fr)')).join(' ');
+    const railRow = h('div', { class: 'rail' }, h('div', { class: 'rail-line' }));
+    const rail = h('div', { class: 'grid rail-grid' });
+    rail.style.gridTemplateColumns = grid.style.gridTemplateColumns;
+    app.envs.forEach((env, i) => {
+      rail.append(railCell(env));
+      if (i < n - 1) rail.append(railLink(app, app.links[i], app.envs[i + 1]));
+    });
+    railRow.append(rail);
+
+    // Labels and versions sit under the line, one cell per column.
+    app.envs.forEach((env, i) => {
+      grid.append(envColumn(app, env));
+      if (i < n - 1) grid.append(linkColumn(app, app.links[i], env, app.envs[i + 1]));
+    });
+    // The column headers are drawn by the cells; lift the rail above them.
+    return h('section', { class: 'app' },
+      h('div', { class: 'app-head' }, h('h1', {}, 'Deploys'), h('span', { class: 'app-name' }, app.name),
+        h('span', { class: 'stamp' }, state.data ? 'Updated ' + clockFmt.format(new Date(state.data.time)) : '')),
+      railRow, grid);
   }
 
   function render() {
-    renderToast();
-    if (!state.data) return;
-    const sel = $('app-select');
-    if (sel.options.length !== state.data.apps.length) {
-      sel.replaceChildren(...state.data.apps.map((a) => h('option', { value: a.name }, a.name)));
-    }
-    sel.value = state.app;
-    const app = currentApp();
-    if (!app) return;
-    const kargo = $('kargo-link');
-    kargo.hidden = !app.kargoURL;
-    if (app.kargoURL) kargo.href = app.kargoURL;
-    renderPipeline(app);
-    renderStage(app);
-    renderFreight(app);
+    page.replaceChildren(...state.data.apps.map(appSection));
+    // The line ends at the last node instead of running off the page.
+    page.querySelectorAll('.rail').forEach((rail) => {
+      const cells = rail.querySelectorAll('.rail-cell');
+      const last = cells[cells.length - 1];
+      rail.querySelector('.rail-line').style.width = last.offsetLeft + 11 + 'px';
+    });
   }
 
   async function refresh() {
     try {
-      const res = await fetch('/api/apps', { cache: 'no-store' });
-      if (!res.ok) throw new Error((await res.text()) || res.status);
-      state.data = await res.json();
-      if (!state.app || !currentApp()) state.app = state.data.apps[0] && state.data.apps[0].name;
-      const app = currentApp();
-      if (app && !app.stages.some((s) => s.name === state.stage)) state.stage = app.stages[0] && app.stages[0].name;
-    } catch (e) {
-      state.toast = { kind: 'bad', text: 'Could not load status: ' + e.message, until: Date.now() + POLL_MS + 500 };
+      const resp = await fetch('/api/apps', { cache: 'no-store' });
+      if (!resp.ok) throw new Error(resp.statusText);
+      const text = await resp.text();
+      const data = JSON.parse(text);
+      // Skip the redraw when only the clock moved, so text selection and
+      // folded details are not disturbed.
+      const key = JSON.stringify(data.apps);
+      if (key !== state.json) {
+        state.json = key;
+        state.data = data;
+        render();
+      }
+    } catch (err) {
+      toast('Could not reach the portal: ' + err.message, true);
     }
-    // Don't redraw under an open dropdown; the next poll catches up.
-    if (document.activeElement && document.activeElement.tagName === 'SELECT') { renderToast(); return; }
-    render();
   }
 
-  $('app-select').addEventListener('change', (e) => { state.app = e.target.value; state.stage = null; refresh(); });
-  fetch('/api/me').then((r) => r.json()).then((me) => { $('me').textContent = me.user + ' · ' + me.version; }).catch(() => {});
+  function tick() {
+    document.querySelectorAll('[data-until]').forEach((el) => { el.textContent = countdown(el.dataset.until); });
+  }
+
   refresh();
-  setInterval(() => { if (!document.hidden && !state.busy) refresh(); }, POLL_MS);
+  setInterval(refresh, POLL_MS);
+  setInterval(tick, 1000);
 })();

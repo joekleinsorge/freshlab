@@ -1,11 +1,11 @@
-// Command rollout-portal is a small developer portal for Kargo pipelines
-// whose Stages deploy Argo Rollouts canaries.
+// Command rollout-portal is a small desktop page for steering an app's
+// progressive deliveries: each environment's version, health, pods and Argo
+// Rollouts canary, what changed between neighbouring environments, and the
+// controls that can act right now.
 //
-// It shows each Stage's Freight, the live canary (steps, traffic weight and
-// analysis), and lets anyone who can reach it pause, resume, skip a step,
-// promote fully, abort, retry, promote Freight or roll back to the previous
-// Freight. Rollout actions patch the Rollout; promotions and rollbacks create
-// Kargo Promotions, so Git stays the record of what is deployed.
+// Rollout actions patch the Rollout. Promoting or rolling back asks the
+// deploy pipeline to commit the new version to Git, so Git stays the record of
+// what is deployed. The page itself never names the pipeline.
 //
 // With -auth=none (Freshlab's setting: a home lab with no login) every
 // visitor may act, and actions are attributed to the client address. With
@@ -35,34 +35,44 @@ import (
 	"time"
 )
 
-var version = "dev"
+var buildVersion = "dev"
 
 //go:embed static
 var staticFiles embed.FS
 
-// Config lists the pipelines the portal may show and act on. Nothing outside
-// it is reachable, whatever the ServiceAccount could otherwise read.
+// Config lists the apps the portal may show and act on. Nothing outside it is
+// reachable, whatever the ServiceAccount could otherwise read.
 type Config struct {
-	KargoURL  string      `json:"kargoURL"`
 	ArgoCDURL string      `json:"argocdURL"`
 	Apps      []AppConfig `json:"apps"`
 }
 
 type AppConfig struct {
-	Name    string        `json:"name"`
-	Project string        `json:"project"` // Kargo project namespace
-	Stages  []StageConfig `json:"stages"`
+	Name    string `json:"name"`
+	Project string `json:"project"` // namespace of the deploy pipeline that promotes this app
+	// Repo and SourcePath say where the app's source lives, for "What
+	// changed"; Image is the registry repository its builds are pushed to.
+	Repo         string                  `json:"repo"`
+	SourcePath   string                  `json:"sourcePath"`
+	Image        string                  `json:"image"`
+	Metrics      map[string]MetricConfig `json:"metrics"`
+	Environments []EnvConfig             `json:"environments"`
 }
 
-type StageConfig struct {
-	Name      string `json:"name"`      // Kargo Stage
+type EnvConfig struct {
+	Name      string `json:"name"`
 	Namespace string `json:"namespace"` // where its Rollout runs
 	Rollout   string `json:"rollout"`
 	ArgoCDApp string `json:"argocdApp,omitempty"`
 	URL       string `json:"url,omitempty"`
 }
 
-var dnsName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`)
+var (
+	dnsName     = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`)
+	repoName    = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+	imageRef    = regexp.MustCompile(`^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+$`)
+	versionName = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$`)
+)
 
 func validName(s string) bool { return len(s) <= 253 && dnsName.MatchString(s) }
 
@@ -81,26 +91,37 @@ func loadConfig(path string) (*Config, error) {
 		return nil, errors.New("config lists no apps")
 	}
 	for _, app := range cfg.Apps {
-		if !validName(app.Name) || !validName(app.Project) || len(app.Stages) == 0 {
-			return nil, fmt.Errorf("app %q needs a name, a Kargo project and at least one stage", app.Name)
+		if !validName(app.Name) || !validName(app.Project) || len(app.Environments) == 0 {
+			return nil, fmt.Errorf("app %q needs a name, a pipeline project and at least one environment", app.Name)
 		}
-		for _, st := range app.Stages {
-			if !validName(st.Name) || !validName(st.Namespace) || !validName(st.Rollout) {
-				return nil, fmt.Errorf("app %q: stage %q needs a name, namespace and rollout", app.Name, st.Name)
+		if app.Repo != "" && (!repoName.MatchString(app.Repo) || strings.Contains(app.SourcePath, "..")) {
+			return nil, fmt.Errorf("app %q: repo must be owner/name and sourcePath must stay inside it", app.Name)
+		}
+		if app.Image != "" && !imageRef.MatchString(app.Image) {
+			return nil, fmt.Errorf("app %q: image %q is not a registry repository", app.Name, app.Image)
+		}
+		for name, m := range app.Metrics {
+			if !metricFormats[m.Format] {
+				return nil, fmt.Errorf("app %q: metric %q needs a format of percent, milliseconds or number", app.Name, name)
+			}
+		}
+		for _, env := range app.Environments {
+			if !validName(env.Name) || !validName(env.Namespace) || !validName(env.Rollout) {
+				return nil, fmt.Errorf("app %q: environment %q needs a name, namespace and rollout", app.Name, env.Name)
 			}
 		}
 	}
 	return &cfg, nil
 }
 
-func (c *Config) find(app, stage string) (*AppConfig, *StageConfig) {
+func (c *Config) find(app, env string) (*AppConfig, *EnvConfig) {
 	for i := range c.Apps {
 		if c.Apps[i].Name != app {
 			continue
 		}
-		for j := range c.Apps[i].Stages {
-			if c.Apps[i].Stages[j].Name == stage {
-				return &c.Apps[i], &c.Apps[i].Stages[j]
+		for j := range c.Apps[i].Environments {
+			if c.Apps[i].Environments[j].Name == env {
+				return &c.Apps[i], &c.Apps[i].Environments[j]
 			}
 		}
 		return &c.Apps[i], nil
@@ -205,6 +226,8 @@ func sameOrigin(r *http.Request) bool {
 type Server struct {
 	cfg  *Config
 	kube *Kube
+	reg  *Registry
+	gh   *GitHub
 	log  *slog.Logger
 	pod  string
 	now  func() time.Time
@@ -217,11 +240,11 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("GET /", files)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"user": userFrom(r.Context()).Name, "version": version})
+		writeJSON(w, http.StatusOK, map[string]any{"user": userFrom(r.Context()).Name, "version": buildVersion})
 	})
 	mux.HandleFunc("GET /api/apps", s.handleApps)
-	mux.HandleFunc("POST /api/apps/{app}/stages/{stage}/rollout/{action}", s.handleRolloutAction)
-	mux.HandleFunc("POST /api/apps/{app}/stages/{stage}/promote", s.handlePromote)
+	mux.HandleFunc("POST /api/apps/{app}/envs/{env}/rollout/{action}", s.handleRolloutAction)
+	mux.HandleFunc("POST /api/apps/{app}/envs/{env}/deploy", s.handleDeploy)
 	return securityHeaders(mux)
 }
 
@@ -255,61 +278,145 @@ func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) {
 		}()
 	}
 	wg.Wait()
-	writeJSON(w, http.StatusOK, map[string]any{"apps": apps, "argocdURL": s.cfg.ArgoCDURL, "time": s.now()})
+	writeJSON(w, http.StatusOK, map[string]any{"apps": apps, "time": s.now()})
+}
+
+// envData is what one environment's live objects say, before it is drawn.
+type envData struct {
+	cfg      *EnvConfig
+	ro       *Rollout
+	sets     []podSet
+	run      *AnalysisRun
+	events   []Event
+	stage    *Stage
+	err      error // the Rollout could not be read
+	stageErr error
+	info     map[string]ImageInfo // pod template hash -> image labels
 }
 
 func (s *Server) collectApp(ctx context.Context, app *AppConfig) AppView {
-	view := AppView{Name: app.Name, Project: app.Project, Freight: []FreightView{}}
-	if s.cfg.KargoURL != "" {
-		view.KargoURL = strings.TrimRight(s.cfg.KargoURL, "/") + "/project/" + url.PathEscape(app.Project)
-	}
+	view := AppView{Name: app.Name, Envs: []EnvView{}, Links: []LinkView{}}
+
 	var freight FreightList
 	freightErr := s.kube.Get(ctx, kargoPath(app.Project, "freights", ""), &freight)
 	sortFreightNewestFirst(freight.Items)
-	for i, f := range freight.Items {
-		if i == 15 {
-			break
-		}
-		view.Freight = append(view.Freight, freightView(&f))
-	}
-	tags := tagsByDigest(freight.Items)
-
-	view.Stages = make([]StageView, len(app.Stages))
+	data := make([]envData, len(app.Environments))
 	var wg sync.WaitGroup
-	for i := range app.Stages {
+	for i := range app.Environments {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			sc := &app.Stages[i]
-			sv := StageView{Name: sc.Name, Namespace: sc.Namespace, URL: sc.URL, Promotable: []FreightView{}}
-			if sc.ArgoCDApp != "" && s.cfg.ArgoCDURL != "" {
-				sv.ArgoCDURL = strings.TrimRight(s.cfg.ArgoCDURL, "/") + "/applications/argocd/" + url.PathEscape(sc.ArgoCDApp)
-			}
-			if freightErr != nil {
-				sv.Errors = append(sv.Errors, "Kargo Freight: "+freightErr.Error())
-			}
+			d := &data[i]
+			d.cfg = &app.Environments[i]
 			var st Stage
-			if err := s.kube.Get(ctx, kargoPath(app.Project, "stages", sc.Name), &st); err != nil {
-				sv.Errors = append(sv.Errors, "Kargo Stage: "+err.Error())
-			} else {
-				applyStage(&sv, &st, freight.Items)
+			if d.stageErr = s.kube.Get(ctx, kargoPath(app.Project, "stages", d.cfg.Name), &st); d.stageErr == nil {
+				d.stage = &st
 			}
-			ro, err := s.collectRollout(ctx, sc, tags)
-			if err != nil {
-				sv.Errors = append(sv.Errors, "Rollout: "+err.Error())
-			}
-			sv.Rollout = ro
-			view.Stages[i] = sv
+			s.collectRollout(ctx, app, d)
 		}()
 	}
 	wg.Wait()
+
+	for i := range data {
+		d := &data[i]
+		ev := s.envView(app, d, freight.Items, freightErr)
+		view.Envs = append(view.Envs, ev)
+	}
+	for i := 0; i+1 < len(data); i++ {
+		view.Links = append(view.Links, s.link(ctx, app, data, view.Envs, i, freight.Items))
+	}
 	return view
 }
 
-func (s *Server) collectRollout(ctx context.Context, sc *StageConfig, tags map[string]string) (*RolloutView, error) {
+func (s *Server) envView(app *AppConfig, d *envData, freight []Freight, freightErr error) EnvView {
+	argo := ""
+	if d.cfg.ArgoCDApp != "" && s.cfg.ArgoCDURL != "" {
+		argo = strings.TrimRight(s.cfg.ArgoCDURL, "/") + "/applications/argocd/" + url.PathEscape(d.cfg.ArgoCDApp)
+	}
+	if d.err != nil || d.ro == nil {
+		return EnvView{Name: d.cfg.Name, URL: d.cfg.URL, ArgoCDURL: argo, Version: "unknown", Status: "unknown",
+			StatusText: "Status unknown", Actions: []ActionView{}, Activity: []EventView{},
+			Errors: []ErrorView{{Headline: "The cluster did not answer for " + d.cfg.Name + ".", Detail: fmt.Sprint(d.err)}}}
+	}
+	versions := map[string]string{}
+	for _, ps := range d.sets {
+		versions[ps.Hash] = d.info[ps.Hash].Version
+		if versions[ps.Hash] == "" {
+			versions[ps.Hash] = imageVersion(ps.Image, freightByDigest(freight))
+		}
+	}
+	in := envInput{Config: d.cfg, Rollout: d.ro, Versions: versions, Run: d.run, Events: d.events,
+		Metrics: app.Metrics, Argo: argo}
+	if d.stage != nil {
+		in.DeployFailed = failedDeploy(d.stage, freight)
+		if rb := rollbackVersion(d.ro, d.sets, versions); rb != "" && deployableFreight(freight, d.stage, rb) != nil {
+			in.RollbackTo = rb
+		}
+	}
+	ev := buildEnvView(in)
+	switch {
+	case freightErr != nil:
+		ev.Errors = append(ev.Errors, ErrorView{Headline: "Deploys are unavailable right now.", Detail: freightErr.Error()})
+	case d.stageErr != nil:
+		ev.Errors = append(ev.Errors, ErrorView{Headline: "Deploys are unavailable right now.", Detail: d.stageErr.Error()})
+	}
+	return ev
+}
+
+// link builds what sits between environments i and i+1: the newer build's
+// changes over the older one's, and Promote when the older may take it.
+func (s *Server) link(ctx context.Context, app *AppConfig, data []envData, envs []EnvView, i int, freight []Freight) LinkView {
+	from, to := &envs[i], &envs[i+1]
+	newest, oldest := from.Version, to.Version
+	headHash := data[i].stableHash()
+	if from.Canary != nil {
+		newest = from.Canary.To
+		headHash = data[i].ro.Status.CurrentPodHash
+	}
+	var changes *ChangesView
+	if newest != oldest && data[i].ro != nil && data[i+1].ro != nil {
+		changes = s.changes(ctx, app, data[i+1].info[data[i+1].stableHash()], data[i].info[headHash])
+	}
+	var promotable *Freight
+	if data[i+1].stage != nil && from.Canary == nil {
+		promotable = deployableFreight(freight, data[i+1].stage, from.Version)
+	}
+	busy := data[i+1].stage != nil && data[i+1].stage.Status.CurrentPromotion != nil && data[i+1].stage.Status.CurrentPromotion.Name != ""
+	return linkView(from, to, newest, oldest, changes, promotable, busy)
+}
+
+func (d *envData) stableHash() string {
+	if d.ro == nil {
+		return ""
+	}
+	return d.ro.Status.StableRS
+}
+
+// changes says what changed in the app's source between two builds. When the
+// builds carry no commit, or GitHub does not answer, it says so and links to
+// the comparison instead.
+func (s *Server) changes(ctx context.Context, app *AppConfig, base, head ImageInfo) *ChangesView {
+	if app.Repo == "" {
+		return nil
+	}
+	if base.Revision == "" || head.Revision == "" {
+		return &ChangesView{Commits: []CommitView{}, Error: &ErrorView{Headline: "These builds do not say which commit they came from."}}
+	}
+	cv := &ChangesView{Commits: []CommitView{}, CompareURL: s.gh.CompareURL(app.Repo, base.Revision, head.Revision)}
+	commits, err := s.gh.Changes(ctx, app.Repo, app.SourcePath, base.Revision, head.Revision)
+	if err != nil {
+		cv.Error = &ErrorView{Headline: "The list of changes could not be loaded.", Detail: err.Error()}
+		return cv
+	}
+	cv.Commits = commits
+	return cv
+}
+
+func (s *Server) collectRollout(ctx context.Context, app *AppConfig, d *envData) {
+	sc := d.cfg
 	var ro Rollout
-	if err := s.kube.Get(ctx, rolloutPath(sc.Namespace, sc.Rollout), &ro); err != nil {
-		return nil, err
+	if d.err = s.kube.Get(ctx, rolloutPath(sc.Namespace, sc.Rollout), &ro); d.err != nil {
+		return
 	}
 	var (
 		sets   ReplicaSetList
@@ -338,8 +445,8 @@ func (s *Server) collectRollout(ctx context.Context, sc *StageConfig, tags map[s
 			url.QueryEscape("rollouts-pod-template-hash="+ro.Status.CurrentPodHash), &runs)
 	}()
 	wg.Wait()
-	if err := errors.Join(errs...); err != nil {
-		return nil, err
+	if d.err = errors.Join(errs...); d.err != nil {
+		return
 	}
 	var run *AnalysisRun
 	if name := pickAnalysisRunName(&ro, runs.Items); name != "" {
@@ -353,11 +460,25 @@ func (s *Server) collectRollout(ctx context.Context, sc *StageConfig, tags map[s
 			if err := s.kube.Get(ctx, "/apis/argoproj.io/v1alpha1/namespaces/"+sc.Namespace+"/analysisruns/"+name, &ar); err == nil {
 				run = &ar
 			} else if !isNotFound(err) {
-				return nil, err
+				d.err = err
+				return
 			}
 		}
 	}
-	return buildRolloutView(&ro, replicaSetVersions(sc.Rollout, sets.Items, tags), run, events.Items), nil
+	d.ro, d.run, d.events = &ro, run, events.Items
+	d.sets = replicaSetsOf(sc.Rollout, sets.Items)
+	d.info = map[string]ImageInfo{}
+	for _, ps := range d.sets {
+		// Only this app's own builds carry labels worth reading; a bootstrap
+		// image from another registry is shown by its tag.
+		digest := imageDigest(ps.Image)
+		if app.Image == "" || digest == "" || !strings.HasPrefix(ps.Image, app.Image) {
+			continue
+		}
+		if info, err := s.reg.Info(ctx, strings.TrimPrefix(app.Image, "ghcr.io/"), digest); err == nil {
+			d.info[ps.Hash] = info
+		}
+	}
 }
 
 func rolloutPath(ns, name string) string {
@@ -372,17 +493,17 @@ func kargoPath(project, resource, name string) string {
 	return p
 }
 
-func (s *Server) resolve(w http.ResponseWriter, r *http.Request) (*AppConfig, *StageConfig, bool) {
+func (s *Server) resolve(w http.ResponseWriter, r *http.Request) (*AppConfig, *EnvConfig, bool) {
 	if !sameOrigin(r) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "Cross-site request refused."})
 		return nil, nil, false
 	}
-	app, stage := s.cfg.find(r.PathValue("app"), r.PathValue("stage"))
-	if stage == nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "That app and stage are not in the portal's config."})
+	app, env := s.cfg.find(r.PathValue("app"), r.PathValue("env"))
+	if env == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "That app and environment are not in the portal's config."})
 		return nil, nil, false
 	}
-	return app, stage, true
+	return app, env, true
 }
 
 func (s *Server) handleRolloutAction(w http.ResponseWriter, r *http.Request) {
@@ -399,7 +520,7 @@ func (s *Server) handleRolloutAction(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	user := userFrom(r.Context())
-	log := s.log.With("user", user.Name, "app", app.Name, "stage", sc.Name, "action", action)
+	log := s.log.With("user", user.Name, "app", app.Name, "env", sc.Name, "action", action)
 
 	var ro Rollout
 	if err := s.kube.Get(ctx, rolloutPath(sc.Namespace, sc.Rollout), &ro); err != nil {
@@ -432,42 +553,55 @@ func (s *Server) handleRolloutAction(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"message": "Done: " + verb + "."})
 }
 
-func (s *Server) handlePromote(w http.ResponseWriter, r *http.Request) {
+// handleDeploy puts a version on an environment: Promote, Roll back and
+// Retry the deploy all arrive here. The server finds the build itself, so a
+// request can only name a version, never an arbitrary object.
+func (s *Server) handleDeploy(w http.ResponseWriter, r *http.Request) {
 	app, sc, ok := s.resolve(w, r)
 	if !ok {
 		return
 	}
 	var body struct {
-		Freight string `json:"freight"`
+		Version string `json:"version"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil || !validName(body.Freight) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Choose a Freight to promote."})
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil || !versionName.MatchString(body.Version) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Choose a version to deploy."})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	user := userFrom(r.Context())
-	log := s.log.With("user", user.Name, "app", app.Name, "stage", sc.Name, "freight", body.Freight)
+	log := s.log.With("user", user.Name, "app", app.Name, "env", sc.Name, "version", body.Version)
 
-	var f Freight
-	if err := s.kube.Get(ctx, kargoPath(app.Project, "freights", body.Freight), &f); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Kargo has no such Freight: " + err.Error()})
+	var freight FreightList
+	var st Stage
+	if err := s.kube.Get(ctx, kargoPath(app.Project, "freights", ""), &freight); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
-	promo := newPromotion(app.Project, sc.Name, body.Freight, s.now())
+	if err := s.kube.Get(ctx, kargoPath(app.Project, "stages", sc.Name), &st); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	sortFreightNewestFirst(freight.Items)
+	f := deployableFreight(freight.Items, &st, body.Version)
+	if f == nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": body.Version + " cannot be deployed to " + sc.Name + " yet."})
+		return
+	}
+	promo := newPromotion(app.Project, sc.Name, f.Metadata.Name, s.now())
 	if err := s.kube.Create(ctx, kargoPath(app.Project, "promotions", ""), promo, nil); err != nil {
 		log.Error("create promotion", "err", err)
-		// Kargo's webhook explains refusals, e.g. Freight not yet verified upstream.
+		// The pipeline's webhook explains refusals in its own words.
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
 	}
-	fv := freightView(&f)
-	log.Info("promotion created", "promotion", promo.Metadata.Name)
+	log.Info("deploy requested", "promotion", promo.Metadata.Name)
 	var ro Rollout
 	if err := s.kube.Get(ctx, rolloutPath(sc.Namespace, sc.Rollout), &ro); err == nil {
-		s.recordEvent(ctx, &ro, "PortalPromotion", fmt.Sprintf("%s asked Kargo to promote %s to %s (%s)", user.Name, fv.Version, sc.Name, promo.Metadata.Name))
+		s.recordEvent(ctx, &ro, "PortalDeploy", fmt.Sprintf("%s asked to deploy %s to %s from the rollout portal", user.Name, body.Version, sc.Name))
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"message": "Kargo is promoting " + fv.Version + " to " + sc.Name + ".", "promotion": promo.Metadata.Name})
+	writeJSON(w, http.StatusOK, map[string]string{"message": "Deploying " + body.Version + " to " + sc.Name + "."})
 }
 
 // recordEvent leaves an Event on the Rollout so the activity feed, `kubectl
@@ -519,7 +653,7 @@ func main() {
 		os.Exit(2)
 	}
 
-	s := &Server{cfg: cfg, kube: kube, log: log, pod: os.Getenv("POD_NAME"), now: time.Now}
+	s := &Server{cfg: cfg, kube: kube, reg: NewRegistry("https://ghcr.io"), gh: NewGitHub("https://api.github.com", "https://github.com"), log: log, pod: os.Getenv("POD_NAME"), now: time.Now}
 	srv := &http.Server{
 		Addr:              *listen,
 		Handler:           Auth{Mode: *authMode, RequiredGroup: *group}.wrap(s.routes()),
@@ -533,7 +667,7 @@ func main() {
 		defer cancel()
 		_ = srv.Shutdown(shutdown)
 	}()
-	log.Info("serving", "addr", *listen, "version", version, "apps", len(cfg.Apps))
+	log.Info("serving", "addr", *listen, "version", buildVersion, "apps", len(cfg.Apps))
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Error("server failed", "err", err)
 		os.Exit(1)

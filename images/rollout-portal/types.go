@@ -18,6 +18,7 @@ type ObjectMeta struct {
 	Namespace         string            `json:"namespace,omitempty"`
 	UID               string            `json:"uid,omitempty"`
 	Labels            map[string]string `json:"labels,omitempty"`
+	Annotations       map[string]string `json:"annotations,omitempty"`
 	CreationTimestamp time.Time         `json:"creationTimestamp"`
 	OwnerReferences   []OwnerReference  `json:"ownerReferences,omitempty"`
 }
@@ -43,7 +44,8 @@ type WeightDestination struct {
 type Rollout struct {
 	Metadata ObjectMeta `json:"metadata"`
 	Spec     struct {
-		Paused   bool `json:"paused"`
+		Replicas *int32 `json:"replicas"`
+		Paused   bool   `json:"paused"`
 		Strategy struct {
 			Canary *struct {
 				Steps []map[string]json.RawMessage `json:"steps"`
@@ -64,7 +66,12 @@ type Rollout struct {
 		UpdatedReplicas   int32            `json:"updatedReplicas"`
 		ReadyReplicas     int32            `json:"readyReplicas"`
 		AvailableReplicas int32            `json:"availableReplicas"`
-		Canary            struct {
+		Conditions        []struct {
+			Type           string    `json:"type"`
+			Reason         string    `json:"reason"`
+			LastUpdateTime time.Time `json:"lastUpdateTime"`
+		} `json:"conditions"`
+		Canary struct {
 			Weights *struct {
 				Canary WeightDestination `json:"canary"`
 				Stable WeightDestination `json:"stable"`

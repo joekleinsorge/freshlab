@@ -71,11 +71,22 @@ spec:
             MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEtHIu27IkdE1JO0WZqvZ+RadT4f0r
             4cEbwccZwEtiXDid1DKFMfWizSJP19AbL/yRxjs+GAOT15ZPRA7HOAiRow==
             -----END PUBLIC KEY-----
+    # The rollout portal is built, signed and pushed from a Mac while GitHub Actions minutes are used up, so this one-time local key is trusted only for the digest-pinned portal reference.
+    - name: rolloutportal
+      cosign:
+        key:
+          data: |
+            -----BEGIN PUBLIC KEY-----
+            MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbdZj/k61kwGPO2GvgcUNHJbKmTXX
+            Oc/o2Lji4H5hfCETRoaoCrOstLFfbaiP9ZREBC2dOWMyIQSTMlE05zwxQg==
+            -----END PUBLIC KEY-----
   validations:
-    - message: Freshlab images must carry a GitHub Actions keyless signature, except OpenFI's pinned image, which carries its signature from the OpenFI key.
+    - message: Freshlab images must carry a GitHub Actions keyless signature, except OpenFI's and the rollout portal's pinned images, which carry their signatures from their own keys.
       expression: >-
         images.containers.map(image,
           image.startsWith('ghcr.io/joekleinsorge/openfi@')
             ? verifyImageSignatures(image, [attestors.openfi])
-            : verifyImageSignatures(image, [attestors.github])
+            : image.startsWith('ghcr.io/joekleinsorge/rollout-portal:')
+              ? verifyImageSignatures(image, [attestors.rolloutportal])
+              : verifyImageSignatures(image, [attestors.github])
         ).all(e, e > 0)
