@@ -130,7 +130,10 @@ backups:
       moverResources:
         requests:
           cpu: 250m
-          memory: 3Gi
+          # Reserved below the working set so the mover schedules on the
+          # 10 GiB nodes; the 6Gi limit still bounds it. Restore 3Gi after
+          # the RAM upgrade.
+          memory: 2Gi
         limits:
           cpu: "1"
           memory: 6Gi
@@ -148,7 +151,7 @@ backups:
       # Interrupted movers leave repository locks behind (most recently in the
       # 2026-10-10 control-plane crash). Changing this value makes VolSync run
       # its safe Restic unlock workflow once before the next backup.
-      unlock: plex-restic-lock-20261010
+      unlock: plex-restic-lock-20261223
     - namespace: immich
       pvc: immich-postgres-data-v18
       schedule: "2 0,6,12,18 * * *"
