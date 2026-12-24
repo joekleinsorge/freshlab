@@ -7,7 +7,7 @@ storageSize: 2Gi
 # volume, and VolSync already backs up /data off-node.
 dailyBackups: 0
 # The private SQLite database is already installed on the retained PVC.
-replicas: 1
+replicas: 0
 route:
   enabled: true
   hostname: fi.kleinsorge.dev

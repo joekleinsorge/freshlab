@@ -8,6 +8,7 @@
 {{- if hasKey . "paused" }}
 {{- $paused = .paused }}
 {{- end }}
+{{- if $.Values.backups.pauseAll }}{{ $paused = true }}{{ end }}
 ---
 apiVersion: volsync.backube/v1alpha1
 kind: ReplicationSource
