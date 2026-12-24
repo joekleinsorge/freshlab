@@ -14,7 +14,7 @@ Its 2Gi request is below the fully loaded figure because no voter had 3Gi of unr
 
 Kargo (https://kargo.kleinsorge.dev, project `kargo-long-table`, defined in `kargo.yaml`) deploys new builds. The `long-table` Warehouse watches both private images and records each new pair of full-commit tags as one piece of Freight.
 
-1. Publish the table and speech images. Kargo reads them with the registry credential in `kargo-shared-resources`.
+1. Publish the table and speech images. Both are private, so Kargo needs a registry read credential (cred-type `image`) in `kargo-shared-resources` to read their tags.
 2. In Kargo, promote the Freight to `production`. Kargo commits both tags and digests to the `images` entries in `kustomization.yaml` on `main` and syncs the `long-table` application.
 3. Check the Deployment and both containers become Ready, then open the HTTPS page from the home network.
 
