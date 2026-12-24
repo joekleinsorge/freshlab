@@ -19,6 +19,8 @@ Transcoding uses VA-API on the Intel GPU slot the pod is allocated (`gpu.intel.c
 
 The pod requests 256Mi of memory and 100m CPU, with limits of 1536Mi and two CPUs. When it was added, the nodes had under 720Mi of memory request headroom each, before the planned RAM upgrade. The request fits any node. Jellyfin's working set exceeds its request during library scans. Because its usage is furthest above its request, the kubelet evicts it, or the kernel OOM-kills it, before other apps under memory pressure. After the RAM upgrade, raise the request to Jellyfin's measured working set.
 
+`JELLYFIN_FFmpeg__probesize` caps ffprobe's probe size at 100M. With Jellyfin's 1G default, a single probe of a file whose subtitle streams start late buffered about 950Mi, and the first full library scan was OOM-killed at the 1536Mi limit. Raise the cap only together with the memory limit.
+
 The Deployment uses the `Recreate` strategy and has no PodDisruptionBudget, so node drains are not blocked by it.
 
 ## First setup and rebuilds

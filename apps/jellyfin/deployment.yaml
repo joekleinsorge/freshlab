@@ -62,6 +62,14 @@ spec:
           env:
             - name: TZ
               value: America/New_York
+            # Jellyfin's default 1G probe size let a single ffprobe of a file
+            # with late-starting subtitle streams buffer about 950Mi, and the
+            # first full library scan was OOM-killed at the 1536Mi limit.
+            # 100M bounds each probe well inside the limit. MKV and MPEG-TS
+            # files declare their streams up front, so every stream is still
+            # listed.
+            - name: JELLYFIN_FFmpeg__probesize
+              value: 100M
           ports:
             - name: http
               containerPort: 8096
