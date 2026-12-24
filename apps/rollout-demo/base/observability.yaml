@@ -27,7 +27,7 @@ metadata:
   labels:
     app.kubernetes.io/name: rollout-demo-loadgen
 spec:
-  replicas: 0
+  replicas: 1
   selector:
     matchLabels:
       app: rollout-demo-loadgen

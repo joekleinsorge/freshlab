@@ -29,9 +29,6 @@ backups:
   # Admit the initial backup backlog in small batches. A completed volume is
   # then explicitly enabled on its staggered recurring schedule below.
   paused: true
-  # Forces every source paused regardless of its own setting; used only
-  # during the metal2 memory install window.
-  pauseAll: true
   schedule: "17 */6 * * *"
   copyMethod: Snapshot
   # Prefer the worker's spare CPU/RAM for snapshot export and Restic indexing.
