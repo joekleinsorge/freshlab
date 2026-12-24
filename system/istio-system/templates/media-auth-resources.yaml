@@ -51,7 +51,7 @@ spec:
       labels:
         app.kubernetes.io/name: media-auth
       annotations:
-        media-auth/config-revision: "3"
+        media-auth/config-revision: "4"
     spec:
       automountServiceAccountToken: false
       containers:
@@ -71,6 +71,16 @@ spec:
             - --reverse-proxy=true
             - --pass-user-headers=true
             - --skip-provider-button=true
+            # Without these, every login flow shares one CSRF cookie: a second
+            # tab started before the first finishes replaces it and the first
+            # callback fails with a 403.
+            - --cookie-csrf-per-request=true
+            - --cookie-csrf-per-request-limit=10
+            # Dex skips its grant page; the default "force" shows it every login.
+            - --approval-prompt=auto
+            # A browser asks for the icon on every error page. An unauthenticated
+            # request would start another login and replace the CSRF cookie.
+            - --skip-auth-route=GET=^/favicon\.ico$
           env:
             - name: OAUTH2_PROXY_CLIENT_ID
               value: media-stack-sso

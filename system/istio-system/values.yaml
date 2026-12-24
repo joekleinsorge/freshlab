@@ -92,6 +92,18 @@ publicGatewayAddress: 192.168.1.228
 # Requests from any other source are denied by long-table-home-only.
 longTableHomeCIDR: 192.168.1.0/24
 
+# Hostnames served through the media-auth gateway, each as <name>.kleinsorge.dev.
+# auth is the shared OAuth callback host; keep the rest in step with the
+# protected appRoutes and the nginx upstream map in media-auth-resources.yaml.
+mediaAuthHosts:
+  - auth
+  - autobrr
+  - prowlarr
+  - qbittorrent
+  - radarr
+  - sonarr
+  - tautulli
+
 # Retired entries retain Namespace ownership without rendering a public route.
 appRoutes:
   - {namespace: authelia, name: authelia, hostname: authelia.kleinsorge.dev, service: authelia, port: 80}

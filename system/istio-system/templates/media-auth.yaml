@@ -1,7 +1,12 @@
+# oauth2-proxy builds the post-login return URL from X-Forwarded-Host, which
+# the Istio gateway does not send. One route per host sets it, so each login
+# returns to the app that started it instead of auth.kleinsorge.dev.
+{{- range .Values.mediaAuthHosts }}
+---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  name: media-auth
+  name: media-auth-{{ . }}
   namespace: media-auth
 spec:
   parentRefs:
@@ -11,21 +16,22 @@ spec:
       namespace: istio-system
       sectionName: https
   hostnames:
-    - auth.kleinsorge.dev
-    - autobrr.kleinsorge.dev
-    - prowlarr.kleinsorge.dev
-    - qbittorrent.kleinsorge.dev
-    - radarr.kleinsorge.dev
-    - sonarr.kleinsorge.dev
-    - tautulli.kleinsorge.dev
+    - {{ . }}.kleinsorge.dev
   rules:
     - matches:
         - path:
             type: PathPrefix
             value: /
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: X-Forwarded-Host
+                value: {{ . }}.kleinsorge.dev
       backendRefs:
         - group: ""
           kind: Service
           name: media-auth
           port: 4180
           weight: 1
+{{- end }}
