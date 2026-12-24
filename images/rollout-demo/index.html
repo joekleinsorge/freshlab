@@ -147,6 +147,9 @@
     cells.push(c);
   }
 
+  // Banner details per version, kept from its responses; the banner itself follows the majority so a canary changes it once.
+  const seen = new Map();
+  let shownVersion = null;
   let samples = []; // newest first: {version, color, pod, ok, ms}
   let sent = 0, failed = 0, running = true, timer = null;
 
@@ -164,12 +167,7 @@
       const ms = performance.now() - start;
       const body = await res.json().catch(() => ({}));
       if (body.stage) stageEl.textContent = body.stage;
-      if (body.version) {
-        banner.style.background = body.color || '';
-        bannerVersion.textContent = `You are on ${body.version}`;
-        bannerNote.textContent = body.note || '';
-        banner.classList.toggle('banner-split', body.layout === 'split');
-      }
+      if (body.version) seen.set(body.version, { color: body.color || '', note: body.note || '', layout: body.layout || '' });
       record({ version: body.version || 'unknown', color: body.color || 'gray', pod: body.pod || '', ok: res.ok, ms });
     } catch (e) {
       record({ version: 'unreachable', color: 'gray', pod: '', ok: false, ms: performance.now() - start });
@@ -191,6 +189,18 @@
       byVersion.set(s.version, v);
     }
     const rows = [...byVersion.entries()].sort((a, b) => b[1].n - a[1].n);
+
+    // Ties keep the banner where it is, so it does not flip back and forth at 50%.
+    const current = rows.find(([name]) => name === shownVersion);
+    const lead = rows.length && (!current || rows[0][1].n > current[1].n) ? rows[0][0] : shownVersion;
+    if (lead && lead !== shownVersion && seen.has(lead)) {
+      const b = seen.get(lead);
+      shownVersion = lead;
+      banner.style.background = b.color;
+      bannerVersion.textContent = `You are on ${lead}`;
+      bannerNote.textContent = b.note;
+      banner.classList.toggle('banner-split', b.layout === 'split');
+    }
 
     split.replaceChildren(...rows.map(([name, v]) => {
       const d = document.createElement('div');
