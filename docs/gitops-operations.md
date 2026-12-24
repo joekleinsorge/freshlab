@@ -159,7 +159,17 @@ Argo CD project is widened to the `kargo-openfi` namespace and the Kargo
   because its publish workflow also pushes from a non-`main` branch.
 - **Roll back:** promote the earlier Freight. This restores the image, not the
   database: after a bad Immich, Paperless-ngx or RomM upgrade, restore the data
-  from VolSync (`docs/operations/backups.md`).
+  from VolSync (`docs/operations/backups.md`). Warehouses that follow a moving
+  tag (`latest` or `main`: Disney alerts, Excalidraw, Kindle Weather, Remind)
+  only hold builds they saw while the tag pointed at them, so a build deployed
+  by hand, or before the pipeline existed, has no Freight.
+- **Stage health:** every Application tracks `main`, so the `argocd-update`
+  steps pin no `desiredRevision`. With one, any later commit on `main` (another
+  app's promotion, a Renovate merge) moves the Application to a newer revision,
+  and Kargo marks the Stage Unhealthy and skips its verification. Without it,
+  the Stage reports the Application's health, and the sync Kargo starts after
+  its push still applies the promoted commit. Promoting Freight that already
+  runs commits nothing; it re-syncs the app and reruns the verification.
 - **Git credential:** one Secret, `freshlab-git`, in Kargo's
   `kargo-shared-resources` namespace (`freshlab-secrets/kargo-shared-git.sops.yaml`)
   serves every project. It holds a fine-grained GitHub token limited to Contents

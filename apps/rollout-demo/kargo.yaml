@@ -81,6 +81,9 @@ spec:
       config:
         path: ./repo
         targetBranch: main
+    # No desiredRevision: every app tracks main, so Kargo would mark this
+    # Stage Unhealthy, and skip verification, once any other commit lands
+    # there. The sync starts after the push, so it includes this commit.
     # A canary takes about five minutes of timed steps; allow for a slow one.
     - uses: argocd-update
       retry:
@@ -88,9 +91,6 @@ spec:
       config:
         apps:
           - name: ${{ vars.app }}
-            sources:
-              - repoURL: ${{ vars.gitRepo }}
-                desiredRevision: ${{ outputs.push.commit }}
 ---
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
