@@ -388,6 +388,31 @@ check(bootstrap_namespaces.any? { |n| n["kind"] == "Namespace" && n.dig("metadat
       "freshlab-secrets must own the kargo-rollout-demo namespace that holds its Git credentials")
 puts "Rollout demo canary and Kargo pipeline checks passed."
 
+# Without a labelled Git credential in its namespace, a Kargo project's
+# promotions stop at git-push with "could not read Username", and Kargo never
+# retries an errored Promotion of the same Freight on its own. SOPS leaves
+# metadata in the clear, so this needs no decryption key.
+generated_secrets = YAML.load_file("freshlab-secrets/secret-generator.yaml").fetch("files").flat_map do |file|
+  YAML.load_stream(File.read("freshlab-secrets/#{file}")).compact
+end
+pushing_kargo_projects = Dir.glob("apps/*/kargo.yaml").filter_map do |path|
+  resources = YAML.load_stream(File.read(path)).compact
+  pushes = resources.any? do |r|
+    (r.dig("spec", "steps") || r.dig("spec", "promotionTemplate", "spec", "steps") || []).any? { |s| s["uses"] == "git-push" }
+  end
+  resources.find { |r| r["kind"] == "Project" }&.dig("metadata", "name") if pushes
+end
+check((%w[kargo-kindle-weather kargo-rollout-demo] - pushing_kargo_projects).empty?,
+      "Expected the Kindle Weather and rollout demo Kargo projects to push promotions, found #{pushing_kargo_projects.sort}")
+pushing_kargo_projects.each do |project|
+  check(generated_secrets.any? do |s|
+          s["kind"] == "Secret" && s.dig("metadata", "namespace") == project &&
+            s.dig("metadata", "labels", "kargo.akuity.io/cred-type") == "git"
+        end,
+        "freshlab-secrets must create a Git credential Secret in #{project}, or Kargo cannot push its promotions")
+end
+puts "Kargo Git credential checks passed."
+
 # Kargo's UI fetches Dex discovery and exchanges its PKCE code from the
 # browser. Without a CORS origin for it, SSO Login fails with "OIDC: Failed to
 # fetch".

@@ -40,10 +40,11 @@ dev Freight becomes available to prod, and only after five minutes of soak.
 
 ## One-time setup
 
-1. **Git credentials for Kargo.** Promotions commit to `main`. Add a SOPS
-   secret to `freshlab-secrets` and list it in `secret-generator.yaml`. It can
-   use the same fine-grained token as Kindle Weather (Contents read/write on
-   `joekleinsorge/freshlab`):
+1. **Git credentials for Kargo.** Promotions commit to `main` with the
+   `kargo-rollout-demo-git` Secret, kept in
+   `freshlab-secrets/kargo-rollout-demo-git.sops.yaml`. It holds a
+   fine-grained token limited to Contents read/write on
+   `joekleinsorge/freshlab`, expiring on 2027-12-23:
 
    ```yaml
    apiVersion: v1
@@ -59,7 +60,15 @@ dev Freight becomes available to prod, and only after five minutes of soak.
      password: <token>
    ```
 
-   If `main` is protected, the token's owner must be allowed to push to it.
+   Kindle Weather's `kargo-kindle-weather-git` Secret holds the same token.
+   To rotate it, create a token with the same scope and replace `password` in
+   both files with `sops freshlab-secrets/<name>.sops.yaml`. If `main` is
+   protected, the token's owner must be allowed to push to it.
+
+   A missing or expired token fails the deploy at its `git push` step ("could
+   not read Username" or "Authentication failed"). Kargo does not retry a
+   failed promotion of the same Freight by itself: after fixing the token,
+   press **Retry the deploy** in the rollout portal or promote again in Kargo.
 
 2. **Publish the first image.** Run the **Rollout demo image** workflow with
    version `1.0.0`. Then make the `rollout-demo` package public in GitHub
