@@ -56,3 +56,16 @@ kubectl -n argocd get application immich
 kubectl -n immich get pods,pvc
 kubectl -n immich logs job/immich-external-library  # retained only on failure
 ```
+
+## Deploy and roll back
+
+Kargo (https://kargo.kleinsorge.dev, project `kargo-immich`, defined in
+`kargo.yaml`) deploys new releases. The `immich` Warehouse watches the server
+and machine-learning images below the next major version and records each pair
+as one piece of Freight. Read the release notes first: releases migrate the
+database one way, and the external-library job depends on the `api_key`
+schema. Then promote the Freight to `production`: Kargo commits both tags and
+digests to `values.yaml` on `main`, syncs the Argo CD application and runs a
+web check against https://photos.kleinsorge.dev/api/server/ping. To roll back
+the image, promote the earlier Freight; after a failed migration restore the
+database from VolSync first.

@@ -1,0 +1,106 @@
+# Kargo promotion pipeline for Immich.
+#
+# One Warehouse watches the server and machine-learning images, so one Freight
+# moves them together. Promoting it commits both tags and digests to
+# values.yaml on main and waits for Argo CD to sync and report Healthy.
+# Promotion is manual: releases migrate the database one way, and the external
+# library job depends on the api_key schema, so read the release notes first.
+# The constraint stops at the next major version.
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Project
+metadata:
+  name: kargo-immich
+  annotations:
+    # The Namespace is created by freshlab-secrets. Deleting the Project must
+    # not delete it.
+    kargo.akuity.io/keep-namespace: "true"
+    argocd.argoproj.io/sync-wave: "-1"
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: immich
+  namespace: kargo-immich
+spec:
+  interval: 5m0s
+  # Create Freight only when both images publish the same version.
+  freightCreationCriteria:
+    expression: imageFrom('ghcr.io/immich-app/immich-server').Tag == imageFrom('ghcr.io/immich-app/immich-machine-learning').Tag
+  subscriptions:
+    - image:
+        repoURL: ghcr.io/immich-app/immich-server
+        imageSelectionStrategy: SemVer
+        constraint: <5.0.0
+        cacheByTag: true
+        strictSemvers: true
+        discoveryLimit: 20
+    - image:
+        repoURL: ghcr.io/immich-app/immich-machine-learning
+        imageSelectionStrategy: SemVer
+        constraint: <5.0.0
+        cacheByTag: true
+        strictSemvers: true
+        discoveryLimit: 20
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: production
+  namespace: kargo-immich
+spec:
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: immich
+      sources:
+        direct: true
+  promotionTemplate:
+    spec:
+      vars:
+        - name: gitRepo
+          value: https://github.com/joekleinsorge/freshlab
+        - name: serverRepo
+          value: ghcr.io/immich-app/immich-server
+        - name: mlRepo
+          value: ghcr.io/immich-app/immich-machine-learning
+        - name: commitSubject
+          value: immich ${{ imageFrom(vars.serverRepo).Tag }}
+      steps:
+        - uses: git-clone
+          config:
+            repoURL: ${{ vars.gitRepo }}
+            checkout:
+              - branch: main
+                path: ./repo
+        - uses: yaml-update
+          config:
+            path: ./repo/apps/immich/values.yaml
+            updates:
+              - key: immich.server.controllers.main.containers.main.image.tag
+                value: ${{ imageFrom(vars.serverRepo).Tag }}@${{ imageFrom(vars.serverRepo).Digest }}
+              - key: immich.machine-learning.controllers.main.containers.main.image.tag
+                value: ${{ imageFrom(vars.mlRepo).Tag }}@${{ imageFrom(vars.mlRepo).Digest }}
+        - uses: git-commit
+          config:
+            path: ./repo
+            message: "deploy(immich): promote ${{ vars.commitSubject }}"
+        - uses: git-push
+          as: push
+          config:
+            path: ./repo
+            targetBranch: main
+        - uses: argocd-update
+          config:
+            apps:
+              - name: immich
+                sources:
+                  - repoURL: ${{ vars.gitRepo }}
+                    desiredRevision: ${{ outputs.push.commit }}
+  verification:
+    analysisTemplates:
+      - name: web-check
+        kind: ClusterAnalysisTemplate
+    args:
+      - name: url
+        value: https://photos.kleinsorge.dev/api/server/ping

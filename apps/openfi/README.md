@@ -18,6 +18,19 @@ the email mapping are provisioned as runtime Secrets
 outside Git. The planner listens on pod loopback and is reachable externally
 only through the authenticated proxy.
 
+## Deploy and roll back
+
+Kargo (https://kargo.kleinsorge.dev, project `kargo-openfi`, defined in
+`kargo.yaml` and rendered by `templates/kargo.yaml`) deploys new builds. The `openfi` Warehouse records each
+full-commit tag the `joekleinsorge/fire` publish workflow pushes to GHCR. To
+deploy, open the project in Kargo and promote the newest Freight to
+`production`: Kargo commits its digest to `values.yaml` on `main`, syncs the
+Argo CD application and runs a web check against https://fi.kleinsorge.dev/.
+Promotion is manual because that workflow also publishes from a branch other
+than `main`, so a test build would otherwise deploy to the production database.
+To roll back, promote the earlier Freight. A rollback restores the image, not
+the database.
+
 Before upgrades, create an online backup with `scripts/backup.py`. To recover,
 restore the PVC to a separate claim and verify SQLite integrity before
 repointing the deployment.

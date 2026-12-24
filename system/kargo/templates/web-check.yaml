@@ -1,0 +1,52 @@
+# Post-deploy check shared by every Kargo Stage that names it: the app must
+# answer at the URL its Stage passes (a public route, or an in-cluster Service
+# for a home-only app) once Argo CD reports it Healthy. A failure marks
+# the Freight unverified; it does not roll anything back. Each Stage passes its
+# URL as the `url` argument. Argo Rollouts' own argument syntax is escaped so
+# Helm leaves it alone.
+apiVersion: argoproj.io/v1alpha1
+kind: ClusterAnalysisTemplate
+metadata:
+  name: web-check
+spec:
+  args:
+    - name: url
+  metrics:
+    - name: web
+      provider:
+        job:
+          spec:
+            backoffLimit: 0
+            activeDeadlineSeconds: 300
+            template:
+              spec:
+                restartPolicy: Never
+                automountServiceAccountToken: false
+                securityContext:
+                  runAsNonRoot: true
+                  runAsUser: 100
+                  seccompProfile:
+                    type: RuntimeDefault
+                containers:
+                  - name: curl
+                    image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
+                    command: ["curl"]
+                    args:
+                      - --fail
+                      - --silent
+                      - --show-error
+                      - --location
+                      - --max-time=20
+                      - --retry=12
+                      - --retry-delay=10
+                      - --retry-all-errors
+                      - --output=/dev/null
+                      - "{{`{{ args.url }}`}}"
+                    securityContext:
+                      allowPrivilegeEscalation: false
+                      readOnlyRootFilesystem: true
+                      capabilities:
+                        drop: [ALL]
+                    resources:
+                      requests: {cpu: 10m, memory: 16Mi}
+                      limits: {memory: 64Mi}

@@ -1,0 +1,92 @@
+# Kargo promotion pipeline for OpenFI.
+#
+# The Warehouse records each full-commit tag published to GHCR by the
+# joekleinsorge/fire publish workflow. Promoting that Freight commits its digest
+# to values.yaml on main and waits for Argo CD to sync and report Healthy.
+# Promotion is manual: that workflow also publishes from a second branch, so a
+# test build could otherwise deploy to the production database.
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Project
+metadata:
+  name: kargo-openfi
+  annotations:
+    # The Namespace is created by freshlab-secrets. Deleting the Project must
+    # not delete it.
+    kargo.akuity.io/keep-namespace: "true"
+    argocd.argoproj.io/sync-wave: "-1"
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: openfi
+  namespace: kargo-openfi
+spec:
+  interval: 5m0s
+  subscriptions:
+    - image:
+        repoURL: ghcr.io/joekleinsorge/openfi
+        imageSelectionStrategy: NewestBuild
+        allowTagsRegexes:
+          - ^[0-9a-f]{40}$
+        cacheByTag: true
+        strictSemvers: true
+        discoveryLimit: 20
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: production
+  namespace: kargo-openfi
+spec:
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: openfi
+      sources:
+        direct: true
+  promotionTemplate:
+    spec:
+      vars:
+        - name: gitRepo
+          value: https://github.com/joekleinsorge/freshlab
+        - name: imageRepo
+          value: ghcr.io/joekleinsorge/openfi
+        - name: commitSubject
+          value: ${{ imageFrom(vars.imageRepo).Tag }}
+      steps:
+        - uses: git-clone
+          config:
+            repoURL: ${{ vars.gitRepo }}
+            checkout:
+              - branch: main
+                path: ./repo
+        - uses: yaml-update
+          config:
+            path: ./repo/apps/openfi/values.yaml
+            updates:
+              - key: image
+                value: ${{ vars.imageRepo }}@${{ imageFrom(vars.imageRepo).Digest }}
+        - uses: git-commit
+          config:
+            path: ./repo
+            message: "deploy(openfi): promote ${{ vars.commitSubject }}"
+        - uses: git-push
+          as: push
+          config:
+            path: ./repo
+            targetBranch: main
+        - uses: argocd-update
+          config:
+            apps:
+              - name: openfi
+                sources:
+                  - repoURL: ${{ vars.gitRepo }}
+                    desiredRevision: ${{ outputs.push.commit }}
+  verification:
+    analysisTemplates:
+      - name: web-check
+        kind: ClusterAnalysisTemplate
+    args:
+      - name: url
+        value: https://fi.kleinsorge.dev/

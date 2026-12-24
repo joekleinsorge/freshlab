@@ -1,0 +1,88 @@
+# Kargo promotion pipeline for Excalidraw.
+#
+# The Warehouse tracks the digest behind `latest` on Docker Hub. Promoting that
+# Freight commits the digest to deployment.yaml on main and waits for Argo CD
+# to sync and report Healthy. Promotion is manual: this is an upstream image.
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Project
+metadata:
+  name: kargo-excalidraw
+  annotations:
+    # The Namespace is created by freshlab-secrets. Deleting the Project must
+    # not delete it.
+    kargo.akuity.io/keep-namespace: "true"
+    argocd.argoproj.io/sync-wave: "-1"
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: excalidraw
+  namespace: kargo-excalidraw
+spec:
+  interval: 12h0m0s
+  subscriptions:
+    - image:
+        repoURL: excalidraw/excalidraw
+        imageSelectionStrategy: Digest
+        constraint: latest
+        strictSemvers: true
+        discoveryLimit: 20
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: production
+  namespace: kargo-excalidraw
+spec:
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: excalidraw
+      sources:
+        direct: true
+  promotionTemplate:
+    spec:
+      vars:
+        - name: gitRepo
+          value: https://github.com/joekleinsorge/freshlab
+        - name: imageRepo
+          value: excalidraw/excalidraw
+        - name: commitSubject
+          value: ${{ imageFrom(vars.imageRepo).Digest }}
+      steps:
+        - uses: git-clone
+          config:
+            repoURL: ${{ vars.gitRepo }}
+            checkout:
+              - branch: main
+                path: ./repo
+        - uses: yaml-update
+          config:
+            path: ./repo/apps/excalidraw/deployment.yaml
+            updates:
+              - key: spec.template.spec.containers.0.image
+                value: ${{ vars.imageRepo }}@${{ imageFrom(vars.imageRepo).Digest }}
+        - uses: git-commit
+          config:
+            path: ./repo
+            message: "deploy(excalidraw): promote ${{ vars.commitSubject }}"
+        - uses: git-push
+          as: push
+          config:
+            path: ./repo
+            targetBranch: main
+        - uses: argocd-update
+          config:
+            apps:
+              - name: excalidraw
+                sources:
+                  - repoURL: ${{ vars.gitRepo }}
+                    desiredRevision: ${{ outputs.push.commit }}
+  verification:
+    analysisTemplates:
+      - name: web-check
+        kind: ClusterAnalysisTemplate
+    args:
+      - name: url
+        value: https://draw.kleinsorge.dev/

@@ -1,0 +1,27 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: freshlab-git
+    namespace: kargo-shared-resources
+    labels:
+        kargo.akuity.io/cred-type: git
+type: Opaque
+stringData:
+    repoURL: ENC[AES256_GCM,data:CSxWBgvULfzq7gEX/Ks/4v0HtmVhU2uk6cHY6CwovtGspzGcdBENk10=,iv:7Qo1w/LGtKccCBK7ynQp4Y3E20mPwVanuFwW1fGyXyQ=,tag:wwZCQ3DBeUEbPi7dip3LPQ==,type:str]
+    username: ENC[AES256_GCM,data:0I7Lzeh+qraox8OPsQ==,iv:xyHg33ge/czAlXembQygyDmAk/jpASc4iLmJuVWXnOc=,tag:8YM7gVbvfxIaZbkHsSNX9A==,type:str]
+    password: ENC[AES256_GCM,data:ZFglFNyB/uhEBUNKwF97oi5dtzQDSDQDWocS12zdzBikepjGd4vEMo6/po3F3dofV48K+KMP2Jf4TAL3ra0Ig3EU6t2W1oelYcDyjGsP5MPckoe13h2TD+jF8IeW,iv:3jzpS+EZugRMRttXbsjoUZhf4/4VNo1+sUIVGK1NSfA=,tag:HRpb7sbYkGUHX19Vztf6CQ==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA2TnhaVDZ1NXp4RmdyRmN0
+            TzVtb0x6RitLY2ZmbDNNSWEvcllVeUxQNmxzCmY1YTB4aFdENjZLMU5qbkxmZWph
+            blFqam9wbmMzc3IwalE2ZnZXTFNkU3MKLS0tIFlpVmZnYUxSc3VqNXFPelBRSnVM
+            YW9SMlA2TVRqUmtldG5tMjlyQjhiU1UKE9+o/nAUMEcry4bwTS2Lda+lRpEuVrAp
+            S9HxGWarkbE75I+jgvbkOnxPOP5DB8yt0O3Mzj4eAYXOr9oS5T/VAg==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age134a89q3pd6puefa83qu93t4l9dvh08ypq0p4svnfe48jrqu7ppmslc4rrm
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-24T06:43:00Z"
+    mac: ENC[AES256_GCM,data:yYyZfsxPxA5hlBJ/o4B0vtwlRlh+Gi7vvwWBQe05lLPsKWgQa/gGVtm31phJpbl50+nX3o1n081vDXVoddSgrRaU6FL9daCzy9DqrkRYynG3wBPAsmcrDHtwDfZyUxCd6QfSOMx3WInIgspwUclhqBgyjrzvdu/rtBBKaVjNnOg=,iv:1+vULcaob339OoRaGtI853KrkPyV7R60/t+StFoSH+0=,tag:Ucm0wiklNba8moTqHNnyfw==,type:str]
+    version: 3.13.3

@@ -385,32 +385,114 @@ promote_keys = kargo_find.call("PromotionTask", "promote")&.dig("spec", "steps")
 check(promote_keys == %w[images.0.newName images.0.digest],
       "Rollout demo promotions must update the stage kustomization image override")
 check(bootstrap_namespaces.any? { |n| n["kind"] == "Namespace" && n.dig("metadata", "name") == "kargo-rollout-demo" },
-      "freshlab-secrets must own the kargo-rollout-demo namespace that holds its Git credentials")
+      "freshlab-secrets must own the kargo-rollout-demo namespace")
 puts "Rollout demo canary and Kargo pipeline checks passed."
 
-# Without a labelled Git credential in its namespace, a Kargo project's
-# promotions stop at git-push with "could not read Username", and Kargo never
-# retries an errored Promotion of the same Freight on its own. SOPS leaves
-# metadata in the clear, so this needs no decryption key.
+# Without a labelled Git credential, a Kargo project's promotions stop at
+# git-push with "could not read Username", and Kargo never retries an errored
+# Promotion of the same Freight on its own. One credential in Kargo's shared
+# resources namespace serves every project. SOPS leaves metadata in the clear,
+# so this needs no decryption key.
 generated_secrets = YAML.load_file("freshlab-secrets/secret-generator.yaml").fetch("files").flat_map do |file|
   YAML.load_stream(File.read("freshlab-secrets/#{file}")).compact
 end
-pushing_kargo_projects = Dir.glob("apps/*/kargo.yaml").filter_map do |path|
-  resources = YAML.load_stream(File.read(path)).compact
+kargo_pipelines = Dir.glob("apps/*/kargo.yaml").to_h do |path|
+  [File.basename(File.dirname(path)), YAML.load_stream(File.read(path)).compact]
+end
+expected_kargo_apps = %w[disney-alerts excalidraw immich kindle-weather long-table openfi paperless remind rollout-demo romm]
+check(kargo_pipelines.keys.sort == expected_kargo_apps,
+      "Expected Kargo pipelines for #{expected_kargo_apps}, found #{kargo_pipelines.keys.sort}")
+pushing_kargo_projects = kargo_pipelines.filter_map do |_app, resources|
   pushes = resources.any? do |r|
     (r.dig("spec", "steps") || r.dig("spec", "promotionTemplate", "spec", "steps") || []).any? { |s| s["uses"] == "git-push" }
   end
   resources.find { |r| r["kind"] == "Project" }&.dig("metadata", "name") if pushes
 end
-check((%w[kargo-kindle-weather kargo-rollout-demo] - pushing_kargo_projects).empty?,
-      "Expected the Kindle Weather and rollout demo Kargo projects to push promotions, found #{pushing_kargo_projects.sort}")
-pushing_kargo_projects.each do |project|
-  check(generated_secrets.any? do |s|
-          s["kind"] == "Secret" && s.dig("metadata", "namespace") == project &&
-            s.dig("metadata", "labels", "kargo.akuity.io/cred-type") == "git"
-        end,
-        "freshlab-secrets must create a Git credential Secret in #{project}, or Kargo cannot push its promotions")
+check(pushing_kargo_projects.sort == expected_kargo_apps.map { |a| "kargo-#{a}" }.sort,
+      "Every Kargo pipeline must push its promotions, found projects #{pushing_kargo_projects.sort}")
+shared_git = generated_secrets.select do |s|
+  s["kind"] == "Secret" && s.dig("metadata", "namespace") == "kargo-shared-resources" &&
+    s.dig("metadata", "labels", "kargo.akuity.io/cred-type") == "git"
 end
+check(shared_git.size == 1,
+      "freshlab-secrets must create one Git credential Secret in kargo-shared-resources, or Kargo cannot push any promotion")
+check(generated_secrets.none? { |s| s["kind"] == "Secret" && s.dig("metadata", "labels", "kargo.akuity.io/cred-type") == "git" && s.dig("metadata", "namespace") != "kargo-shared-resources" },
+      "Kargo Git credentials belong in kargo-shared-resources, not copied into each project")
+shared_registry = generated_secrets.select do |s|
+  s["kind"] == "Secret" && s.dig("metadata", "namespace") == "kargo-shared-resources" &&
+    s.dig("metadata", "labels", "kargo.akuity.io/cred-type") == "image"
+end
+check(shared_registry.size == 1,
+      "freshlab-secrets must create one registry credential in kargo-shared-resources, or Kargo cannot read the private Disney alerts and Long Table images")
+kargo_namespaces = bootstrap_namespaces.select { |n| n.dig("metadata", "labels", "kargo.akuity.io/project") == "true" }.map { |n| n.dig("metadata", "name") }
+check((pushing_kargo_projects - kargo_namespaces).empty?,
+      "freshlab-secrets must declare a labelled Namespace for each Kargo project, missing #{(pushing_kargo_projects - kargo_namespaces).sort}")
+# Only the stated apps may promote themselves; The Long Table and Kindle Weather
+# stay manual (Claude allowance; a `latest` tag that may point at a rolled-back
+# build) and OpenFI stays manual while its image workflow also publishes from a
+# branch other than main.
+auto_apps = kargo_pipelines.select do |_app, resources|
+  resources.any? { |r| r["kind"] == "ProjectConfig" && r.dig("spec", "promotionPolicies").to_a.any? { |p| p["autoPromotionEnabled"] } }
+end.keys.sort
+check(auto_apps == %w[disney-alerts remind rollout-demo],
+      "Only first-party builds that publish from main may auto-promote, found #{auto_apps}")
+# The Argo CD Application must name the Stage that may update it.
+applicationset_patch = root_applicationset.dig("spec", "templatePatch").to_s
+(expected_kargo_apps - %w[rollout-demo]).each do |app|
+  check(applicationset_patch.include?(%(eq .path.basename "#{app}")) && applicationset_patch.include?("kargo.akuity.io/authorized-stage: kargo-#{app}:production"),
+        "#{app} Application must authorize its Kargo Stage")
+  next if %w[kindle-weather].include?(app)
+  stage = kargo_pipelines.fetch(app).find { |r| r["kind"] == "Stage" }
+  check(stage.dig("spec", "verification", "analysisTemplates") == [{"name" => "web-check", "kind" => "ClusterAnalysisTemplate"}] &&
+          stage.dig("spec", "verification", "args", 0, "name") == "url",
+        "#{app} Stage must run the shared web check with its URL")
+end
+check(render("system/kargo").any? { |r| r["kind"] == "ClusterAnalysisTemplate" && r.dig("metadata", "name") == "web-check" },
+      "system/kargo must render the shared web-check ClusterAnalysisTemplate that every Stage names")
+# Argo CD applies only what its source renders, so a pipeline file that no
+# kustomization or chart template includes never reaches the cluster.
+expected_kargo_apps.each do |app|
+  dir = "apps/#{app}"
+  rendered =
+    if File.exist?("#{dir}/Chart.yaml")
+      render(dir)
+    elsif File.exist?("#{dir}/kustomization.yaml")
+      YAML.load_stream(Open3.capture2("kubectl", "kustomize", dir).first).compact
+    else
+      Dir.glob("#{dir}/*.{yaml,yml}").flat_map { |f| YAML.load_stream(File.read(f)).compact }
+    end
+  kinds = rendered.select { |r| r["apiVersion"].to_s.start_with?("kargo.akuity.io/") }.map { |r| r["kind"] }
+  check((%w[Project Warehouse Stage] - kinds).empty?,
+        "#{app} must render its Kargo Project, Warehouse and Stage, or Argo CD never applies the pipeline")
+  next if %w[kindle-weather rollout-demo].include?(app)
+  warehouse = kargo_pipelines.fetch(app).find { |r| r["kind"] == "Warehouse" }
+  # Without these, Kargo fetches every tag's manifest on each poll and exhausts
+  # shared registry pull limits, and SemVer without a constraint admits prereleases.
+  image_subs = warehouse.dig("spec", "subscriptions").map { |sub| sub["image"] }
+  image_subs.select { |i| %w[SemVer NewestBuild].include?(i["imageSelectionStrategy"]) }.each do |i|
+    check(i["cacheByTag"] == true, "#{app} #{i["repoURL"]} must cache tag manifests between polls")
+  end
+  image_subs.select { |i| i["imageSelectionStrategy"] == "SemVer" }.each do |i|
+    check(i["constraint"], "#{app} #{i["repoURL"]} needs a SemVer constraint so prereleases are not offered")
+  end
+end
+# OpenFI's isolated AppProject refuses Kargo kinds and the kargo-openfi
+# namespace unless it names them.
+openfi_project = argocd_resources.find { |d| d["kind"] == "AppProject" && d.dig("metadata", "name") == "openfi" }
+check(openfi_project&.dig("spec", "destinations").to_a.any? { |d| d["namespace"] == "kargo-openfi" } &&
+        openfi_project.dig("spec", "clusterResourceWhitelist").to_a.any? { |r| r["group"] == "kargo.akuity.io" && r["kind"] == "Project" },
+      "The openfi Argo CD project must allow the kargo-openfi namespace and the Kargo Project kind")
+# The Long Table's gateway admits only the home network, so its check calls the
+# Service and the app's NetworkPolicy must admit the project namespace.
+long_table_stage = kargo_pipelines.fetch("long-table").find { |r| r["kind"] == "Stage" }
+check(long_table_stage.dig("spec", "verification", "args", 0, "value").to_s.start_with?("http://long-table.long-table.svc/"),
+      "The Long Table check must call the in-cluster Service, which the home-only gateway policy does not apply to")
+long_table_policy = YAML.load_stream(File.read("apps/long-table/networkpolicy.yaml")).compact.find { |d| d.dig("metadata", "name") == "long-table-ingress" }
+check(long_table_policy.dig("spec", "ingress").flat_map { |i| i["from"] }.any? { |f| f.dig("namespaceSelector", "matchLabels", "kubernetes.io/metadata.name") == "kargo-long-table" },
+      "The Long Table must admit its Kargo project namespace for the post-deploy check")
+immich_warehouse = kargo_pipelines.fetch("immich").find { |r| r["kind"] == "Warehouse" }
+check(immich_warehouse.dig("spec", "freightCreationCriteria", "expression").to_s.include?("immich-machine-learning"),
+      "Immich Freight must be created only when server and machine learning versions match")
 puts "Kargo Git credential checks passed."
 
 # Kargo's UI fetches Dex discovery and exchanges its PKCE code from the

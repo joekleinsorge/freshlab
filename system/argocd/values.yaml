@@ -339,9 +339,15 @@ argocd-apps:
       destinations:
         - namespace: openfi
           server: https://kubernetes.default.svc
+        # OpenFI's Kargo pipeline (apps/openfi/kargo.yaml) lives in its own
+        # namespace, created by freshlab-secrets.
+        - namespace: kargo-openfi
+          server: https://kubernetes.default.svc
       clusterResourceWhitelist:
         - group: ''
           kind: Namespace
+        - group: kargo.akuity.io
+          kind: Project
     freshlab-secrets:
       namespace: argocd
       description: SOPS-encrypted Secrets reconciled by KSOPS
@@ -559,7 +565,38 @@ argocd-apps:
         metadata:
           annotations:
             kargo.akuity.io/authorized-stage: kargo-rollout-demo:dev
+        {{- else if eq .path.basename "openfi" }}
+        metadata:
+          annotations:
+            kargo.akuity.io/authorized-stage: kargo-openfi:production
+        {{- else if eq .path.basename "disney-alerts" }}
+        metadata:
+          annotations:
+            kargo.akuity.io/authorized-stage: kargo-disney-alerts:production
+        {{- else if eq .path.basename "paperless" }}
+        metadata:
+          annotations:
+            kargo.akuity.io/authorized-stage: kargo-paperless:production
+        {{- else if eq .path.basename "long-table" }}
+        metadata:
+          annotations:
+            kargo.akuity.io/authorized-stage: kargo-long-table:production
+        {{- else if eq .path.basename "romm" }}
+        metadata:
+          annotations:
+            kargo.akuity.io/authorized-stage: kargo-romm:production
+        {{- else if eq .path.basename "remind" }}
+        metadata:
+          annotations:
+            kargo.akuity.io/authorized-stage: kargo-remind:production
+        {{- else if eq .path.basename "excalidraw" }}
+        metadata:
+          annotations:
+            kargo.akuity.io/authorized-stage: kargo-excalidraw:production
         {{- else if eq .path.basename "immich" }}
+        metadata:
+          annotations:
+            kargo.akuity.io/authorized-stage: kargo-immich:production
         # The immich chart (0.13.4, still the latest) $refs the bjw-s common
         # schema by URL.  Helm 4.3.3 in the repo server refuses external
         # schema refs, so rendering fails and the app goes Unknown.  Remove

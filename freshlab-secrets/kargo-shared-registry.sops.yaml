@@ -1,0 +1,28 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: ghcr-read
+    namespace: kargo-shared-resources
+    labels:
+        kargo.akuity.io/cred-type: image
+type: Opaque
+stringData:
+    repoURL: ENC[AES256_GCM,data:qH6Gdv4pQO9ft7rBPmLIWZaFZMgh+9tWRWb1/80fu8g1gD8AYNGLsnhCCxHeFLn5irU8KEmFUWKLgmKxpMfBU4VYVF5pgdKWFP/BoEG2kSb7kg==,iv:Uxmj4FpFRCt3woW9pHKjeGbTanl+HfDagyYbhi/ECT4=,tag:LwHypQl607Ok0Yp9oTnKVQ==,type:str]
+    repoURLIsRegex: ENC[AES256_GCM,data:y/2ESA==,iv:6uyykcDgrmwsX5yIDBZVKFFNpmhf0W6kwxNvlIJ2o9c=,tag:c5Hg2H/1ES9PkEm4cviQCg==,type:str]
+    username: ENC[AES256_GCM,data:4uevM+6ytVHKuJ8mmQ==,iv:IJw9NQqax+bv2fbkSmeWZK/9niJere6qmRsEAdVY98s=,tag:pEHmznaa39Vg+o6w4L3mjA==,type:str]
+    password: ENC[AES256_GCM,data:yWWF2K+LCNVQRZeleJyyUl16aoXjuLY+ejbm17ceYHYRS51Jhw3DRA==,iv:EhS1XhGlm9jpu2lbkSIOxmn//VquPifygdmcFJ/npH0=,tag:RCWedHRothWrhruChBRIgg==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA3emdqKzR4RllYUXZtVkJx
+            WDZDVlUyR1QyK2l1Rkt2Q3JsZU9jczJ5d1F3CjFaeHAxbHR2ajRTeExpQ0E1ajNO
+            bEEzdm9PSDZqWitKZU1NSkR2YVNQajgKLS0tIGc1L2MxQnFxdHJScWg3ek5aVkQr
+            UTVRV0VXZGIwSGE5dmFOcHB2Rnd4RzQKanjpQuHeLMjdLtAYDjBN5XIdyOVYhjZC
+            jhHBHOynIGH1gYyMou3LXP823/oSsp6CzX12+BesG/nIIODFdlUljw==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age134a89q3pd6puefa83qu93t4l9dvh08ypq0p4svnfe48jrqu7ppmslc4rrm
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-24T13:55:56Z"
+    mac: ENC[AES256_GCM,data:eqCSP1NMvL2xU9Z5sqj64vczUWK5xRWPGTVuwC+/bmRLoNvH2wvoaQUhJhcgqDVb1EHO6ulpD8uPOVG3dNO64ZH7Ch7dNQ16O+YcKYeuhX7m0Ct7CnEUZ3kY9ABVAZCCfiU1LrB3KLdCivOjFhaDSrTH1of4nBAhPJ82v5Wi1Jo=,iv:jEBJKGPeTRI98ens+q8jXkORBMe7QaS4lsNAp81YPTY=,tag:BqJVA+LaM/1XqkpsFYEr2A==,type:str]
+    version: 3.13.3

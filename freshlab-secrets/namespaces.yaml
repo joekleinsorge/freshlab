@@ -99,7 +99,7 @@ metadata:
     pod-security.kubernetes.io/warn-version: latest
 ---
 # Kargo project for the rollout demo's dev -> prod pipeline
-# (apps/rollout-demo/kargo.yaml). Holds its Git push credentials.
+# (apps/rollout-demo/kargo.yaml). Kargo's shared Git credential serves it.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -110,7 +110,7 @@ metadata:
     pod-security.kubernetes.io/enforce-version: latest
 ---
 # Kargo project for promoting Kindle Weather images (apps/kindle-weather/kargo.yaml).
-# It holds the Kargo pipeline and the Git credentials used to push promotions.
+# Kargo's shared Git credential pushes its promotions.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -356,3 +356,93 @@ metadata:
     pod-security.kubernetes.io/audit-version: latest
     pod-security.kubernetes.io/warn: restricted
     pod-security.kubernetes.io/warn-version: latest
+---
+# Kargo project for promoting openfi images (apps/openfi/kargo.yaml).
+# Kargo's shared Git credential pushes its promotions.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kargo-openfi
+  labels:
+    kargo.akuity.io/project: "true"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+# Kargo project for promoting disney-alerts images (apps/disney-alerts/kargo.yaml).
+# Kargo's shared Git credential pushes its promotions; the shared `ghcr-read`
+# credential in kargo-shared-resources reads the private image.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kargo-disney-alerts
+  labels:
+    kargo.akuity.io/project: "true"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+# Kargo project for promoting paperless images (apps/paperless/kargo.yaml).
+# Kargo's shared Git credential pushes its promotions.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kargo-paperless
+  labels:
+    kargo.akuity.io/project: "true"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+# Kargo project for promoting immich images (apps/immich/kargo.yaml).
+# Kargo's shared Git credential pushes its promotions.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kargo-immich
+  labels:
+    kargo.akuity.io/project: "true"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+# Kargo project for promoting long-table images (apps/long-table/kargo.yaml).
+# Kargo's shared Git credential pushes its promotions; the shared `ghcr-read`
+# credential in kargo-shared-resources reads the private image.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kargo-long-table
+  labels:
+    kargo.akuity.io/project: "true"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+# Kargo project for promoting romm images (apps/romm/kargo.yaml).
+# Kargo's shared Git credential pushes its promotions.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kargo-romm
+  labels:
+    kargo.akuity.io/project: "true"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+# Kargo project for promoting remind images (apps/remind/kargo.yaml).
+# Kargo's shared Git credential pushes its promotions.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kargo-remind
+  labels:
+    kargo.akuity.io/project: "true"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+# Kargo project for promoting excalidraw images (apps/excalidraw/kargo.yaml).
+# Kargo's shared Git credential pushes its promotions.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kargo-excalidraw
+  labels:
+    kargo.akuity.io/project: "true"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest

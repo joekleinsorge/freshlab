@@ -14,8 +14,8 @@ kind: Project
 metadata:
   name: kargo-rollout-demo
   annotations:
-    # The Namespace is created by freshlab-secrets, which also holds the Git
-    # credentials. Deleting the Project must not delete them.
+    # The Namespace is created by freshlab-secrets. Deleting the Project must
+    # not delete it.
     kargo.akuity.io/keep-namespace: "true"
     argocd.argoproj.io/sync-wave: "-1"
 ---
