@@ -631,3 +631,34 @@ longhorn_default_settings = YAML.safe_load(
 check(longhorn_default_settings["replica-auto-balance"] == "disabled",
       "Longhorn auto-balance rebuilds every copy on a briefly not-ready node and deletes the duplicate when it returns (NODE-007)")
 puts "Longhorn replica placement checks passed."
+
+# Snapshot-mode backups copy each snapshot into a temporary claim. On the
+# source's two-replica class Longhorn then rebuilt that whole copy onto a
+# second node; on 2026-12-24 such rebuilds onto metal1 saturated the NVMe etcd
+# shares and the node went NotReady.
+volsync = render("system/volsync-system")
+volsync_classes = volsync.select { |d| d["kind"] == "StorageClass" }.to_h { |d| [d.dig("metadata", "name"), d] }
+backup_sources = volsync.select { |d| d["kind"] == "ReplicationSource" }
+backup_sources.reject { |s| s.dig("spec", "restic", "copyMethod") == "Direct" }.each do |source|
+  copy_class = volsync_classes[source.dig("spec", "restic", "storageClassName")]
+  check(copy_class&.dig("parameters", "numberOfReplicas") == "1" && copy_class["reclaimPolicy"] == "Delete",
+        "#{source.dig("metadata", "namespace")}/#{source.dig("metadata", "name")} must copy its snapshot " \
+        "into the one-replica, Delete-reclaim class volsync-system renders")
+end
+# Plex and Jellyfin config copies caused most of those stalls, so they read the
+# live claim instead. That RWO claim mounts only on the app's node, so the
+# mover must require the node of the pods that mount it.
+{
+  ["plex", "pms-config-plex-0"] => YAML.load_file("apps/plex/ss.yaml"),
+  ["jellyfin", "jellyfin-config"] => YAML.load_file("apps/jellyfin/deployment.yaml")
+}.each do |(namespace, pvc), workload|
+  source = backup_sources.find { |s| s.dig("metadata", "namespace") == namespace && s.dig("metadata", "name") == pvc }
+  check(source&.dig("spec", "restic", "copyMethod") == "Direct", "#{namespace}/#{pvc} must back up with copyMethod Direct")
+  pod_labels = workload.dig("spec", "template", "metadata", "labels")
+  terms = source.dig("spec", "restic", "moverAffinity", "podAffinity", "requiredDuringSchedulingIgnoredDuringExecution").to_a
+  check(terms.any? do |term|
+          selector = term.dig("labelSelector", "matchLabels").to_h
+          term["topologyKey"] == "kubernetes.io/hostname" && !selector.empty? && selector <= pod_labels
+        end, "#{namespace}/#{pvc} mover must require the node of the #{workload.dig("metadata", "name")} pods")
+end
+puts "VolSync backup copy checks passed."

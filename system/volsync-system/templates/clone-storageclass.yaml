@@ -1,0 +1,27 @@
+{{- if and .Values.backups.enabled .Values.backups.storageClassName }}
+# Temporary point-in-time copies for Snapshot-mode backups. A copy lives only
+# for one mover run and VolSync deletes it afterwards, so one Longhorn replica
+# is enough. With the source's two-replica class, Longhorn copied the snapshot
+# once and then rebuilt the whole copy onto a second node; on 2026-12-24 that
+# rebuild of Plex's 15 GiB copy landed on metal1, whose NVMe also holds etcd's
+# WAL, and the node went NotReady.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: {{ .Values.backups.storageClassName }}
+  annotations:
+    # StorageClass parameters are immutable; let Argo recreate the class when
+    # they change. Existing volumes keep their own settings.
+    argocd.argoproj.io/sync-options: Force=true,Replace=true
+provisioner: driver.longhorn.io
+parameters:
+  numberOfReplicas: "1"
+  staleReplicaTimeout: "30"
+  # best-effort would add a second replica on the mover's node, which is the
+  # rebuild this class exists to avoid.
+  dataLocality: disabled
+  fromBackup: ""
+reclaimPolicy: Delete
+allowVolumeExpansion: false
+volumeBindingMode: Immediate
+{{- end }}

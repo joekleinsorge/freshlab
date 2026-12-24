@@ -7,6 +7,24 @@ Restic repositories to a cluster-internal REST service. The REST service writes
 to the existing NAS export at `192.168.1.208:/volume1/kube`, beneath its
 `restic/` directory.
 
+Most sources use `copyMethod: Snapshot`. VolSync takes a local Longhorn
+snapshot (`longhorn-snap`), copies it into a temporary claim, and backs up that
+point-in-time copy. The temporary claim uses `longhorn-volsync-clone`, a
+one-replica class with reclaim policy `Delete`, so Longhorn writes each copy
+once. With the source's two-replica class it then rebuilt the whole copy onto a
+second node, and when that rebuild landed on metal1 the writes stalled etcd and
+the node went NotReady (2026-12-24). The single copy can still land on metal1.
+
+Plex (`pms-config-plex-0`) and Jellyfin (`jellyfin-config`) configuration use
+`copyMethod: Direct`: the mover runs on the app's node and reads the live claim,
+so no copy is written. A Direct backup is not point-in-time, and a SQLite
+database can be captured mid-write. Plex's own scheduled "Backup database" task
+(on by default) writes dated copies of its databases every three days beside the
+live files, so every backup also holds a consistent copy at most three days old.
+Jellyfin keeps no such copy. A Direct mover can only schedule on the node where
+the app runs, so it needs that node's memory headroom (Plex's mover requests
+2Gi).
+
 Every PVC has its own repository and Kubernetes Secret. Repository encryption,
 REST authentication, and the REST server password file are stored as
 SOPS-encrypted manifests in `freshlab-secrets`.
@@ -92,6 +110,42 @@ python3 scripts/run-restore-drill.py --application immich
 
 Run a relevant drill after storage, backup, or database changes. Additional clones
 need free Longhorn capacity: Paperless and Immich each request 50 GiB, with the StorageClass's replica overhead.
+
+### Plex and Jellyfin drill (manual, planned)
+
+Run this once after the first Direct backup of each source succeeds, to show
+that a backup of the live claim restores to a usable database. It is not
+scheduled yet.
+
+1. Pick a quiet window: all voters Ready, no Longhorn rebuild, no other backup
+   running, and not the first three minutes of an odd UTC hour, when
+   Prometheus compacts through a replica on metal1.
+2. Restore the latest snapshot into a disposable one-replica claim. For
+   Jellyfin use `jellyfin`, `jellyfin-config`, `10Gi` and user and group `1000`.
+
+   ```shell
+   argo submit --namespace argocd \
+     --from clusterworkflowtemplate/freshlab-volsync-restore \
+     -p namespace=plex -p source-pvc=pms-config-plex-0 \
+     -p restore-pvc=pms-config-drill-YYYYMMDD -p capacity=25Gi \
+     -p storage-class=longhorn-volsync-clone \
+     -p mover-user=911 -p mover-group=911 --watch
+   ```
+
+3. The restore writes the whole claim (about 12 GiB for Plex) once. Until
+   metal1's NVMe is replaced, check which node holds the drill volume's
+   replica as soon as the claim binds. If it is metal1, stop the workflow,
+   delete the claim and try again. Stop the drill if a voter goes NotReady.
+4. Mount only the restored claim, read-only, in a temporary pod with no
+   network. For Plex, run `PRAGMA integrity_check` with the image's
+   `Plex SQLite` on `com.plexapp.plugins.library.db` and
+   `com.plexapp.plugins.library.blobs.db` under `Plug-in Support/Databases`.
+   If the live files fail, check that the newest dated copy beside them
+   passes; that copy is the recovery point. For Jellyfin, check
+   `data/jellyfin.db` the same way.
+5. Delete the `ReplicationDestination` and the drill claim; the class deletes
+   the Longhorn volume. Leave the original claims untouched. Record the
+   result and the backup it came from in the SRE handoff.
 
 Important PVCs, required replicas, and maximum backup ages are declared in
 `reliability-policy.json`. `scripts/check-cluster-state.py` detects missing,

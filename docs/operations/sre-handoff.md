@@ -712,3 +712,42 @@ and regenerates GRUB.
 - Rollback: restore `75`/`60` in the k3s role and rerun the same tag one
   voter at a time. Shrinking the Plex claim is not possible; it stays at
   25 GiB.
+
+### VolSync backup copies stalling metal1, 2026-12-24 UTC
+
+- Impact: metal1 went NodeStatusUnknown at 21:09:50 and was Ready again at
+  21:18:18. Longhorn failed all 33 of its replicas at once and rebuilt or
+  reused them by 21:38. metal1 also stalled at 09:10, 10:40-10:50, 16:40-16:50
+  (Ready=Unknown 16:51-16:53) and 19:49. Sources: Longhorn events, metal1's
+  instance-manager log, its k3s journal and Prometheus.
+- Cause: each Snapshot-mode backup copied its snapshot into a temporary claim
+  on the source's two-replica class. Longhorn wrote the copy to one node, then
+  rebuilt the whole copy onto a second. At 21:08:45 that rebuild of Plex's
+  15 GiB copy landed on metal1: 594 s at 23-36 MB/s and 92-97% busy, against
+  82 s on metal3 for the same file. etcd's WAL shares that NVMe, so etcd and
+  the local API server stalled and the kubelet lost its lease. The earlier
+  stalls match Plex (09:07) and Jellyfin config (10:47, 16:47) copies onto
+  metal1, and hermes-data's 10 GiB copy at 19:48.
+- Git switches `plex/pms-config-plex-0` and `jellyfin/jellyfin-config` to
+  `copyMethod: Direct`, with a required podAffinity that keeps each mover on
+  its app's node, as for `frigate-media`. Every other volsync-system source
+  stays on Snapshot, but its temporary claim now uses `longhorn-volsync-clone`
+  (one replica, reclaim `Delete`), so nothing rebuilds a second copy. No
+  source claim, repository or retention changes; restic keeps each
+  repository's history and still uploads only changed data. Both live
+  claims' root directories already match the movers' fsGroup with the setgid
+  bit, so the kubelet does not relabel them.
+- Plex's scheduled "Backup database" task is on (defaults in
+  `Preferences.xml`); dated copies exist for Dec 15, 18, 21 and 24. Jellyfin
+  has no equivalent. The restore drill for both is planned in
+  [backups](backups.md#plex-and-jellyfin-drill-manual-planned).
+- After reconciliation, confirm a Snapshot source's `volsync-*-src` volume
+  has one replica and no "Start rebuilding replica" event, that a Plex or
+  Jellyfin run completes with no `-src` claim, and that metal1 stays Ready.
+- Remaining risk: a single temporary copy, a Longhorn rebuild or Prometheus's
+  odd-hour compaction can still write gigabytes onto metal1. hermes-data
+  (10 GiB) is the next candidate for Direct. Replacing metal1's NVMe and
+  separating Longhorn from etcd (ADR 0001) remain the fix. A Direct mover that
+  does not fit beside its app stays Pending, and the backup goes stale.
+- Rollback: restore `copyMethod: Snapshot` for the two sources and remove
+  `backups.storageClassName`; Argo CD then removes the class.
