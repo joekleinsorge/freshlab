@@ -7,7 +7,6 @@ protectedNamespaces:
 
 networkPolicyNamespaces:
   - autobrr
-  - budget
   - disney-alerts
   - excalidraw
   - frigate

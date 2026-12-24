@@ -19,7 +19,6 @@ kyverno:
 # throttle them.
 workerPreferredNamespaces:
   - autobrr
-  - budget
   - disney-alerts
   - excalidraw
   - hajimari

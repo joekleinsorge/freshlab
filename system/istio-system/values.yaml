@@ -107,7 +107,6 @@ mediaAuthHosts:
 # Retired entries retain Namespace ownership without rendering a public route.
 appRoutes:
   - {namespace: authelia, name: authelia, hostname: authelia.kleinsorge.dev, service: authelia, port: 80}
-  - {namespace: budget, name: budget, hostname: budget.kleinsorge.dev, service: budget, port: 5006}
   - {namespace: dex, name: dex, hostname: dex.kleinsorge.dev, service: dex, port: 5556}
   - {namespace: disney-alerts, name: disney-alerts, hostname: disney-alerts.kleinsorge.dev, service: disney-alerts, port: 80}
   - {namespace: excalidraw, name: excalidraw, hostname: draw.kleinsorge.dev, service: excalidraw, port: 80}

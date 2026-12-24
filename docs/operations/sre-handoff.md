@@ -125,7 +125,7 @@ Correlate with Git, node boot times and [hardware history](../hardware-and-clust
    parked, with a 503 on its route and one assets replica. Confirm the new
    backup and redundancy before restoring availability.
 4. Recheck N+1 scheduling after physical recovery. No drain or stress test
-   while a node is unavailable. Keep the NAS library, Restic and Budget
+   while a node is unavailable. Keep the NAS library and Restic
    data failure domain distinct from app database tests. Verify an
    independent NAS copy and isolated etcd recovery before migration.
 5. Record UTC evidence, change commit, rollout status, validation, owner
