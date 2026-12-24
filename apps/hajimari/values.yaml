@@ -41,7 +41,7 @@ hajimari:
     showAppInfo: true
     showAppStatus: true
     defaultAppIcon: mdi:application
-    showBookmarks: true
+    showBookmarks: false
     showGlobalBookmarks: false
     showBookmarkGroups: false
     alwaysTargetBlank: false
@@ -53,11 +53,29 @@ hajimari:
       matchNames:
         - hajimari
     customApps:
-      - group: Thinking
+      - group: My apps
         apps:
           - name: The Long Table
             url: https://table.kleinsorge.dev
             icon: mdi:table-chair
+          - name: OpenFI
+            url: https://fi.kleinsorge.dev
+            icon: mdi:finance
+          - name: Disney Alerts
+            url: https://disney-alerts.kleinsorge.dev
+            icon: mdi:ticket
+          - name: Kindle Weather
+            url: https://kindle-weather.kleinsorge.dev
+            icon: mdi:weather-partly-cloudy
+          - name: Remind
+            url: https://remind.kleinsorge.dev
+            icon: mdi:book-open-page-variant
+          - name: Rollout Demo
+            url: https://rollout-demo.kleinsorge.dev
+            icon: mdi:flask-outline
+          - name: Rollout Demo Dev
+            url: https://rollout-demo-dev.kleinsorge.dev
+            icon: mdi:flask
       - group: Media
         apps:
           - name: Plex
@@ -138,11 +156,6 @@ hajimari:
           - name: Hermes
             url: https://hermes.kleinsorge.dev
             icon: mdi:robot
-      - group: Finance
-        apps:
-          - name: OpenFI
-            url: https://fi.kleinsorge.dev
-            icon: mdi:finance
       - group: Tools
         apps:
           - name: Excalidraw
@@ -154,15 +167,6 @@ hajimari:
           - name: Actual Budget
             url: https://budget.kleinsorge.dev
             icon: mdi:wallet
-          - name: Disney Alerts
-            url: https://disney-alerts.kleinsorge.dev
-            icon: mdi:ticket
-          - name: Kindle Weather
-            url: https://kindle-weather.kleinsorge.dev
-            icon: mdi:weather-partly-cloudy
-          - name: Remind
-            url: https://remind.kleinsorge.dev
-            icon: mdi:book-open-page-variant
       - group: System
         apps:
           - name: Media Auth
