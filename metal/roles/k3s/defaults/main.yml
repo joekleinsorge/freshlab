@@ -63,8 +63,12 @@ k3s_kubelet_args:
   - eviction-soft-grace-period=memory.available=90s,nodefs.available=2m,nodefs.inodesFree=2m,imagefs.available=2m,imagefs.inodesFree=2m
   - eviction-minimum-reclaim=memory.available=512Mi,nodefs.available=2%,imagefs.available=2%
   - eviction-max-pod-grace-period=60
-  - image-gc-high-threshold=75
-  - image-gc-low-threshold=60
+  # Images share the root filesystem with /var/lib/longhorn.  Start collecting
+  # unused images below FreshlabNodeFilesystemLow's 70% used line, so the alert
+  # reports data that cannot be reclaimed.  At 75/60, metal1 kept 387 images
+  # (141 GiB, 79 in use) and crossed the alert on 2026-12-24.
+  - image-gc-high-threshold=65
+  - image-gc-low-threshold=55
   - container-log-max-size=10Mi
   - container-log-max-files=3
 

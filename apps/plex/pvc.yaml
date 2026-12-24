@@ -14,4 +14,8 @@ spec:
   storageClassName: longhorn
   resources:
     requests:
-      storage: 15Gi
+      # Metadata, preview art and Plex's own database copies grew about
+      # 0.35 GiB a week from November to December 2026 (11.7 GiB used then).
+      # 25Gi keeps the claim above the 25% free alert line for about five
+      # months; grow it online again before then.
+      storage: 25Gi
