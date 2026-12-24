@@ -22,6 +22,12 @@ on:
       note:
         description: One-line note shown under the version banner (no single quotes or double quotes)
         default: ""
+      color:
+        description: Optional CSS colour for the version, such as "hsl(145 60% 38%)"; empty derives it from the version
+        default: ""
+      layout:
+        description: Banner layout, centered or split
+        default: centered
 
 permissions:
   contents: read
@@ -98,6 +104,8 @@ jobs:
             ERROR_RATE=${{ inputs.error_rate || '0' }}
             LATENCY_MS=${{ inputs.latency_ms || '0' }}
             NOTE=${{ inputs.note }}
+            COLOR=${{ inputs.color }}
+            LAYOUT=${{ inputs.layout || 'centered' }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}

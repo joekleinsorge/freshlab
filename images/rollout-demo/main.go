@@ -33,6 +33,11 @@ var (
 	defaultLatencyMS = "0"
 	// note is a one-line description of the release, shown under the banner.
 	note = ""
+	// defaultColor overrides the colour derived from the version when a release
+	// wants a hand-picked one; empty keeps colorFor.
+	defaultColor = ""
+	// defaultLayout is "centered" or "split" and changes how the banner is laid out.
+	defaultLayout = "centered"
 )
 
 //go:embed index.html
@@ -42,6 +47,7 @@ var indexHTML []byte
 type Config struct {
 	Version   string
 	Note      string
+	Layout    string
 	Color     string
 	Stage     string
 	Pod       string
@@ -53,10 +59,18 @@ func loadConfig() (Config, error) {
 	cfg := Config{
 		Version: version,
 		Note:    strings.TrimSpace(note),
+		Layout:  env("LAYOUT", defaultLayout),
 		Stage:   env("STAGE", "local"),
 		Pod:     env("POD_NAME", hostname()),
 	}
-	cfg.Color = env("COLOR", colorFor(cfg.Version))
+	fallbackColor := defaultColor
+	if fallbackColor == "" {
+		fallbackColor = colorFor(cfg.Version)
+	}
+	cfg.Color = env("COLOR", fallbackColor)
+	if cfg.Layout != "centered" && cfg.Layout != "split" {
+		return cfg, fmt.Errorf("LAYOUT must be centered or split")
+	}
 
 	rate, err := strconv.ParseFloat(env("ERROR_RATE", defaultErrorRate), 64)
 	if err != nil || rate < 0 || rate > 1 {
@@ -84,6 +98,7 @@ func colorFor(v string) string {
 type Info struct {
 	Version string `json:"version"`
 	Note    string `json:"note,omitempty"`
+	Layout  string `json:"layout,omitempty"`
 	Color   string `json:"color"`
 	Stage   string `json:"stage"`
 	Pod     string `json:"pod"`
@@ -103,7 +118,7 @@ func newHandler(cfg Config, m *Metrics, roll func() float64) http.Handler {
 		if cfg.Latency > 0 {
 			time.Sleep(cfg.Latency)
 		}
-		info := Info{Version: cfg.Version, Note: cfg.Note, Color: cfg.Color, Stage: cfg.Stage, Pod: cfg.Pod}
+		info := Info{Version: cfg.Version, Note: cfg.Note, Layout: cfg.Layout, Color: cfg.Color, Stage: cfg.Stage, Pod: cfg.Pod}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		if roll() < cfg.ErrorRate {

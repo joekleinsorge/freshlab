@@ -77,8 +77,8 @@ appears at 10% and grows each minute. When dev is verified, click **Promote**
 on the prod Stage in Kargo and watch the same canary in prod.
 
 **Local publish.** With Actions unavailable, build on a Mac:
-`docker buildx build --platform linux/amd64 --build-arg VERSION=X --build-arg NOTE="one line" --label org.opencontainers.image.source=https://github.com/joekleinsorge/freshlab --label org.opencontainers.image.revision=<commit> --label org.opencontainers.image.version=X --label "org.opencontainers.image.description=Argo Rollouts and Kargo canary demo" --push -t ghcr.io/joekleinsorge/rollout-demo:X images/rollout-demo`,
-then `cosign sign --key <key> <image>@<digest>`. The page banner shows `NOTE`;
+`docker buildx build --platform linux/amd64 --build-arg VERSION=X --build-arg NOTE="one line" [--build-arg COLOR="hsl(145 60% 38%)" --build-arg LAYOUT=split] --label org.opencontainers.image.source=https://github.com/joekleinsorge/freshlab --label org.opencontainers.image.revision=<commit> --label org.opencontainers.image.version=X --label "org.opencontainers.image.description=Argo Rollouts and Kargo canary demo" --push -t ghcr.io/joekleinsorge/rollout-demo:X images/rollout-demo`,
+then `cosign sign --key <key> <image>@<digest>`. The page banner shows `NOTE`; `COLOR` overrides the colour derived from the version and `LAYOUT` (`centered` or `split`) changes the banner;
 the Dockerfile also stores it as the `dev.kleinsorge.rollout-demo.note` label.
 
 **Bad release.** Publish `1.2.0` with `error_rate` `0.3`. Dev starts the canary,

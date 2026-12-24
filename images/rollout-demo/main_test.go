@@ -120,3 +120,25 @@ func TestColorForKnownReleases(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadConfigBuildOverrides(t *testing.T) {
+	oldColor, oldLayout := defaultColor, defaultLayout
+	t.Cleanup(func() { defaultColor, defaultLayout = oldColor, oldLayout })
+
+	defaultColor, defaultLayout = "", "centered"
+	cfg, err := loadConfig()
+	if err != nil || cfg.Color != colorFor(cfg.Version) {
+		t.Fatalf("empty COLOR build arg must keep the version's colour, got %q (%v)", cfg.Color, err)
+	}
+
+	defaultColor, defaultLayout = "hsl(145 60% 38%)", "split"
+	cfg, err = loadConfig()
+	if err != nil || cfg.Color != "hsl(145 60% 38%)" || cfg.Layout != "split" {
+		t.Fatalf("build overrides lost: %+v %v", cfg, err)
+	}
+
+	defaultLayout = "sideways"
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("an unknown layout must be refused at start")
+	}
+}

@@ -25,6 +25,9 @@
     text-shadow: 0 1px 3px rgb(0 0 0 / .45); transition: background-color .4s ease;
   }
   .banner h2 { font-size: clamp(1.8rem, 4vw, 3rem); font-weight: 700; letter-spacing: 0; text-transform: none; color: inherit; margin: 0; }
+  .banner.split { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 32px; text-align: left; padding: 18px 48px; }
+  .banner.split h2 { font-size: clamp(1.4rem, 3vw, 2.2rem); }
+  .banner.split p { margin: 0; min-height: 0; text-align: right; }
   .banner p { margin: 6px 0 0; font-size: 1.1rem; min-height: 1.45em; }
   main { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
   header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; }
@@ -165,6 +168,7 @@
         banner.style.background = body.color || '';
         bannerVersion.textContent = `You are on ${body.version}`;
         bannerNote.textContent = body.note || '';
+        banner.classList.toggle('split', body.layout === 'split');
       }
       record({ version: body.version || 'unknown', color: body.color || 'gray', pod: body.pod || '', ok: res.ok, ms });
     } catch (e) {
