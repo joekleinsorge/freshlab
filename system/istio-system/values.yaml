@@ -71,6 +71,7 @@ privilegedNamespaces:
 externallyManagedNamespaces:
   - autobrr
   - hermes
+  - jellyfin
   - kube-prometheus-stack
   - media-auth
   - paperless
@@ -108,6 +109,7 @@ appRoutes:
   - {namespace: hermes, name: hermes, hostname: hermes.kleinsorge.dev, service: hermes, port: 9119, dataplaneMode: none}
   - {namespace: kube-system, name: hubble, hostname: hubble.kleinsorge.dev, service: hubble-ui, port: 80, createNamespace: false}
   - {namespace: immich, name: immich, hostname: photos.kleinsorge.dev, service: immich-server, port: 2283}
+  - {namespace: jellyfin, name: jellyfin, hostname: jellyfin.kleinsorge.dev, service: jellyfin, port: 8096}
   - {namespace: kindle-weather, name: kindle-weather, hostname: kindle-weather.kleinsorge.dev, service: kindle-weather-service, port: 80}
   - {namespace: rollout-demo, name: rollout-demo, hostname: rollout-demo.kleinsorge.dev, service: rollout-demo-stable, port: 80, customRoute: true}
   - {namespace: rollout-demo-dev, name: rollout-demo, hostname: rollout-demo-dev.kleinsorge.dev, service: rollout-demo-stable, port: 80, customRoute: true}

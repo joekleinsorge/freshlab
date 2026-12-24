@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: jellyfin-config-volsync-restic
+    namespace: jellyfin
+type: Opaque
+stringData:
+    RESTIC_PASSWORD: ENC[AES256_GCM,data:c7OSWF0nZAVzLJUp66pZRudMrzW0WeUYZC+wMRkG1P+qFJCwS/n5gqbEtA==,iv:qqbP6jeY1MSfLxGe9IN8gel/7q1ZfVVGK9vMgyxKER0=,tag:31F0gildINhBVceO4i9Fyg==,type:str]
+    RESTIC_REPOSITORY: ENC[AES256_GCM,data:uW46rWJKAXBsHTw1ucBh6pOqGmCMXe+X5gaZXrpEcBFJqdnuyvGBipGqdVhzaXtLh7fRylEoG+LQHSn8qNZKLgrdaB9C1DhuWSpGHJawUGXk2muwubFT/Gaw2uUd1R7OVg==,iv:g6UKeAnb/dDX2knwziV98pfcv9oMwLpzYePETt/igfw=,tag:kBDottFpVun6H+bFqZNRCw==,type:str]
+    RESTIC_REST_PASSWORD: ENC[AES256_GCM,data:I0qJzxDPqnwHb9LAdjZX7q8JIciJrZgDmIgggsHi3IwQUlcUmZQX1diwLHzSYc52,iv:r33rcr2FXPOXs7m2iatLR+xWksrYu8V4GsVfMbTixzE=,tag:BfESULAFXW6usE0bwApClQ==,type:str]
+    RESTIC_REST_USERNAME: ENC[AES256_GCM,data:TeWeGEPqqK4=,iv:L4231pbilAvr+VJ7Y23TngVR80eBS+B1L2QLrNfzFrI=,tag:f8nySuDsh2YAOzqpLR0ucg==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBuN2lVTkJEb0kwZmZqYVVY
+            ekhkZG84SFA5ZXN3Z3kzOEtNMmdjWDVLcEFZCmNjalVIMXVrWnFGUjA5WTVNdWRQ
+            WFczbThqYmEzamFLcGNYcGFVengxbVEKLS0tICt4cVhsZzljTjJGWk1CQXp5SnBC
+            QVVScURMem5BTno0RjhSc1pjbkJxZWcKZIUSnQJtY+HPCuZK+4/v3oH/ul0xbjpW
+            jpPUZ/jGN3F6b5vCpJAQwHIFT2QWkXSbG3ZgcqbXZ4KPdT0bGR/ljw==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age134a89q3pd6puefa83qu93t4l9dvh08ypq0p4svnfe48jrqu7ppmslc4rrm
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-23T15:14:59Z"
+    mac: ENC[AES256_GCM,data:HpJAsnOkac3deyiyV3Fpx/HldAcQhI4BFqEVUKVXBCzjAPKQJ8ISvakIN8vlc83ozn1Iro7DjPrHV7uCDmwEaZROfPkoT27d1xJkMv4xmk0x00qwOlHCHUxdALPXvP8CmlQLjepYTIIF81UJGv/BDLKpOx91bjyXl+VWFfiO9n4=,iv:HFr2CHgS20gnPZJ3XV+QlsdwvhXVGSiSZVXSOzAKHMY=,tag:UXgnW3UgOKyensunLG4rNA==,type:str]
+    version: 3.13.3

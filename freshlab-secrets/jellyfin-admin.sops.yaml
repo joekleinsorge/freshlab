@@ -1,0 +1,24 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: jellyfin-admin
+    namespace: jellyfin
+type: Opaque
+stringData:
+    username: ENC[AES256_GCM,data:diGdSnk=,iv:8oiAt9k03fvB2tRxe14ZRKMKgArL9cTqaooJ8Pw/V/k=,tag:HXO855poihbYx9fRvg30mQ==,type:str]
+    password: ENC[AES256_GCM,data:9QiHT/9UrgNKVznT9k8oSq95L6YL75zCkZWHA5KEKJA=,iv:Sp25pLLJKj6rD/KlvmgVXnpWTwHvaPVw/J6zbEgKFEA=,tag:v/WDzbvX9R2zi/MBNQl5Zg==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBNaTJYdjh4WmUvK3dheXJK
+            STdEbkhHN1I5OGtFSG05VDBFSHBoNVlkTlFvCmkyZ1BaTm9ZcjRyU0o4WDJML3Az
+            RW8wZ1N0UWlRMUtLbEt1U1U5WG1PQlEKLS0tIEZRQjhtK1dCQmdZUHl3UE8ydzhU
+            aGdBQ3FZSkpNWlhUbkhvd2lxaW1md28KpSaxSd43Z/V94Q96zTjAorDX2D+2Yh0d
+            YK7v2X39rjY5uY78wA6qMbb4cEyQcwOmqIHhZCX88LgZpIrhV681Gw==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age134a89q3pd6puefa83qu93t4l9dvh08ypq0p4svnfe48jrqu7ppmslc4rrm
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-23T13:42:37Z"
+    mac: ENC[AES256_GCM,data:DWhglQcFSIkZPQcYBzbqL5bzXmMDREFg7l4+AslTfunFKYsi90MpM98ojnPrQUH3yeEgPdeOoPcIMkNSCc7OHH26+qATCRHQxQWOb94yQALn8V3J3XZ5PBW5t7zKotpqiRlkwxxnM7ilh9NkGAXiYWP/tLcHoUktGdqdwMso2n4=,iv:/IXoEF4zJWdB/NtddnQbar90R+hqmuxb63c6ZrSyOnE=,tag:BpZTUf8KVX8WQunbn+jOyA==,type:str]
+    version: 3.13.3

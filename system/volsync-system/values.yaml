@@ -324,3 +324,15 @@ backups:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
+    - namespace: jellyfin
+      pvc: jellyfin-config
+      schedule: "47 4,10,16,22 * * *"
+      paused: false
+      moverSecurityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault

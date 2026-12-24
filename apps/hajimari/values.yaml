@@ -63,6 +63,9 @@ hajimari:
           - name: Plex
             url: https://plex.kleinsorge.dev
             icon: mdi:play-box-multiple
+          - name: Jellyfin
+            url: https://jellyfin.kleinsorge.dev
+            icon: mdi:jellyfish
           - name: Seerr
             url: https://seerr.kleinsorge.dev
             icon: mdi:movie-search

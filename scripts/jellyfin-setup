@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# Configure Jellyfin to serve the same NAS libraries as Plex.
+#
+# Safe to re-run: the first-run wizard is completed only while it is still
+# open, and only missing libraries are added. Run it after the first rollout
+# and after rebuilding Jellyfin from an empty configuration claim.
+set -euo pipefail
+
+url="${JELLYFIN_URL:-https://jellyfin.kleinsorge.dev}"
+admin="${JELLYFIN_ADMIN_USER:-admin}"
+
+# The admin password comes from the SOPS-managed jellyfin-admin Secret. It is
+# passed to jq and curl through the environment and stdin, never argv.
+if [[ -n "${JELLYFIN_ADMIN_PASSWORD_FILE:-}" ]]; then
+  JELLYFIN_ADMIN_PASSWORD="$(<"${JELLYFIN_ADMIN_PASSWORD_FILE}")"
+else
+  JELLYFIN_ADMIN_PASSWORD="$(kubectl -n jellyfin get secret jellyfin-admin -o jsonpath='{.data.password}' | base64 -d)"
+fi
+export JELLYFIN_ADMIN_PASSWORD JELLYFIN_ADMIN_USER="${admin}"
+[[ -n "${JELLYFIN_ADMIN_PASSWORD}" ]] || { echo "The Jellyfin admin password is empty." >&2; exit 1; }
+
+work="$(mktemp -d)"
+trap 'rm -rf "${work}"' EXIT
+client='MediaBrowser Client="freshlab-setup", Device="freshlab-setup", DeviceId="freshlab-setup", Version="1.0"'
+printf 'Authorization: %s\n' "${client}" >"${work}/headers"
+
+api() {
+  local method="$1" path="$2"
+  shift 2
+  curl --fail-with-body --silent --show-error --request "${method}" \
+    --header @"${work}/headers" --header 'Content-Type: application/json' \
+    "$@" "${url}${path}"
+}
+
+# Plex's library sections, by name, Jellyfin collection type and NAS folder.
+# Plex's "Plex Video Files" sections (no online metadata) map to Jellyfin's
+# music video and home video types, which do not need a movie match either.
+libraries=(
+  "Movies|movies|/media/Movies"
+  "TV Shows|tvshows|/media/TVShows"
+  "Music Videos|musicvideos|/media/MusicVideos"
+  "Stand Up|homevideos|/media/StandUp"
+  "Shorts|movies|/media/Shorts"
+  "MoviesSongs|movies|/media/MovieSongs"
+)
+
+if [[ "$(api GET /System/Info/Public | jq -r .StartupWizardCompleted)" != true ]]; then
+  echo "Completing the first-run wizard as ${admin}"
+  api POST /Startup/Configuration \
+    --data '{"UICulture":"en-US","MetadataCountryCode":"US","PreferredMetadataLanguage":"en"}' >/dev/null
+  # Reading the startup user creates it; the POST then names it and sets its password.
+  api GET /Startup/User >/dev/null
+  jq -n '{Name: env.JELLYFIN_ADMIN_USER, Password: env.JELLYFIN_ADMIN_PASSWORD}' \
+    | api POST /Startup/User --data @- >/dev/null
+  # Requests reach Jellyfin from the shared gateway's pod addresses, which
+  # Jellyfin does not count as its local network.
+  api POST /Startup/RemoteAccess \
+    --data '{"EnableRemoteAccess":true,"EnableAutomaticPortMapping":false}' >/dev/null
+  api POST /Startup/Complete >/dev/null
+fi
+
+token="$(jq -n '{Username: env.JELLYFIN_ADMIN_USER, Pw: env.JELLYFIN_ADMIN_PASSWORD}' \
+  | api POST /Users/AuthenticateByName --data @- | jq -r .AccessToken)"
+printf 'Authorization: %s, Token="%s"\n' "${client}" "${token}" >"${work}/headers"
+
+existing="$(api GET /Library/VirtualFolders | jq -r '.[].Name')"
+for library in "${libraries[@]}"; do
+  IFS='|' read -r name type path <<<"${library}"
+  if grep -Fxq "${name}" <<<"${existing}"; then
+    echo "Library ${name} already exists"
+    continue
+  fi
+  echo "Adding library ${name} (${type}) at ${path}"
+  # The media share is mounted read-only and the NAS does not deliver inotify
+  # events over NFS, so nothing is written beside the media and changes are
+  # picked up by the scheduled library scan. Trickplay and chapter images are
+  # off: generating them for the whole library would compete for the
+  # cluster's scarce CPU and memory.
+  jq -n --arg path "${path}" '{LibraryOptions: {
+      Enabled: true,
+      EnableRealtimeMonitor: false,
+      SaveLocalMetadata: false,
+      SaveSubtitlesWithMedia: false,
+      SaveLyricsWithMedia: false,
+      SaveTrickplayWithMedia: false,
+      EnableTrickplayImageExtraction: false,
+      ExtractTrickplayImagesDuringLibraryScan: false,
+      EnableChapterImageExtraction: false,
+      ExtractChapterImagesDuringLibraryScan: false,
+      PreferredMetadataLanguage: "en",
+      MetadataCountryCode: "US",
+      PathInfos: [{Path: $path}]
+    }}' \
+    | api POST "/Library/VirtualFolders?name=$(jq -rn --arg v "${name}" '$v|@uri')&collectionType=${type}&refreshLibrary=false" \
+      --data @- >/dev/null
+done
+
+# Transcode on the Intel GPU the pod is allocated, as Plex does. Throttling
+# and segment deletion keep transcodes inside the pod's size-limited /cache.
+api GET /System/Configuration/encoding \
+  | jq '.HardwareAccelerationType = "vaapi"
+        | .VaapiDevice = "/dev/dri/renderD128"
+        | .EnableHardwareEncoding = true
+        | .HardwareDecodingCodecs = ["h264", "hevc", "mpeg2video", "vc1", "vp8", "vp9"]
+        | .EnableDecodingColorDepth10Hevc = true
+        | .EnableDecodingColorDepth10Vp9 = true
+        | .EnableThrottling = true
+        | .EnableSegmentDeletion = true' \
+  | api POST /System/Configuration/encoding --data @- >/dev/null
+
+echo "Starting a library scan"
+api POST /Library/Refresh >/dev/null
