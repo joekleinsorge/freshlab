@@ -98,3 +98,39 @@ func TestLoadConfigRejectsBadFaults(t *testing.T) {
 		t.Fatal("negative LATENCY_MS must be rejected")
 	}
 }
+
+func TestInfoCarriesBuildNote(t *testing.T) {
+	cfg := Config{Version: "1.1.0", Note: "Orange is the new default", Color: "c"}
+	rec, _ := serve(t, cfg, 0.5, "/api/info")
+	var got Info
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Note != "Orange is the new default" {
+		t.Fatalf("note = %q", got.Note)
+	}
+}
+
+func TestLoadConfigBuildOverrides(t *testing.T) {
+	oldColor, oldLayout := defaultColor, defaultLayout
+	t.Cleanup(func() { defaultColor, defaultLayout = oldColor, oldLayout })
+	t.Setenv("COLOR", "")
+	t.Setenv("LAYOUT", "")
+
+	defaultColor, defaultLayout = "", "centered"
+	cfg, err := loadConfig()
+	if err != nil || cfg.Color != colorFor(cfg.Version) {
+		t.Fatalf("empty COLOR build arg must keep the version's colour, got %q (%v)", cfg.Color, err)
+	}
+
+	defaultColor, defaultLayout = "hsl(145 60% 38%)", "split"
+	cfg, err = loadConfig()
+	if err != nil || cfg.Color != "hsl(145 60% 38%)" || cfg.Layout != "split" {
+		t.Fatalf("build overrides lost: %+v %v", cfg, err)
+	}
+
+	defaultLayout = "sideways"
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("an unknown layout must be refused at start")
+	}
+}

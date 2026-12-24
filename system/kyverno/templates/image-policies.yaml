@@ -80,12 +80,23 @@ spec:
             MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbdZj/k61kwGPO2GvgcUNHJbKmTXX
             Oc/o2Lji4H5hfCETRoaoCrOstLFfbaiP9ZREBC2dOWMyIQSTMlE05zwxQg==
             -----END PUBLIC KEY-----
+    # Rollout demo releases published from a Mac while GitHub Actions minutes are used up carry this one-time local key's signature; its private half is discarded after those releases, and a later local publish adds a new key. Actions-built releases keep their keyless one.
+    - name: rolloutdemo
+      cosign:
+        key:
+          data: |
+            -----BEGIN PUBLIC KEY-----
+            MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEUh5SQ64aduzUAWCq20xM5XoUSmZi
+            yzxZpR4FJIHoR7zq799Yjo/sLDZTYgv3SRyuk21TUnGzbuPF/YqBQhplLg==
+            -----END PUBLIC KEY-----
   validations:
-    - message: Freshlab images must carry a GitHub Actions keyless signature, except OpenFI's and the rollout portal's pinned images, which carry their signatures from their own keys.
+    - message: Freshlab images must carry a GitHub Actions keyless signature, except OpenFI's and the rollout portal's pinned images, which carry their signatures from their own keys, and rollout demo images, which may carry either.
       expression: >-
         images.containers.map(image,
           image.startsWith('ghcr.io/joekleinsorge/openfi@')
             ? verifyImageSignatures(image, [attestors.openfi])
+            : image.startsWith('ghcr.io/joekleinsorge/rollout-demo@')
+              ? verifyImageSignatures(image, [attestors.github, attestors.rolloutdemo])
             : image.startsWith('ghcr.io/joekleinsorge/rollout-portal:')
               ? verifyImageSignatures(image, [attestors.rolloutportal])
               : verifyImageSignatures(image, [attestors.github])
