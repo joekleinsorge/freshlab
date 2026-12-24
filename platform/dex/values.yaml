@@ -78,6 +78,13 @@ dex:
         redirectURIs:
           - 'https://auth.kleinsorge.dev/oauth2/callback'
         secretEnv: MEDIA_STACK_SSO_CLIENT_SECRET
+      # Jellyfin's SSO Authentication plugin; scripts/jellyfin-setup names the
+      # provider "dex", which sets the last path segment.
+      - id: jellyfin-sso
+        name: Jellyfin
+        redirectURIs:
+          - 'https://jellyfin.kleinsorge.dev/sso/OID/redirect/dex'
+        secretEnv: JELLYFIN_SSO_CLIENT_SECRET
       - id: openfi-sso
         name: OpenFI
         redirectURIs:
@@ -116,6 +123,10 @@ dex:
     # dex-secrets decrypted. It must match OIDC_CLIENT_SECRET in romm-sso.
     - secretRef:
         name: dex-romm-sso
+    # scripts/jellyfin-setup reads Jellyfin's client secret from this Secret,
+    # so it is kept apart from the other clients' secrets.
+    - secretRef:
+        name: dex-jellyfin-client
   ingress:
     enabled: false
     className: istio

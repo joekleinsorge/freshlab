@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: dex-jellyfin-client
+    namespace: dex
+type: Opaque
+stringData:
+    JELLYFIN_SSO_CLIENT_SECRET: ENC[AES256_GCM,data:Uj4NIVRxcKZd8C1jFSrEMKTS3EXLH5NDbesCpox4+Qy2NT/Qt2OcqXB4dUhEFngUYOdefrEVxvdYobInyTcH4w==,iv:Feqwm9WB7zuHhboenBKf4SqAIqBjrP3yn6RhWY3Ha3o=,tag:i4NcD1CqjvIHS+VBMDvDww==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA3SSt5SmVEZUZjNFJHT3lr
+            VHZEdVhKczBTa2k3ZC93azBvdGprTGVOK0hjCkpjT3Uwck9yVXhLUWlveFVLTTN1
+            ZHFzQVFESFdEOGE4aWRpVUhjQ3M4SFkKLS0tIGM2TndTZVZSalc5ZE83cXQyL3pk
+            RGR5N01oWGZWRDgwOVZFUkFHK0tPdjQK/strDfdo2sBTPR/obnRc69puKT1NOpbq
+            fBtKiyEmpO41BuGLuHcS059MzllW9Z7FAfqNoavqv2hmWM7PNAqXtQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age134a89q3pd6puefa83qu93t4l9dvh08ypq0p4svnfe48jrqu7ppmslc4rrm
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-24T03:17:33Z"
+    mac: ENC[AES256_GCM,data:PIBJf7UmXiBSroKdOuXGnjJBu7M9G8THMLCZqQGrzozVnqzylhrrU0/7e2KNL/64GJRcMHUtaKxxvyfY2nQ2J34mk47EAsJOwphkkOg0BN9d33VgymD4jFI8GqEoR1tEsd0Ig0HL6qatXfV/1hBiSWlp4+sYmolE+qZIGKzVz/A=,iv:rhmiXQIFgu7hZ4zH28wGutOXHYVjbB/gOuV/EbZw6NI=,tag:lSBRdWv2ETsnfDtrGqwvqA==,type:str]
+    version: 3.13.3
