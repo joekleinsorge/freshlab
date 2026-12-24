@@ -410,6 +410,22 @@ pushing_kargo_projects = kargo_pipelines.filter_map do |_app, resources|
 end
 check(pushing_kargo_projects.sort == expected_kargo_apps.map { |a| "kargo-#{a}" }.sort,
       "Every Kargo pipeline must push its promotions, found projects #{pushing_kargo_projects.sort}")
+# Every Application tracks main. A desiredRevision ties Stage health to the
+# promotion's own commit, so the next commit on main marks the Stage Unhealthy
+# and Kargo skips its verification.
+kargo_pipelines.each do |app, resources|
+  steps = resources.flat_map { |r| r.dig("spec", "steps") || r.dig("spec", "promotionTemplate", "spec", "steps") || [] }
+  steps.select { |s| s["uses"] == "argocd-update" }.each do |s|
+    check(s.dig("config", "apps").to_a.none? { |a| a["sources"].to_a.any? { |src| src.key?("desiredRevision") } },
+          "#{app} argocd-update must not pin desiredRevision while its Application tracks main")
+  end
+  # Kargo renames a PromotionTask's steps when it inflates them, so a step
+  # reaches a sibling's output only through task.outputs.
+  resources.select { |r| r["kind"] == "PromotionTask" }.each do |task|
+    check(!task["spec"].to_yaml.match?(/\$\{\{\s*outputs\./),
+          "#{app} PromotionTask steps must read sibling outputs through task.outputs")
+  end
+end
 shared_git = generated_secrets.select do |s|
   s["kind"] == "Secret" && s.dig("metadata", "namespace") == "kargo-shared-resources" &&
     s.dig("metadata", "labels", "kargo.akuity.io/cred-type") == "git"

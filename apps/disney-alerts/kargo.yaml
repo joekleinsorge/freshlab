@@ -86,13 +86,13 @@ spec:
           config:
             path: ./repo
             targetBranch: main
+        # No desiredRevision: every app tracks main, so Kargo would mark this
+        # Stage Unhealthy, and skip verification, once any other commit lands
+        # there. The sync starts after the push, so it includes this commit.
         - uses: argocd-update
           config:
             apps:
               - name: disney-alerts
-                sources:
-                  - repoURL: ${{ vars.gitRepo }}
-                    desiredRevision: ${{ outputs.push.commit }}
   verification:
     analysisTemplates:
       - name: web-check

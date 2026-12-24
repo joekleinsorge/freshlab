@@ -76,10 +76,10 @@ spec:
           config:
             path: ./repo
             targetBranch: main
+        # No desiredRevision: every app tracks main, so Kargo would mark this
+        # Stage Unhealthy, and skip verification, once any other commit lands
+        # there. The sync starts after the push, so it includes this commit.
         - uses: argocd-update
           config:
             apps:
               - name: kindle-weather
-                sources:
-                  - repoURL: ${{ vars.gitRepo }}
-                    desiredRevision: ${{ outputs.push.commit }}
