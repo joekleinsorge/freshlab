@@ -1,9 +1,11 @@
 # Kargo promotion pipeline for The Long Table.
 #
-# One Warehouse watches the table and speech images (both private, so Kargo
-# needs a registry read credential in kargo-shared-resources), so one Freight moves
+# One Warehouse watches the table and speech images (both private, read with
+# the registry credential `ghcr-read` in kargo-shared-resources), so one Freight moves
 # them together. Promoting it commits both full-commit tags and digests to
 # kustomization.yaml on main and waits for Argo CD to sync and report Healthy.
+# The post-deploy check calls the Service in the cluster, because the home-only
+# gateway policy denies requests from the check's pod.
 # Promotion is manual: the first start of a new build spends Claude allowance.
 ---
 apiVersion: kargo.akuity.io/v1alpha1
@@ -105,4 +107,4 @@ spec:
         kind: ClusterAnalysisTemplate
     args:
       - name: url
-        value: https://table.kleinsorge.dev/
+        value: http://long-table.long-table.svc/api/voices

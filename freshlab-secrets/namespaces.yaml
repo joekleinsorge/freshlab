@@ -369,8 +369,8 @@ metadata:
     pod-security.kubernetes.io/enforce-version: latest
 ---
 # Kargo project for promoting disney-alerts images (apps/disney-alerts/kargo.yaml).
-# Kargo's shared Git credential pushes its promotions; reading the private
-# image needs a registry credential in kargo-shared-resources.
+# Kargo's shared Git credential pushes its promotions; the shared `ghcr-read`
+# credential in kargo-shared-resources reads the private image.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -403,8 +403,8 @@ metadata:
     pod-security.kubernetes.io/enforce-version: latest
 ---
 # Kargo project for promoting long-table images (apps/long-table/kargo.yaml).
-# Kargo's shared Git credential pushes its promotions; reading the private
-# image needs a registry credential in kargo-shared-resources.
+# Kargo's shared Git credential pushes its promotions; the shared `ghcr-read`
+# credential in kargo-shared-resources reads the private image.
 apiVersion: v1
 kind: Namespace
 metadata:

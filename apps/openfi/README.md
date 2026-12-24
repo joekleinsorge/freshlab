@@ -20,10 +20,8 @@ only through the authenticated proxy.
 
 ## Deploy and roll back
 
-`kargo.yaml` defines a Kargo pipeline (project `kargo-openfi`) for new builds,
-but Argo CD does not apply it yet: OpenFI's isolated Argo CD project does not
-allow Kargo kinds. Until that changes, deploy by pinning the digest in
-`values.yaml`. Once applied, Kargo deploys new builds. The `openfi` Warehouse records each
+Kargo (https://kargo.kleinsorge.dev, project `kargo-openfi`, defined in
+`kargo.yaml` and rendered by `templates/kargo.yaml`) deploys new builds. The `openfi` Warehouse records each
 full-commit tag the `joekleinsorge/fire` publish workflow pushes to GHCR. To
 deploy, open the project in Kargo and promote the newest Freight to
 `production`: Kargo commits its digest to `values.yaml` on `main`, syncs the

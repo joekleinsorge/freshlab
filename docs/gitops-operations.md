@@ -136,25 +136,27 @@ Rollouts controller owns them during a canary.
 
 ### Kargo promotions
 
-Nine apps have a Kargo pipeline, each a project `kargo-<app>` defined in
+Ten apps have a Kargo pipeline, each a project `kargo-<app>` defined in
 `apps/<app>/kargo.yaml`: Disney alerts, Excalidraw, Immich, Kindle Weather, The
-Long Table, Paperless-ngx, Remind, RomM and the rollout demo. OpenFI's
-pipeline is written but not yet applied, because OpenFI's isolated Argo CD
-project does not allow Kargo kinds. Each pipeline has a Warehouse that turns new
-images into Freight and a `production` Stage (the rollout demo has dev and
-prod). Promoting Freight commits the image to the app's manifest on `main` and
-syncs the Argo CD application. All but Kindle Weather and the rollout demo then
-run the shared `web-check` ClusterAnalysisTemplate
-(`system/kargo/templates/web-check.yaml`), a job that fetches the app's public
-URL. The pipeline file must be part of what Argo CD renders: Kustomize apps list
-`kargo.yaml` under `resources`, and Immich emits it from
-`templates/kargo.yaml`.
+Long Table, OpenFI, Paperless-ngx, Remind, RomM and the rollout demo. Each has a
+Warehouse that turns new images into Freight and a `production` Stage (the
+rollout demo has dev and prod). Promoting Freight commits the image to the
+app's manifest on `main` and syncs the Argo CD application. All but Kindle
+Weather and the rollout demo then run the shared `web-check`
+ClusterAnalysisTemplate (`system/kargo/templates/web-check.yaml`), a job that
+fetches the app's URL; The Long Table's is the in-cluster Service, because its
+gateway policy admits only the home network, and its NetworkPolicy admits the
+`kargo-long-table` namespace for that. The pipeline file must be part of what
+Argo CD renders: Kustomize apps list `kargo.yaml` under `resources`, and the
+Helm apps (Immich, OpenFI) emit it from `templates/kargo.yaml`. The `openfi`
+Argo CD project is widened to the `kargo-openfi` namespace and the Kargo
+`Project` kind for this.
 
 - **Deploy:** open the app's project in Kargo and promote its newest Freight to
   `production`. Disney alerts, Remind and the rollout demo's dev Stage promote
   themselves when a new build arrives; every other app waits for a click. The
-  Long Table and Kindle Weather stay manual by design, and so does OpenFI while
-  its publish workflow also pushes from a non-`main` branch.
+  Long Table and Kindle Weather stay manual by design, and so does OpenFI,
+  because its publish workflow also pushes from a non-`main` branch.
 - **Roll back:** promote the earlier Freight. This restores the image, not the
   database: after a bad Immich, Paperless-ngx or RomM upgrade, restore the data
   from VolSync (`docs/operations/backups.md`).
@@ -166,6 +168,12 @@ URL. The pipeline file must be part of what Argo CD renders: Kustomize apps list
   `sops freshlab-secrets/kargo-shared-git.sops.yaml`. A missing or expired token
   fails a promotion at `git-push`; Kargo does not retry the same Freight, so
   promote again after fixing it.
+- **Registry credential:** the private images (Disney alerts, The Long Table
+  table and speech) are read with `ghcr-read`, also in `kargo-shared-resources`
+  (`freshlab-secrets/kargo-shared-registry.sops.yaml`). It reuses the Long Table
+  GHCR token, which can also push packages; a rotation replaces `password` with
+  `sops freshlab-secrets/kargo-shared-registry.sops.yaml`. Public images need no
+  credential.
 - **Renovate** does not propose updates for images Kargo promotes (the
   "Kargo promotes these first-party and open-source images" rule in
   `renovate.json`); add each new image there. Kargo commits straight to `main`,

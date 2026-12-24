@@ -339,9 +339,15 @@ argocd-apps:
       destinations:
         - namespace: openfi
           server: https://kubernetes.default.svc
+        # OpenFI's Kargo pipeline (apps/openfi/kargo.yaml) lives in its own
+        # namespace, created by freshlab-secrets.
+        - namespace: kargo-openfi
+          server: https://kubernetes.default.svc
       clusterResourceWhitelist:
         - group: ''
           kind: Namespace
+        - group: kargo.akuity.io
+          kind: Project
     freshlab-secrets:
       namespace: argocd
       description: SOPS-encrypted Secrets reconciled by KSOPS

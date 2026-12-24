@@ -418,6 +418,12 @@ check(shared_git.size == 1,
       "freshlab-secrets must create one Git credential Secret in kargo-shared-resources, or Kargo cannot push any promotion")
 check(generated_secrets.none? { |s| s["kind"] == "Secret" && s.dig("metadata", "labels", "kargo.akuity.io/cred-type") == "git" && s.dig("metadata", "namespace") != "kargo-shared-resources" },
       "Kargo Git credentials belong in kargo-shared-resources, not copied into each project")
+shared_registry = generated_secrets.select do |s|
+  s["kind"] == "Secret" && s.dig("metadata", "namespace") == "kargo-shared-resources" &&
+    s.dig("metadata", "labels", "kargo.akuity.io/cred-type") == "image"
+end
+check(shared_registry.size == 1,
+      "freshlab-secrets must create one registry credential in kargo-shared-resources, or Kargo cannot read the private Disney alerts and Long Table images")
 kargo_namespaces = bootstrap_namespaces.select { |n| n.dig("metadata", "labels", "kargo.akuity.io/project") == "true" }.map { |n| n.dig("metadata", "name") }
 check((pushing_kargo_projects - kargo_namespaces).empty?,
       "freshlab-secrets must declare a labelled Namespace for each Kargo project, missing #{(pushing_kargo_projects - kargo_namespaces).sort}")
@@ -444,10 +450,8 @@ end
 check(render("system/kargo").any? { |r| r["kind"] == "ClusterAnalysisTemplate" && r.dig("metadata", "name") == "web-check" },
       "system/kargo must render the shared web-check ClusterAnalysisTemplate that every Stage names")
 # Argo CD applies only what its source renders, so a pipeline file that no
-# kustomization or chart template includes never reaches the cluster. OpenFI's
-# isolated AppProject does not yet allow Kargo kinds, so its pipeline is held
-# back until that is decided.
-(expected_kargo_apps - %w[openfi]).each do |app|
+# kustomization or chart template includes never reaches the cluster.
+expected_kargo_apps.each do |app|
   dir = "apps/#{app}"
   rendered =
     if File.exist?("#{dir}/Chart.yaml")
@@ -472,6 +476,20 @@ check(render("system/kargo").any? { |r| r["kind"] == "ClusterAnalysisTemplate" &
     check(i["constraint"], "#{app} #{i["repoURL"]} needs a SemVer constraint so prereleases are not offered")
   end
 end
+# OpenFI's isolated AppProject refuses Kargo kinds and the kargo-openfi
+# namespace unless it names them.
+openfi_project = argocd_resources.find { |d| d["kind"] == "AppProject" && d.dig("metadata", "name") == "openfi" }
+check(openfi_project&.dig("spec", "destinations").to_a.any? { |d| d["namespace"] == "kargo-openfi" } &&
+        openfi_project.dig("spec", "clusterResourceWhitelist").to_a.any? { |r| r["group"] == "kargo.akuity.io" && r["kind"] == "Project" },
+      "The openfi Argo CD project must allow the kargo-openfi namespace and the Kargo Project kind")
+# The Long Table's gateway admits only the home network, so its check calls the
+# Service and the app's NetworkPolicy must admit the project namespace.
+long_table_stage = kargo_pipelines.fetch("long-table").find { |r| r["kind"] == "Stage" }
+check(long_table_stage.dig("spec", "verification", "args", 0, "value").to_s.start_with?("http://long-table.long-table.svc/"),
+      "The Long Table check must call the in-cluster Service, which the home-only gateway policy does not apply to")
+long_table_policy = YAML.load_stream(File.read("apps/long-table/networkpolicy.yaml")).compact.find { |d| d.dig("metadata", "name") == "long-table-ingress" }
+check(long_table_policy.dig("spec", "ingress").flat_map { |i| i["from"] }.any? { |f| f.dig("namespaceSelector", "matchLabels", "kubernetes.io/metadata.name") == "kargo-long-table" },
+      "The Long Table must admit its Kargo project namespace for the post-deploy check")
 immich_warehouse = kargo_pipelines.fetch("immich").find { |r| r["kind"] == "Warehouse" }
 check(immich_warehouse.dig("spec", "freightCreationCriteria", "expression").to_s.include?("immich-machine-learning"),
       "Immich Freight must be created only when server and machine learning versions match")

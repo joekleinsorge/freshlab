@@ -1,0 +1,2 @@
+{{- /* Kargo's pipeline lives beside the app; Files.Get keeps its ${{ }} promotion expressions out of Helm's templating. */ -}}
+{{ .Files.Get "kargo.yaml" }}

@@ -3,8 +3,8 @@
 # The Warehouse tracks the digest behind `latest`, which the app's CI moves on
 # every push to main. Promoting that Freight commits the digest to
 # deployment.yaml on main and waits for Argo CD to sync and report Healthy. The
-# image is private, so Kargo needs a registry read credential (cred-type image)
-# in kargo-shared-resources to read its tags.
+# image is private: Kargo reads its tags with the registry credential
+# `ghcr-read` in kargo-shared-resources.
 # Promotion is automatic, because this is a first-party build.
 ---
 apiVersion: kargo.akuity.io/v1alpha1
