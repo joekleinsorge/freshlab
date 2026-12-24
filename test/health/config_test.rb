@@ -397,6 +397,27 @@ dex_config = YAML.safe_load(dex_config_secret.dig("data", "config.yaml").unpack1
 check(dex_config.dig("web", "allowedOrigins").to_a.include?(kargo_ui_origin),
       "Dex must allow CORS from the Kargo UI at #{kargo_ui_origin} or Kargo SSO cannot reach Dex")
 
+# RomM signs in with the shared Dex login. Dex refuses the sign-in unless a
+# static client has RomM's client id and exact callback URL, and RomM gives no
+# admin role unless it asks for the groups claim and names the admin group.
+romm_env = YAML.load_stream(File.read("apps/romm/deployment.yaml")).compact
+               .find { |d| d.dig("metadata", "name") == "romm" }
+               .dig("spec", "template", "spec", "containers")
+               .find { |c| c["name"] == "romm" }.fetch("env")
+               .to_h { |e| [e["name"], e["value"] || e["valueFrom"]] }
+romm_client = dex_config.fetch("staticClients").find { |c| c["id"] == romm_env["OIDC_CLIENT_ID"] }
+check(romm_env["OIDC_ENABLED"] == "true" && romm_client,
+      "RomM OIDC must name a Dex static client, got #{romm_env['OIDC_CLIENT_ID'].inspect}")
+check(romm_client.fetch("redirectURIs").include?(romm_env["OIDC_REDIRECT_URI"]) &&
+        romm_env["OIDC_REDIRECT_URI"].end_with?("/api/oauth/openid"),
+      "Dex client #{romm_client['id']} must allow RomM's callback #{romm_env['OIDC_REDIRECT_URI'].inspect}")
+check(romm_env["OIDC_SERVER_APPLICATION_URL"] == dex_config.fetch("issuer"),
+      "RomM must discover Dex at its issuer #{dex_config.fetch('issuer')}")
+check(romm_env["OIDC_CLAIM_ROLES"] == "groups" &&
+        dex_config.fetch("staticPasswords").find { |u| u["username"] == "admin" }
+                  .fetch("groups").include?(romm_env["OIDC_ROLE_ADMIN"]),
+      "The Dex admin must reach RomM as an admin through the groups claim")
+
 # The rollout portal acts on Rollouts and creates Kargo Promotions with no
 # login (by choice, like the Rollouts dashboard), so its rights and network
 # exposure must stay narrow.

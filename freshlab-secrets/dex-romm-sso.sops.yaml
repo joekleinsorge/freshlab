@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: dex-romm-sso
+    namespace: dex
+type: Opaque
+stringData:
+    ROMM_SSO_CLIENT_SECRET: ENC[AES256_GCM,data:6RrwBMw4Osb4G3kEHWeJKt6c/FkjcCMVmdqJzOGROdOQub+LimQ8NLqzs2MeaGFOOmTGLZggRGf/48Si+Xk8vA==,iv:kzZeixoMia9T9AZrwcl6vsiJNJxQZAiAehnlgsXCiDI=,tag:UxKWK6PkLQlmvdKwFHo6bg==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBrUDl4am9BaTlYMjBaRTdN
+            TXpOWGN0SmdOUmNsUDl0Y1MvNXZnbTlJUkZRCktGcHY1clBnV21ZM2NqdVFZYktZ
+            K2hma3BLbUVUZmZDNHJLMnNuc1lsOHMKLS0tIGxET3B0RlNUUUJyNHV3Q2lzWE50
+            TWdXdkc5RWdaUmlaM25WaWl5bFhWRjQKE4QSpaM964tVO9wOCARiKL8GnljMFqda
+            0w6xknp3DX14P5+qQSSSrxt1erQ+uPdtla1yk5I2CAyAdq8kTjxgNw==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age134a89q3pd6puefa83qu93t4l9dvh08ypq0p4svnfe48jrqu7ppmslc4rrm
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-24T03:19:04Z"
+    mac: ENC[AES256_GCM,data:XGGh12+QVxUGUQg2vhm0MO/Fm8Y14f2dOdIiJWp4BtR+e45rHJpUEbujrO92atlIHiIRR4G3jFiIDo44nSvxpPd+GJxPZLUBzH66Mdvq1s5dWAHq1ZTY4KaJYPa1dhF5lS3tnBpjbwrG9TGyFlBimV+bcvTTWIDj43LDdrttyoE=,iv:YK3ngjcANnRpcGT/qri9xIIIaxhYkh7FQkqftLlzQJg=,tag:sLuSWZ6gFROXM5nRPNfUyA==,type:str]
+    version: 3.13.3

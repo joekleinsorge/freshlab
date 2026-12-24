@@ -22,3 +22,22 @@ Pokémon FireRed, Tetris (NES), NHL Breakaway 99 (N64), and Super Mario World
 Game Boy, Game Boy Advance, NES, SNES, and Nintendo 64 support EmulatorJS browser
 playback. GameCube, Wii, and PlayStation 2 require a compatible external emulator
 or a separately configured emulator streaming service.
+
+## Sign-in
+
+RomM signs in through Dex with the `romm-sso` client. Its client secret is
+sealed twice, in `freshlab-secrets/romm-sso.sops.yaml` for RomM and
+`freshlab-secrets/dex-romm-sso.sops.yaml` for Dex; rotate both together. RomM
+asks Dex for the `groups` claim: members of `freshlab-admins` sign in as RomM
+admins, and any other Dex user is refused. The username and password form stays
+enabled, so the local `admin` account remains break-glass access while Dex is
+unavailable.
+
+RomM links a Dex sign-in to an existing account by the provider's subject, or
+by email only for an account without a password. The local `admin` account has
+a password and its own email, so it was linked to the Dex administrator once in
+RomM's database: its `users` row has `oidc_issuer` set to
+`https://dex.kleinsorge.dev` and `oidc_sub` set to `CgExEgVsb2NhbA`, Dex's
+subject for static user ID `1` on the `local` connector. If a restore loses the
+link, Dex sign-in fails with "Username 'admin' is already taken"; set the two
+columns again on that row rather than renaming the account.
