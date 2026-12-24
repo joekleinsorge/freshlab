@@ -14,6 +14,7 @@ networkPolicyNamespaces:
   - hajimari
   - hermes
   - immich
+  - jellyfin
   - kindle-weather
   - kube-ops-view
   - librespeed

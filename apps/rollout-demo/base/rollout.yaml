@@ -12,7 +12,7 @@ metadata:
   labels:
     app.kubernetes.io/name: rollout-demo
 spec:
-  replicas: 0
+  replicas: 3
   revisionHistoryLimit: 3
   progressDeadlineSeconds: 600
   progressDeadlineAbort: true

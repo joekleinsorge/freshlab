@@ -16,6 +16,7 @@ backupNamespaces:
   - frigate
   - hermes
   - immich
+  - jellyfin
   - long-table
   - openfi
   - paperless

@@ -50,6 +50,9 @@ restore:
 paperless-password:
 	@SOPS_AGE_KEY_FILE="$(SOPS_AGE_KEY_FILE)" sops -d --extract '["stringData"]["PAPERLESS_ADMIN_PASSWORD"]' freshlab-secrets/paperless.sops.yaml
 
+jellyfin-password:
+	@SOPS_AGE_KEY_FILE="$(SOPS_AGE_KEY_FILE)" sops -d --extract '["stringData"]["password"]' freshlab-secrets/jellyfin-admin.sops.yaml
+
 new-app:
 	@test -n "$(NAME)" -a -n "$(IMAGE)" -a -n "$(PORT)" -a -n "$(HOSTNAME)" || \
 		{ echo 'Usage: make new-app NAME=... IMAGE=... PORT=... HOSTNAME=... [CONTAINER_PORT=...]'; exit 2; }
@@ -77,6 +80,7 @@ help:
 		'  make backup-status Show the latest and next VolSync backup runs' \
 		'  make restore ...   Restore a backup into a new PVC' \
 		'  make paperless-password Show the generated Paperless admin password' \
+		'  make jellyfin-password Show the generated Jellyfin admin password' \
 		'  make new-app ...   Scaffold a policy-aware Gateway API application' \
 		'  make dex-password-hash  Show the configured Dex password hash' \
 		'  make dex-password-reset Generate and save a new Dex password' \

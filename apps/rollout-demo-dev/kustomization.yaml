@@ -28,7 +28,7 @@ patches:
       # Dev runs lean; two pods still show a split between ReplicaSets.
       - op: replace
         path: /spec/replicas
-        value: 0
+        value: 2
   - target:
       kind: HTTPRoute
       name: rollout-demo

@@ -356,9 +356,11 @@ kube-prometheus-stack:
         requests:
           cpu: 500m
           # Prometheus settles above 5 GiB and can peak higher while replaying
-          # its WAL. Reserve its real footprint so the scheduler cannot
-          # overpack a 16 GiB control-plane node.
-          memory: 6Gi
+          # its WAL, but metal0 is gone and no control-plane node has 6 GiB
+          # of request headroom until the planned RAM upgrade. Reserve 3 GiB so
+          # it schedules; the 8 GiB limit still bounds it. Restore 6Gi after
+          # the upgrade.
+          memory: 3Gi
         limits:
           cpu: 1000m
           memory: 8Gi
@@ -392,6 +394,7 @@ kube-prometheus-stack:
                 - https://frigate.kleinsorge.dev
                 - https://monitoring.kleinsorge.dev
                 - https://home.kleinsorge.dev
+                - https://jellyfin.kleinsorge.dev/health
                 - https://kindle-weather.kleinsorge.dev
                 - https://photos.kleinsorge.dev
                 - https://plex.kleinsorge.dev/identity

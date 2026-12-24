@@ -37,6 +37,13 @@
       "max_backup_age_hours": 8
     },
     {
+      "namespace": "jellyfin",
+      "pvc": "jellyfin-config",
+      "backup_source": "jellyfin-config",
+      "min_replicas": 2,
+      "max_backup_age_hours": 8
+    },
+    {
       "namespace": "frigate",
       "pvc": "frigate-config",
       "backup_source": "frigate-config",

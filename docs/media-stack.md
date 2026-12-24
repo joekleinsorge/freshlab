@@ -33,6 +33,13 @@ service addresses:
 - Prowlarr: `http://prowlarr.prowlarr.svc.cluster.local:9696`
 - qBittorrent: `http://qbittorrent.qbittorrent.svc.cluster.local:8080`
 - Plex: `http://plex.plex.svc.cluster.local:32400`
+- Jellyfin: `http://jellyfin.jellyfin.svc.cluster.local:8096`
+
+## Jellyfin
+
+Jellyfin serves Plex's libraries from the same NAS share, mounted read-only.
+See [apps/jellyfin/README.md](../apps/jellyfin/README.md) for its setup,
+sizing and restore steps.
 
 ## Reactivate Autobrr
 

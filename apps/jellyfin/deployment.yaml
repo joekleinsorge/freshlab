@@ -1,0 +1,140 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jellyfin
+  namespace: jellyfin
+  labels:
+    app.kubernetes.io/name: jellyfin
+spec:
+  replicas: 1
+  # The configuration claim is ReadWriteOnce, and a surge pod would need memory
+  # request headroom the nodes do not have.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: jellyfin
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: jellyfin
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # Jellyfin's default server name is the host name. A fixed one keeps the
+      # name clients list from changing with every new pod.
+      hostname: jellyfin
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        # The host's video (44) and render (991) groups own the allocated
+        # /dev/dri devices, as for Plex.
+        supplementalGroups: [44, 991]
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  # metal0's link negotiates 100 Mbit/s, too slow for streaming.
+                  - key: kubernetes.io/hostname
+                    operator: NotIn
+                    values: [metal0]
+        podAntiAffinity:
+          # Keep the two media servers from sharing one node's GPU and memory
+          # when another node has room.
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                namespaces: [plex]
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: plex
+                topologyKey: kubernetes.io/hostname
+      containers:
+        - name: jellyfin
+          image: docker.io/jellyfin/jellyfin:12.4.20261026-211555@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: TZ
+              value: America/New_York
+            # Jellyfin's default 1G probe size let a single ffprobe of a file
+            # with late-starting subtitle streams buffer about 950Mi, and the
+            # first full library scan was OOM-killed at the 1536Mi limit.
+            # 100M bounds each probe well inside the limit. MKV and MPEG-TS
+            # files declare their streams up front, so every stream is still
+            # listed.
+            - name: JELLYFIN_FFmpeg__probesize
+              value: 100M
+          ports:
+            - name: http
+              containerPort: 8096
+              protocol: TCP
+          resources:
+            # Every node had under 720Mi of memory request headroom when this
+            # was added (2026-12-23), before the RAM upgrade. The request fits
+            # any node. The low request also makes Jellyfin the first pod
+            # evicted or OOM-killed under memory pressure, so it yields to the
+            # other apps rather than starving them.
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "2"
+              memory: 1536Mi
+              gpu.intel.com/i915: 1
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            # Database migrations after an upgrade run before the server answers.
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: cache
+              mountPath: /cache
+            - name: tmp
+              mountPath: /tmp
+            - name: media
+              mountPath: /media
+              readOnly: true
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: jellyfin-config
+        # Transcode segments and resized images; both are regenerated on demand.
+        - name: cache
+          emptyDir:
+            sizeLimit: 20Gi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
+        # Plex's NAS library share, read-only: Jellyfin never writes to media.
+        - name: media
+          nfs:
+            server: 192.168.1.208
+            path: /volume1/Media
+            readOnly: true
