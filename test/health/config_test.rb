@@ -25,9 +25,14 @@ record = frigate_config.fetch("record")
 check((record.keys & %w[events retain]).empty?,
       "Frigate must use the 0.18 recording schema; legacy events and retain can misstate effective retention")
 
-# Rates measured on 2026-12-19: the back camera reports motion in every segment,
-# so motion retention stores about 60 GiB a day, and alert and detection clips
-# kept past that add about 5 GiB a day. A smaller claim leaves Frigate on its
+# Rates measured on frigate-media-interim-replicated, 2026-12-22 to 12-24. The
+# back camera reports motion in every segment, so motion retention is close to
+# continuous recording. The alert compares peak use, not the daily average:
+# Frigate expires recordings hourly, so just before a cleanup the motion tier
+# held 64 GiB (67.9 GiB used in all). Recordings kept past it for review items
+# took 27 MiB per review-minute, 7 GiB a day over the busiest four days
+# (Dec 20-23). Snapshots, previews and thumbnails grew 0.35 GiB a day. ext4
+# leaves 97.9% of the claim for files. A smaller claim leaves Frigate on its
 # emergency cleanup, which stalled once and filled the disk. Only a claim this
 # chart renders has its size in Git; the restore claim was created outside it.
 frigate_deployment = frigate_resources.find { |d| d["kind"] == "Deployment" }
@@ -40,7 +45,11 @@ end
 if frigate_media_claim
   motion_days = %w[motion continuous].map { |tier| Float(record.fetch(tier).fetch("days")) }.max
   clip_days = %w[alerts detections].map { |tier| Float(record.fetch(tier).fetch("retain").fetch("days")) }.max
-  needed_gib = (motion_days * 60 + [clip_days - motion_days, 0].max * 5) / 0.75
+  snapshot_retain = frigate_config.fetch("snapshots").fetch("retain")
+  snapshot_days = ([snapshot_retain.fetch("default")] + snapshot_retain.fetch("objects", {}).values)
+                  .map { |days| Float(days) }.max
+  peak_used_gib = motion_days * 64 + [clip_days - motion_days, 0].max * 7 + snapshot_days * 0.35
+  needed_gib = peak_used_gib / 0.75 / 0.979
   requested = frigate_media_claim.dig("spec", "resources", "requests", "storage").to_s
   check(requested.match?(/\A\d+Gi\z/), "Frigate media claim size must be in Gi, got #{requested.inspect}")
   check(requested.to_i >= needed_gib,

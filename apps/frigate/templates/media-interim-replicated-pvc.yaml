@@ -6,12 +6,14 @@
 #
 # Size: the back camera reports motion in every segment, so one day of motion
 # retention is close to continuous recording of both cameras.  Measured on
-# 2026-12-19: about 60 GiB per day of recordings, plus about 5 GiB per day of
-# alert and detection clips kept for their longer retention.  At 40Gi Frigate
-# lived on its emergency "less than 1 hour left" cleanup, which stopped
-# freeing space and let the disk fill.  110Gi holds the configured retention
-# with the 25% free the PVC alerts expect (test/health/config_test.rb).
-# Longhorn volumes can grow but not shrink.
+# this claim, 2026-12-22 to 12-24: the motion tier peaks at 64 GiB just before
+# Frigate's hourly cleanup, recordings kept for alert and detection review
+# items add about 7 GiB per day over the busiest four days, and snapshots
+# about 0.35 GiB per day.  At 110Gi the five-day retention would peak at
+# about 12% free.  At 40Gi Frigate lived on its emergency "less than 1 hour
+# left" cleanup, which stopped freeing space and let the disk fill.  130Gi
+# holds the configured retention with the 25% free the PVC alerts expect
+# (test/health/config_test.rb).  Longhorn volumes can grow but not shrink.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -21,4 +23,4 @@ spec:
   accessModes: [ReadWriteOnce]
   resources:
     requests:
-      storage: 110Gi
+      storage: 130Gi
