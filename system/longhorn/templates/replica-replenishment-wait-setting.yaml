@@ -1,6 +1,0 @@
-apiVersion: longhorn.io/v1beta2
-kind: Setting
-metadata:
-  name: replica-replenishment-wait-interval
-  namespace: {{ .Release.Namespace }}
-value: {{ .Values.longhorn.defaultSettings.replicaReplenishmentWaitInterval | quote }}
