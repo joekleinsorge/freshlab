@@ -611,6 +611,18 @@ rules = (monitoring + YAML.load_stream(File.read("apps/kindle-weather/prometheus
         .flat_map { |group| group["rules"] }
 check(rules.count { |rule| rule["alert"] && rule["expr"].to_s.include?('probe_success{job="blackbox-http"') } == 1,
       "Keep one shared blackbox alert for the same endpoint failure")
+# On 2026-12-24 metal1's root crossed FreshlabNodeFilesystemLow with 141 GiB of
+# images, most unused, because kubelet only collected images above 75% used.
+# The local-disk branch of the rule is the last comparison in its expression.
+filesystem_low = rules.find { |rule| rule["alert"] == "FreshlabNodeFilesystemLow" }
+free_fraction = filesystem_low && filesystem_low["expr"].to_s[/<\s*(0\.\d+)\)?\s*\z/, 1]
+kubelet_args = YAML.load_file("metal/roles/k3s/defaults/main.yml").fetch("k3s_kubelet_args")
+image_gc_high = kubelet_args.find { |arg| arg.start_with?("image-gc-high-threshold=") }&.split("=")&.last
+check(free_fraction && image_gc_high,
+      "FreshlabNodeFilesystemLow needs a local-disk threshold and k3s needs image-gc-high-threshold")
+check(Integer(image_gc_high) < (1 - Float(free_fraction)) * 100,
+      "kubelet image-gc-high-threshold=#{image_gc_high} must sit below FreshlabNodeFilesystemLow's " \
+      "#{((1 - Float(free_fraction)) * 100).round}% used line so unused images go before the alert fires")
 
 longhorn_default_settings = YAML.safe_load(
   render("system/longhorn").find { |d| d["kind"] == "ConfigMap" && d.dig("metadata", "name") == "longhorn-default-setting" }
