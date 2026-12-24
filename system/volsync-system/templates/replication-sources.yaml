@@ -8,6 +8,7 @@
 {{- if hasKey . "paused" }}
 {{- $paused = .paused }}
 {{- end }}
+{{- $copyMethod := default $.Values.backups.copyMethod .copyMethod }}
 ---
 apiVersion: volsync.backube/v1alpha1
 kind: ReplicationSource
@@ -24,9 +25,14 @@ spec:
     schedule: {{ $schedule | quote }}
   restic:
     repository: {{ .pvc }}-volsync-restic
-    copyMethod: {{ default $.Values.backups.copyMethod .copyMethod }}
+    copyMethod: {{ $copyMethod }}
+    {{- if ne $copyMethod "Direct" }}
     {{- with (default $.Values.backups.volumeSnapshotClassName .volumeSnapshotClassName) }}
     volumeSnapshotClassName: {{ . }}
+    {{- end }}
+    {{- with (default $.Values.backups.storageClassName .storageClassName) }}
+    storageClassName: {{ . }}
+    {{- end }}
     {{- end }}
     {{- with .cacheCapacity }}
     cacheCapacity: {{ . | quote }}

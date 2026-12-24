@@ -52,7 +52,7 @@ To rotate the client secret, replace it in `dex-jellyfin-client.sops.yaml`, let 
 
 ## Restore
 
-VolSync backs up `jellyfin-config` every six hours to the restic REST server. The restic Secret is `jellyfin-config-volsync-restic` in the `jellyfin` namespace. Restore with the shared workflow from `docs/operations/backups.md`, which always creates a new claim:
+VolSync backs up `jellyfin-config` every six hours to the restic REST server. It reads the live claim beside the Jellyfin pod (`copyMethod: Direct`), so `jellyfin.db` is not a point-in-time copy; if a restored database fails its integrity check, restore an earlier snapshot. The restic Secret is `jellyfin-config-volsync-restic` in the `jellyfin` namespace. Restore with the shared workflow from `docs/operations/backups.md`, which always creates a new claim:
 
 ```shell
 make restore \

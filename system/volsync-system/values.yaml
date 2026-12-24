@@ -25,6 +25,10 @@ backups:
   # Trial on disney-alerts-data, 2026-11-29: snapshot ready in seconds, source
   # PVC bound at once, sync 1m01s instead of 3m22s.
   volumeSnapshotClassName: longhorn-snap
+  # Single-replica class for the copy each Snapshot-mode run makes from that
+  # snapshot (templates/clone-storageclass.yaml). That copy can still land on
+  # metal1; only Direct copies avoid writing one at all.
+  storageClassName: longhorn-volsync-clone
   enabled: true
   # Admit the initial backup backlog in small batches. A completed volume is
   # then explicitly enabled on its staggered recurring schedule below.
@@ -123,7 +127,22 @@ backups:
       pvc: pms-config-plex-0
       schedule: "7 3,9,15,21 * * *"
       paused: false
-      copyMethod: Snapshot
+      # Restic reads the live volume beside Plex. Each Snapshot run made
+      # Longhorn write a full copy of this claim; when it landed on metal1 the
+      # writes stalled etcd and the node went NotReady (2026-12-24). The cost:
+      # the copy is not point-in-time, so a database file can be caught
+      # mid-write. Plex's own "Backup database" task (on by default, every
+      # three days) keeps dated copies beside the database on this volume.
+      copyMethod: Direct
+      # A direct RWO copy must run beside the app using the source PVC.
+      moverAffinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/instance: plex
+                  app.kubernetes.io/name: plex
+              topologyKey: kubernetes.io/hostname
       # The established Plex repository needs substantial memory while Restic
       # builds its metadata index. Keep a workload-specific ceiling so it can
       # complete without making other backup movers unbounded.
@@ -331,6 +350,18 @@ backups:
       pvc: jellyfin-config
       schedule: "47 4,10,16,22 * * *"
       paused: false
+      # As for Plex: this volume's Snapshot copy was written onto metal1 at
+      # 10:47 and 16:47 UTC on 2026-12-24, stalling it. Direct reads the live
+      # volume, so jellyfin.db is not point-in-time, and Jellyfin keeps no
+      # scheduled database backup of its own.
+      copyMethod: Direct
+      moverAffinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: jellyfin
+              topologyKey: kubernetes.io/hostname
       moverSecurityContext:
         runAsUser: 1000
         runAsGroup: 1000
