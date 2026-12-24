@@ -672,3 +672,43 @@ and regenerates GRUB.
   [Longhorn replica rebuild recovery](../longhorn-rebuild-recovery.md#replica-auto-balance-is-disabled).
 - Rollback: restore `replicaAutoBalance: best-effort` in Git only with all
   voters stable. The loop returns with the next brief node drop.
+
+### metal1 root and Plex configuration space, 2026-12-24 UTC
+
+- Impact: `FreshlabPersistentVolumeLowSpace` went pending on
+  `plex/pms-config-plex-0` (11.7 GiB used of 15 GiB) and
+  `FreshlabNodeFilesystemLow` fired on metal1's root (29.4% free of
+  466 GiB). Nothing failed; kubelet's eviction line is 15% free.
+- Plex: usage grew from about 9.8 GiB on 2026-11-15 to 11.7 GiB, roughly
+  0.35 GiB a week, including Plex's own rotating database copies (about
+  2.5 GiB). Git grows the existing claim online to 25 GiB, about five months
+  above the 25% line. Both replicas are on metal2 and metal3; the growth adds
+  10 GiB to each disk's scheduled storage. The StatefulSet claim template
+  stays at 15 GiB because templates are immutable; a rebuilt claim must be
+  grown the same way before a restore.
+- metal1: containerd held 141 GiB in 387 images, 79 used by a container,
+  beside 157 GiB of Longhorn replicas on the same filesystem. kubelet only
+  collected images above 75% used, while the alert fires at 70%. The k3s
+  role now sets `image-gc-high-threshold=65` and `image-gc-low-threshold=55`,
+  and `test/health/config_test.rb` fails if the high threshold reaches the
+  alert's used line. The change takes effect when k3s restarts. A check-mode
+  run of `cluster.yml --tags config` on each voter changed only those two
+  lines and restarted k3s; it does not change the k3s version.
+- Apply one voter per run, metal1 first:
+  `ansible-playbook -i inventories/prod.yml cluster.yml --limit metal1 --tags config`
+  from `metal/`. Before the next node, require the node Ready, etcd healthy
+  on all three members and no new slow WAL fsync or RxErr. Expect kubelet to
+  start deleting unused images within five minutes on metal1 and metal2.
+- Frigate: its interim volume `pvc-3dfbae99-ec8c-4800-94b2-49147bd51c1a`
+  keeps a 66.6 GiB system snapshot from a replica rebuild at 00:27, marked
+  removed. Longhorn cannot purge a snapshot whose child is the live head.
+  The head had rewritten 13.8 GiB of its blocks, measured from the replica
+  files' data extents on metal1. A filesystem trim discards freed blocks in
+  the head and in that removed snapshot, so each replica would drop from
+  106.7 GiB to 62-76 GiB. After a trim the snapshot only shrinks, as later
+  trims release recordings that retention deletes. Removing it outright
+  needs a new snapshot and a coalesce that copies about 40 GiB per replica,
+  the kind of write load that stalled metal1 on 2026-12-22.
+- Rollback: restore `75`/`60` in the k3s role and rerun the same tag one
+  voter at a time. Shrinking the Plex claim is not possible; it stays at
+  25 GiB.
