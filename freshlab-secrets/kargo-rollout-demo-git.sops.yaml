@@ -1,0 +1,27 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: kargo-rollout-demo-git
+    namespace: kargo-rollout-demo
+    labels:
+        kargo.akuity.io/cred-type: git
+type: Opaque
+stringData:
+    repoURL: ENC[AES256_GCM,data:w84qT083vjO/oww4/8mHAPtBXdgOkmTW1xREn/7NDDjcGENILu7gJgk=,iv:iYGdM9IHLORr/VQRP7+Wmv0HZyCpuV22dDV4rSspctY=,tag:QiZriq7hCXLriZYux+p2ow==,type:str]
+    username: ENC[AES256_GCM,data:dRNZ5qmUNdoQBIUNqw==,iv:6Wg0DJ7Eu/EzhaV5Gfrdea7HDsRULApxh3bPfyQZe6M=,tag:BquLGK4cLi8lpykRiMpWHw==,type:str]
+    password: ENC[AES256_GCM,data:3sMm4vnHA6+AqcnyNZIzdtDNF//rNNnAhbJIaCLt7HpMxNG9d9wxQJLCOrNGj8ycC+Y6gq/Kny5W2BXMa6we9DH6KsIH3P7FpQ0ieaCdhgKoi+3KwlVEHaMIvgq6,iv:xR0dPu7sKdiJEoiVHY1+I+c9o31Eb2EsZbuiRkaLyiQ=,tag:jZ6TzXnnIUXqG1HfGt5vqg==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBmck1VL1hUTXQ2K3Z1WXVY
+            SUhoSlJVMWgvWmQ2TE51YVBEK1IyM1hrSlV3CnhNd1VqZGtrcWVxejdJczNvY0JM
+            bTM5eXZQb3lzaTVEYlpVU1o4YVI5YkEKLS0tIHFiU1BHOHk3SjV3ejVMcHE3bmR6
+            TkptWmkvR2YrRGNpTWZ4VWd4RmdZUzgKYdUEAG2I0jnZRcnOvgWYTAW21SkbI3P4
+            2vHSZfeA3B56+0j5iao2iNgpPOrwQ9+y07HqUMfORAHRfcRIxNzSGQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age134a89q3pd6puefa83qu93t4l9dvh08ypq0p4svnfe48jrqu7ppmslc4rrm
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-24T02:45:44Z"
+    mac: ENC[AES256_GCM,data:43eyvCg11Oqq2Ru+ra45yEZbHT0bmpuNlUuOb4ZcwkiyZD5aWsQxCU4EPxjIzLiyd8CbGc7cPQANtHHfTjUfk0xqV7cSfRgGxj5B71nHDoqn7FpSmxEKpBikiyiPEv1cJiSnvSRcK+iOjvPVw29Venxe7Lo78AgH2GP0ELLmXZE=,iv:XyJLoWmWTFWQqHSfu+V0ujDQw0C3ogjr0c7O9sse4TU=,tag:QRHsSZW4jaR7LhiWz8YkXw==,type:str]
+    version: 3.13.3

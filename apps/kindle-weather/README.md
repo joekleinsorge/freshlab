@@ -31,10 +31,11 @@ After promoting, confirm that HTTP and HTTPS return the new CSS version and
 that the tide time and chart stay separate on the Kindle. To roll back, promote
 the earlier Freight in Kargo, or restore the previous digest in Git.
 
-Kargo pushes to `main` with the `kargo-kindle-weather-git` Secret, which
-freshlab-secrets creates in the `kargo-kindle-weather` namespace. The Secret
-holds a fine-grained GitHub token limited to Contents read/write on
-`joekleinsorge/freshlab`:
+Kargo pushes to `main` with the `kargo-kindle-weather-git` Secret, kept in
+`freshlab-secrets/kargo-kindle-weather-git.sops.yaml`, which creates it in the
+`kargo-kindle-weather` namespace. The Secret holds a fine-grained GitHub token
+limited to Contents read/write on `joekleinsorge/freshlab`, the same token as
+the rollout demo's `kargo-rollout-demo-git`. It expires on 2027-12-23:
 
 ```yaml
 apiVersion: v1
@@ -50,4 +51,8 @@ stringData:
   password: <token>
 ```
 
-Without this Secret, promotions fail at the `git-push` step.
+To rotate the token, create one with the same scope and replace `password` in
+both Secrets with `sops freshlab-secrets/<name>.sops.yaml`. A missing or
+expired token fails the promotion at its `git-push` step ("could not read
+Username" or "Authentication failed"). Kargo does not retry a failed Promotion
+of the same Freight by itself, so promote again after fixing the token.
