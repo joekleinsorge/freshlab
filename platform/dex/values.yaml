@@ -88,6 +88,11 @@ dex:
         redirectURIs:
           - 'https://remind.kleinsorge.dev/oauth2/callback'
         secretEnv: REMIND_SSO_CLIENT_SECRET
+      - id: romm-sso
+        name: RomM
+        redirectURIs:
+          - 'https://romm.kleinsorge.dev/api/oauth/openid'
+        secretEnv: ROMM_SSO_CLIENT_SECRET
       - id: hermes-dashboard
         name: Hermes Dashboard
         public: true
@@ -107,6 +112,10 @@ dex:
   envFrom:
     - secretRef:
         name: dex-secrets
+    # RomM's client secret is sealed on its own, so adding it did not need
+    # dex-secrets decrypted. It must match OIDC_CLIENT_SECRET in romm-sso.
+    - secretRef:
+        name: dex-romm-sso
   ingress:
     enabled: false
     className: istio

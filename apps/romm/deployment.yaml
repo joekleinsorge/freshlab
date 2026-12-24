@@ -113,6 +113,30 @@ spec:
               value: "true"
             - name: FLASHPOINT_API_ENABLED
               value: "true"
+            # Sign-in through the shared Dex login. RomM refuses a Dex user
+            # outside freshlab-admins, and makes members admins. Password
+            # login stays on for the local admin as break-glass access.
+            - name: OIDC_ENABLED
+              value: "true"
+            - name: OIDC_PROVIDER
+              value: Dex
+            - name: OIDC_SERVER_APPLICATION_URL
+              value: https://dex.kleinsorge.dev
+            - name: OIDC_CLIENT_ID
+              value: romm-sso
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: romm-sso
+                  key: OIDC_CLIENT_SECRET
+            - name: OIDC_REDIRECT_URI
+              value: https://romm.kleinsorge.dev/api/oauth/openid
+            # RomM also requests this claim's name as a scope; Dex sends
+            # groups only when the groups scope is asked for.
+            - name: OIDC_CLAIM_ROLES
+              value: groups
+            - name: OIDC_ROLE_ADMIN
+              value: freshlab-admins
           volumeMounts:
             - name: romm-resources
               mountPath: /romm/resources
