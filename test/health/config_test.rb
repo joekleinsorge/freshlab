@@ -385,7 +385,7 @@ promote_keys = kargo_find.call("PromotionTask", "promote")&.dig("spec", "steps")
 check(promote_keys == %w[images.0.newName images.0.digest],
       "Rollout demo promotions must update the stage kustomization image override")
 check(bootstrap_namespaces.any? { |n| n["kind"] == "Namespace" && n.dig("metadata", "name") == "kargo-rollout-demo" },
-      "freshlab-secrets must own the kargo-rollout-demo namespace that holds its Git credentials")
+      "freshlab-secrets must own the kargo-rollout-demo namespace")
 puts "Rollout demo canary and Kargo pipeline checks passed."
 
 # Without a labelled Git credential, a Kargo project's promotions stop at
@@ -435,11 +435,46 @@ applicationset_patch = root_applicationset.dig("spec", "templatePatch").to_s
 (expected_kargo_apps - %w[rollout-demo]).each do |app|
   check(applicationset_patch.include?(%(eq .path.basename "#{app}")) && applicationset_patch.include?("kargo.akuity.io/authorized-stage: kargo-#{app}:production"),
         "#{app} Application must authorize its Kargo Stage")
-  next if app == "kindle-weather"
+  next if %w[kindle-weather].include?(app)
   stage = kargo_pipelines.fetch(app).find { |r| r["kind"] == "Stage" }
-  check(stage.dig("spec", "verification", "analysisTemplates", 0, "name") == "#{app}-web-check",
-        "#{app} Stage must run its post-deploy web check")
+  check(stage.dig("spec", "verification", "analysisTemplates") == [{"name" => "web-check", "kind" => "ClusterAnalysisTemplate"}] &&
+          stage.dig("spec", "verification", "args", 0, "name") == "url",
+        "#{app} Stage must run the shared web check with its URL")
 end
+check(render("system/kargo").any? { |r| r["kind"] == "ClusterAnalysisTemplate" && r.dig("metadata", "name") == "web-check" },
+      "system/kargo must render the shared web-check ClusterAnalysisTemplate that every Stage names")
+# Argo CD applies only what its source renders, so a pipeline file that no
+# kustomization or chart template includes never reaches the cluster. OpenFI's
+# isolated AppProject does not yet allow Kargo kinds, so its pipeline is held
+# back until that is decided.
+(expected_kargo_apps - %w[openfi]).each do |app|
+  dir = "apps/#{app}"
+  rendered =
+    if File.exist?("#{dir}/Chart.yaml")
+      render(dir)
+    elsif File.exist?("#{dir}/kustomization.yaml")
+      YAML.load_stream(Open3.capture2("kubectl", "kustomize", dir).first).compact
+    else
+      Dir.glob("#{dir}/*.{yaml,yml}").flat_map { |f| YAML.load_stream(File.read(f)).compact }
+    end
+  kinds = rendered.select { |r| r["apiVersion"].to_s.start_with?("kargo.akuity.io/") }.map { |r| r["kind"] }
+  check((%w[Project Warehouse Stage] - kinds).empty?,
+        "#{app} must render its Kargo Project, Warehouse and Stage, or Argo CD never applies the pipeline")
+  next if %w[kindle-weather rollout-demo].include?(app)
+  warehouse = kargo_pipelines.fetch(app).find { |r| r["kind"] == "Warehouse" }
+  # Without these, Kargo fetches every tag's manifest on each poll and exhausts
+  # shared registry pull limits, and SemVer without a constraint admits prereleases.
+  image_subs = warehouse.dig("spec", "subscriptions").map { |sub| sub["image"] }
+  image_subs.select { |i| %w[SemVer NewestBuild].include?(i["imageSelectionStrategy"]) }.each do |i|
+    check(i["cacheByTag"] == true, "#{app} #{i["repoURL"]} must cache tag manifests between polls")
+  end
+  image_subs.select { |i| i["imageSelectionStrategy"] == "SemVer" }.each do |i|
+    check(i["constraint"], "#{app} #{i["repoURL"]} needs a SemVer constraint so prereleases are not offered")
+  end
+end
+immich_warehouse = kargo_pipelines.fetch("immich").find { |r| r["kind"] == "Warehouse" }
+check(immich_warehouse.dig("spec", "freightCreationCriteria", "expression").to_s.include?("immich-machine-learning"),
+      "Immich Freight must be created only when server and machine learning versions match")
 puts "Kargo Git credential checks passed."
 
 # Kargo's UI fetches Dex discovery and exchanges its PKCE code from the

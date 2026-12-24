@@ -7,6 +7,7 @@ resources:
   - route.yaml
   - pvc.yaml
   - networkpolicy.yaml
+  - kargo.yaml
 
 # Kargo (kargo.yaml) rewrites these entries to promote the table and speech
 # images together. newTag is the full source commit.

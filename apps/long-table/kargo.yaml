@@ -1,7 +1,7 @@
 # Kargo promotion pipeline for The Long Table.
 #
-# One Warehouse watches the table and speech images (both private, read with
-# the registry credential in kargo-shared-resources), so one Freight moves
+# One Warehouse watches the table and speech images (both private, so Kargo
+# needs a registry read credential in kargo-shared-resources), so one Freight moves
 # them together. Promoting it commits both full-commit tags and digests to
 # kustomization.yaml on main and waits for Argo CD to sync and report Healthy.
 # Promotion is manual: the first start of a new build spends Claude allowance.
@@ -29,6 +29,7 @@ spec:
         imageSelectionStrategy: NewestBuild
         allowTagsRegexes:
           - ^[0-9a-f]{40}$
+        cacheByTag: true
         strictSemvers: true
         discoveryLimit: 20
     - image:
@@ -36,6 +37,7 @@ spec:
         imageSelectionStrategy: NewestBuild
         allowTagsRegexes:
           - ^[0-9a-f]{40}$
+        cacheByTag: true
         strictSemvers: true
         discoveryLimit: 20
 ---
@@ -99,53 +101,8 @@ spec:
                     desiredRevision: ${{ outputs.push.commit }}
   verification:
     analysisTemplates:
-      - name: long-table-web-check
----
-# Post-deploy check: the app must answer over its public route once Argo CD
-# reports it Healthy. A failure marks the Freight unverified; it does not roll
-# anything back.
-apiVersion: argoproj.io/v1alpha1
-kind: AnalysisTemplate
-metadata:
-  name: long-table-web-check
-  namespace: kargo-long-table
-spec:
-  metrics:
-    - name: web
-      provider:
-        job:
-          spec:
-            backoffLimit: 0
-            activeDeadlineSeconds: 300
-            template:
-              spec:
-                restartPolicy: Never
-                automountServiceAccountToken: false
-                securityContext:
-                  runAsNonRoot: true
-                  runAsUser: 100
-                  seccompProfile:
-                    type: RuntimeDefault
-                containers:
-                  - name: curl
-                    image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
-                    command: ["curl"]
-                    args:
-                      - --fail
-                      - --silent
-                      - --show-error
-                      - --location
-                      - --max-time=20
-                      - --retry=12
-                      - --retry-delay=10
-                      - --retry-all-errors
-                      - --output=/dev/null
-                      - https://table.kleinsorge.dev/
-                    securityContext:
-                      allowPrivilegeEscalation: false
-                      readOnlyRootFilesystem: true
-                      capabilities:
-                        drop: [ALL]
-                    resources:
-                      requests: {cpu: 10m, memory: 16Mi}
-                      limits: {memory: 64Mi}
+      - name: web-check
+        kind: ClusterAnalysisTemplate
+    args:
+      - name: url
+        value: https://table.kleinsorge.dev/

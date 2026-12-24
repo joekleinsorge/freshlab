@@ -7,6 +7,7 @@ resources:
   - service.yaml
   - route.yaml
   - networkpolicy.yaml
+  - kargo.yaml
 
 images:
   - name: ghcr.io/joekleinsorge/remind

@@ -2,7 +2,7 @@
 
 The app runs at `https://table.kleinsorge.dev`. The shared gateway excludes this hostname from public DNS and denies requests outside the configured home network. The app uses the local speech service and stores its library, journal, and audio cache on the `long-table-data` Longhorn claim.
 
-The table and speech images are built from the merged `long-table` default branch. `deployment.yaml` and `speech.yaml` name the images, and the `images` entries in `kustomization.yaml` (written by Kargo) set the deployed full `long-table` commit id it was built from, with its published registry digest beside it, where `scripts/check-image-pinning.sh` reads it. Read the deployed builds from those manifests. The table reads `CLAUDE_CODE_OAUTH_TOKEN` from the SOPS-managed `long-table-claude-token` Secret. No client bundle or served file contains that value.
+The table and speech images are built from the merged `long-table` default branch. `deployment.yaml` and `speech.yaml` name the images, and the `images` entries in `kustomization.yaml` (written by Kargo) set the deployed commit id and registry digest of each image. Read the deployed builds from `kubectl kustomize apps/long-table`; the tags in `deployment.yaml` and `speech.yaml` are only the starting values. The table reads `CLAUDE_CODE_OAUTH_TOKEN` from the SOPS-managed `long-table-claude-token` Secret. No client bundle or served file contains that value.
 
 ## Speech memory
 

@@ -5,6 +5,7 @@ resources:
   - platform-bindings.yaml
   - pvc.yaml
   - service.yaml
+  - kargo.yaml
 
 # Kargo (kargo.yaml) rewrites this entry to promote a RomM release. It covers
 # both the init container and the main container.

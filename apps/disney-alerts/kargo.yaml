@@ -3,8 +3,8 @@
 # The Warehouse tracks the digest behind `latest`, which the app's CI moves on
 # every push to main. Promoting that Freight commits the digest to
 # deployment.yaml on main and waits for Argo CD to sync and report Healthy. The
-# image is private: Kargo reads it with the registry credential in
-# kargo-shared-resources.
+# image is private, so Kargo needs a registry read credential (cred-type image)
+# in kargo-shared-resources to read its tags.
 # Promotion is automatic, because this is a first-party build.
 ---
 apiVersion: kargo.akuity.io/v1alpha1
@@ -95,53 +95,8 @@ spec:
                     desiredRevision: ${{ outputs.push.commit }}
   verification:
     analysisTemplates:
-      - name: disney-alerts-web-check
----
-# Post-deploy check: the app must answer over its public route once Argo CD
-# reports it Healthy. A failure marks the Freight unverified; it does not roll
-# anything back.
-apiVersion: argoproj.io/v1alpha1
-kind: AnalysisTemplate
-metadata:
-  name: disney-alerts-web-check
-  namespace: kargo-disney-alerts
-spec:
-  metrics:
-    - name: web
-      provider:
-        job:
-          spec:
-            backoffLimit: 0
-            activeDeadlineSeconds: 300
-            template:
-              spec:
-                restartPolicy: Never
-                automountServiceAccountToken: false
-                securityContext:
-                  runAsNonRoot: true
-                  runAsUser: 100
-                  seccompProfile:
-                    type: RuntimeDefault
-                containers:
-                  - name: curl
-                    image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
-                    command: ["curl"]
-                    args:
-                      - --fail
-                      - --silent
-                      - --show-error
-                      - --location
-                      - --max-time=20
-                      - --retry=12
-                      - --retry-delay=10
-                      - --retry-all-errors
-                      - --output=/dev/null
-                      - https://disney-alerts.kleinsorge.dev/
-                    securityContext:
-                      allowPrivilegeEscalation: false
-                      readOnlyRootFilesystem: true
-                      capabilities:
-                        drop: [ALL]
-                    resources:
-                      requests: {cpu: 10m, memory: 16Mi}
-                      limits: {memory: 64Mi}
+      - name: web-check
+        kind: ClusterAnalysisTemplate
+    args:
+      - name: url
+        value: https://disney-alerts.kleinsorge.dev/

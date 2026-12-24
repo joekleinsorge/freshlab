@@ -13,7 +13,7 @@ project `kargo-remind`, defined in `kargo.yaml`) promotes it automatically: when
 the `main` tag moves, Kargo commits the new digest to `kustomization.yaml` on
 `main`, syncs the application and runs a web check. To roll back, promote the
 earlier Freight in Kargo. Automatic promotion deploys whatever reaches the `main`
-tag; pause it by disabling auto-promotion for the `production` Stage. The
+tag; pause it by setting `autoPromotionEnabled: false` in the `ProjectConfig` in `kargo.yaml` on `main` (a change made only in Kargo's page is reset by Argo CD). The
 Deployment's own pin is only the starting value. Keep one replica with the `Recreate` strategy: the JSON
 store supports one writer.
 

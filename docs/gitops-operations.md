@@ -136,13 +136,19 @@ Rollouts controller owns them during a canary.
 
 ### Kargo promotions
 
-Ten apps deploy through Kargo (https://kargo.kleinsorge.dev), each with a
-project `kargo-<app>` defined in `apps/<app>/kargo.yaml`: Disney alerts,
-Excalidraw, Immich, Kindle Weather, The Long Table, OpenFI, Paperless-ngx,
-Remind, the rollout demo and RomM. Each has a Warehouse that turns new images
-into Freight and a `production` Stage. Promoting Freight commits the image to
-the app's manifest on `main`, syncs the Argo CD application and runs a web
-check (an `AnalysisTemplate` job that fetches the app's public URL).
+Nine apps have a Kargo pipeline, each a project `kargo-<app>` defined in
+`apps/<app>/kargo.yaml`: Disney alerts, Excalidraw, Immich, Kindle Weather, The
+Long Table, Paperless-ngx, Remind, RomM and the rollout demo. OpenFI's
+pipeline is written but not yet applied, because OpenFI's isolated Argo CD
+project does not allow Kargo kinds. Each pipeline has a Warehouse that turns new
+images into Freight and a `production` Stage (the rollout demo has dev and
+prod). Promoting Freight commits the image to the app's manifest on `main` and
+syncs the Argo CD application. All but Kindle Weather and the rollout demo then
+run the shared `web-check` ClusterAnalysisTemplate
+(`system/kargo/templates/web-check.yaml`), a job that fetches the app's public
+URL. The pipeline file must be part of what Argo CD renders: Kustomize apps list
+`kargo.yaml` under `resources`, and Immich emits it from
+`templates/kargo.yaml`.
 
 - **Deploy:** open the app's project in Kargo and promote its newest Freight to
   `production`. Disney alerts, Remind and the rollout demo's dev Stage promote
@@ -155,7 +161,7 @@ check (an `AnalysisTemplate` job that fetches the app's public URL).
 - **Git credential:** one Secret, `freshlab-git`, in Kargo's
   `kargo-shared-resources` namespace (`freshlab-secrets/kargo-shared-git.sops.yaml`)
   serves every project. It holds a fine-grained GitHub token limited to Contents
-  read/write on `joekleinsorge/freshlab`. To rotate it, create a token with the
+  read/write on `joekleinsorge/freshlab`, expiring on 2027-12-23. To rotate it, create a token with the
   same scope and replace `password` with
   `sops freshlab-secrets/kargo-shared-git.sops.yaml`. A missing or expired token
   fails a promotion at `git-push`; Kargo does not retry the same Freight, so
@@ -165,9 +171,10 @@ check (an `AnalysisTemplate` job that fetches the app's public URL).
   `renovate.json`); add each new image there. Kargo commits straight to `main`,
   so those images skip the checks a Renovate pull request gets.
 - **New app:** declare its project Namespace (label
-  `kargo.akuity.io/project: "true"`) in `freshlab-secrets/namespaces.yaml` and
+  `kargo.akuity.io/project: "true"`) in `freshlab-secrets/namespaces.yaml`,
   name its Stage in the `templatePatch` of `system/argocd/values.yaml`, or
-  `argocd-update` refuses to sync it.
+  `argocd-update` refuses to sync it, and make sure Argo CD renders the pipeline
+  (`- kargo.yaml` in the app's `kustomization.yaml`, or a chart template).
 
 ### Rollout portal
 
