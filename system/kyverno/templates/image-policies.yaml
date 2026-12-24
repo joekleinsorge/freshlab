@@ -80,7 +80,7 @@ spec:
             MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbdZj/k61kwGPO2GvgcUNHJbKmTXX
             Oc/o2Lji4H5hfCETRoaoCrOstLFfbaiP9ZREBC2dOWMyIQSTMlE05zwxQg==
             -----END PUBLIC KEY-----
-    # Rollout demo releases published from a Mac while GitHub Actions minutes are used up carry this local key's signature; Actions-built releases keep their keyless one.
+    # Rollout demo releases published from a Mac while GitHub Actions minutes are used up carry this one-time local key's signature; its private half is discarded after those releases, and a later local publish adds a new key. Actions-built releases keep their keyless one.
     - name: rolloutdemo
       cosign:
         key:

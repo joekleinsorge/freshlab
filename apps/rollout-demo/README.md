@@ -76,20 +76,40 @@ creates Freight and promotes it to dev. Open the dev page: a second colour
 appears at 10% and grows each minute. When dev is verified, click **Promote**
 on the prod Stage in Kargo and watch the same canary in prod.
 
-**Local publish.** With Actions unavailable, build on a Mac:
-`docker buildx build --platform linux/amd64 --build-arg VERSION=X --build-arg NOTE="one line" [--build-arg COLOR="hsl(145 60% 38%)" --build-arg LAYOUT=split] --label org.opencontainers.image.source=https://github.com/joekleinsorge/freshlab --label org.opencontainers.image.revision=<commit> --label org.opencontainers.image.version=X --label "org.opencontainers.image.description=Argo Rollouts and Kargo canary demo" --push -t ghcr.io/joekleinsorge/rollout-demo:X images/rollout-demo`,
-then `cosign sign --key <key> <image>@<digest>`. The page banner shows `NOTE`; `COLOR` overrides the colour derived from the version and `LAYOUT` (`centered` or `split`) changes the banner;
-the Dockerfile also stores it as the `dev.kleinsorge.rollout-demo.note` label.
+**Local publish.** With Actions unavailable, build on a Mac. Push the commit
+first: the portal's What changed list compares each image's revision label on
+GitHub. Kargo treats a tag as immutable Freight, so check the tag is free
+(`docker buildx imagetools inspect ghcr.io/joekleinsorge/rollout-demo:X` must
+fail), then:
 
-**Bad release.** Publish `1.2.0` with `error_rate` `0.3`. Dev starts the canary,
+```shell
+docker buildx build --platform linux/amd64 \
+  --build-arg VERSION=X --build-arg NOTE="one line" \
+  [--build-arg COLOR="hsl(145 60% 38%)" --build-arg LAYOUT=split] \
+  --label org.opencontainers.image.source=https://github.com/joekleinsorge/freshlab \
+  --label org.opencontainers.image.revision=<commit> \
+  --label org.opencontainers.image.version=X \
+  --label "org.opencontainers.image.description=Argo Rollouts and Kargo canary demo" \
+  --push -t ghcr.io/joekleinsorge/rollout-demo:X images/rollout-demo
+cosign sign --key <key> ghcr.io/joekleinsorge/rollout-demo@<digest>
+```
+
+`NOTE` and `COLOR` may not contain quotes. The page banner shows `NOTE`; `COLOR`
+overrides the colour derived from the version and `LAYOUT` (`centered` or
+`split`) changes the banner. The Dockerfile also stores the note as the
+`dev.kleinsorge.rollout-demo.note` label. The key is a one-time local key whose
+public half is trusted in `system/kyverno/templates/image-policies.yaml`; a later
+local publish with a new key adds its public half there.
+
+**Bad release.** Publish `1.3.0` with `error_rate` `0.3`. Dev starts the canary,
 the hatched error squares appear in the new colour, and the first analysis
 measurement fails. The Rollout aborts, traffic returns to stable, and the dev
-Stage reports the failed promotion. Prod never sees `1.2.0`.
+Stage reports the failed promotion. Prod never sees `1.3.0`.
 
-**Slow release.** Publish `1.3.0` with `latency_ms` `800`. The p95 check fails
+**Slow release.** Publish `1.4.0` with `latency_ms` `800`. The p95 check fails
 instead of the success rate.
 
-**Recover.** Publish a fixed `1.4.0`. Kargo promotes it over the failed one.
+**Recover.** Publish a fixed `1.5.0`. Kargo promotes it over the failed one.
 To roll prod back, promote earlier Freight to prod in Kargo.
 
 ## Watching from the CLI
@@ -109,6 +129,7 @@ go test ./...
 ERROR_RATE=0.1 LATENCY_MS=20 go run -ldflags "-X main.version=1.0.0" . -listen 127.0.0.1:8080
 ```
 
-Runtime settings: `STAGE`, `COLOR` (defaults to a hue derived from the
-version), `ERROR_RATE` (0 to 1) and `LATENCY_MS`. Build arguments bake defaults
-for the last two into the image.
+Runtime settings: `STAGE`, `COLOR` (defaults to the build's `COLOR`, else a hue
+derived from the version), `LAYOUT` (`centered` or `split`), `ERROR_RATE` (0 to 1)
+and `LATENCY_MS`. Build arguments bake defaults for `COLOR`, `LAYOUT`,
+`ERROR_RATE` and `LATENCY_MS` into the image; `NOTE` is build-time only.

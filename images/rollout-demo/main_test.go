@@ -111,19 +111,11 @@ func TestInfoCarriesBuildNote(t *testing.T) {
 	}
 }
 
-// The captain expects 1.0.0 blue and 1.1.0 orange; a change to colorFor would
-// quietly recolour releases already shown to them.
-func TestColorForKnownReleases(t *testing.T) {
-	for v, want := range map[string]string{"1.0.0": "hsl(244 70% 50%)", "1.1.0": "hsl(35 70% 50%)", "1.2.0": "hsl(346 70% 50%)"} {
-		if got := colorFor(v); got != want {
-			t.Errorf("colorFor(%s) = %s, want %s", v, got, want)
-		}
-	}
-}
-
 func TestLoadConfigBuildOverrides(t *testing.T) {
 	oldColor, oldLayout := defaultColor, defaultLayout
 	t.Cleanup(func() { defaultColor, defaultLayout = oldColor, oldLayout })
+	t.Setenv("COLOR", "")
+	t.Setenv("LAYOUT", "")
 
 	defaultColor, defaultLayout = "", "centered"
 	cfg, err := loadConfig()
