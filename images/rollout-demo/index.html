@@ -147,7 +147,7 @@
     cells.push(c);
   }
 
-  // Banner details per version, kept from its responses; the banner itself follows the majority so a canary changes it once.
+  // Banner details per version, kept from its responses. The banner follows a clear majority of recent requests, not each response, so a canary changes it once.
   const seen = new Map();
   let shownVersion = null;
   let samples = []; // newest first: {version, color, pod, ok, ms}
@@ -190,9 +190,8 @@
     }
     const rows = [...byVersion.entries()].sort((a, b) => b[1].n - a[1].n);
 
-    // Ties keep the banner where it is, so it does not flip back and forth at 50%.
-    const current = rows.find(([name]) => name === shownVersion);
-    const lead = rows.length && (!current || rows[0][1].n > current[1].n) ? rows[0][0] : shownVersion;
+    // A version takes the banner only with over 60% of the window: at a 50% canary weight the counts cross by chance every few seconds, and a bare lead would flip the banner each time.
+    const lead = !shownVersion || (rows.length && rows[0][0] !== shownVersion && rows[0][1].n > 0.6 * samples.length) ? (rows.length ? rows[0][0] : null) : shownVersion;
     if (lead && lead !== shownVersion && seen.has(lead)) {
       const b = seen.get(lead);
       shownVersion = lead;
