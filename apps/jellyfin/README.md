@@ -25,7 +25,7 @@ The Deployment uses the `Recreate` strategy and has no PodDisruptionBudget, so n
 
 ## First setup and rebuilds
 
-`scripts/jellyfin-setup` completes the first-run wizard, adds the six libraries, enables GPU transcoding and starts a library scan. It reads the admin password from the `jellyfin-admin` Secret, which comes from `freshlab-secrets/jellyfin-admin.sops.yaml`. It is safe to re-run: the wizard step runs only while the wizard is open, and only missing libraries are added.
+`scripts/jellyfin-setup` completes the first-run wizard, adds the six libraries, enables GPU transcoding, sets up Dex sign-in and starts a library scan. It reads the admin password from the `jellyfin-admin` Secret, which comes from `freshlab-secrets/jellyfin-admin.sops.yaml`. It is safe to re-run: the wizard step runs only while the wizard is open, only missing libraries are added, and the SSO plugin is installed only while it is missing.
 
 ```shell
 ./scripts/jellyfin-setup
@@ -33,11 +33,22 @@ The Deployment uses the `Recreate` strategy and has no PodDisruptionBudget, so n
 
 Until the script has run, anyone on the home network who opens the site can create the first admin account. Run it as soon as the first rollout is Ready, and again after rebuilding from an empty claim.
 
-Sign in as `admin` with the password from:
+## Sign-in
+
+People sign in with **Sign in with Dex** on the login page, using their Dex account. The script installs the SSO Authentication plugin 5.1.1 from [k0lin/jellyfin-plugin-sso](https://github.com/k0lin/jellyfin-plugin-sso), and refuses to install it unless the repository's checksum matches the reviewed release. Installing it restarts Jellyfin once. The script then points the plugin's `dex` provider at `https://dex.kleinsorge.dev` with the `jellyfin-sso` client.
+
+- Only members of Dex's `freshlab-admins` group can sign in, and they are Jellyfin administrators with every library.
+- Each Dex user gets a Jellyfin account named after their email, such as `admin@kleinsorge.dev`. The account has a random password, so only Dex can sign in to it.
+- The client secret lives in the `dex-jellyfin-client` Secret in the `dex` namespace, from `freshlab-secrets/dex-jellyfin-client.sops.yaml`. Dex reads it from there, and so does the setup script, which copies it into the plugin's settings on the configuration claim.
+- TV and phone apps that cannot open the Dex page sign in with Quick Connect: start it in the app, then approve the code from a browser session.
+
+The local `admin` account is the break-glass login if Dex is down. Sign in with the User and Password fields as `admin`, with the password from:
 
 ```shell
 make jellyfin-password
 ```
+
+To rotate the client secret, replace it in `dex-jellyfin-client.sops.yaml`, let Argo CD restart Dex, then run the setup script again.
 
 ## Restore
 

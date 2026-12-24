@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# Configure Jellyfin to serve the same NAS libraries as Plex.
+# Configure Jellyfin to serve the same NAS libraries as Plex and to sign in
+# with Dex.
 #
 # Safe to re-run: the first-run wizard is completed only while it is still
-# open, and only missing libraries are added. Run it after the first rollout
+# open, only missing libraries are added, and the SSO plugin is installed (with
+# one server restart) only while it is missing. Run it after the first rollout
 # and after rebuilding Jellyfin from an empty configuration claim.
 set -euo pipefail
 
 url="${JELLYFIN_URL:-https://jellyfin.kleinsorge.dev}"
 admin="${JELLYFIN_ADMIN_USER:-admin}"
+dex_url="${DEX_URL:-https://dex.kleinsorge.dev}"
 
 # The admin password comes from the SOPS-managed jellyfin-admin Secret. It is
 # passed to jq and curl through the environment and stdin, never argv.
@@ -18,6 +21,15 @@ else
 fi
 export JELLYFIN_ADMIN_PASSWORD JELLYFIN_ADMIN_USER="${admin}"
 [[ -n "${JELLYFIN_ADMIN_PASSWORD}" ]] || { echo "The Jellyfin admin password is empty." >&2; exit 1; }
+
+# Jellyfin's Dex client secret, from the same Secret Dex reads it from.
+if [[ -n "${JELLYFIN_SSO_CLIENT_SECRET_FILE:-}" ]]; then
+  JELLYFIN_SSO_CLIENT_SECRET="$(<"${JELLYFIN_SSO_CLIENT_SECRET_FILE}")"
+else
+  JELLYFIN_SSO_CLIENT_SECRET="$(kubectl -n dex get secret dex-jellyfin-client -o jsonpath='{.data.JELLYFIN_SSO_CLIENT_SECRET}' | base64 -d)"
+fi
+export JELLYFIN_SSO_CLIENT_SECRET
+[[ -n "${JELLYFIN_SSO_CLIENT_SECRET}" ]] || { echo "The Jellyfin Dex client secret is empty." >&2; exit 1; }
 
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
@@ -107,6 +119,98 @@ api GET /System/Configuration/encoding \
         | .EnableThrottling = true
         | .EnableSegmentDeletion = true' \
   | api POST /System/Configuration/encoding --data @- >/dev/null
+
+plugin_status() {
+  api GET /Plugins 2>/dev/null | jq -r --arg id "${sso_id}" --arg version "${sso_version}" \
+    '[.[] | select((.Id | gsub("-"; "")) == $id and (.Version | startswith($version)))][0].Status // "Missing"' 2>/dev/null
+}
+
+# Single sign-on through Dex, with the SSO Authentication plugin maintained at
+# k0lin/jellyfin-plugin-sso (the 9p4 original is archived and stops at
+# Jellyfin 10.11). Jellyfin checks the downloaded archive against the
+# repository manifest's MD5, so the manifest's value must match the release
+# that was reviewed before anything is installed.
+sso_repository='https://raw.githubusercontent.com/k0lin/jellyfin-plugin-sso/manifest-release/manifest.json'
+sso_name='SSO Authentication'
+sso_guid='505ce9d1-d916-42fa-86ca-673ef241d7df'
+sso_id="${sso_guid//-/}"
+sso_version='5.1.1'
+sso_md5='844bcd039954994abdef9ec4f08ce434'
+sso_name_uri="$(jq -rn --arg v "${sso_name}" '$v|@uri')"
+
+status="$(plugin_status)"
+if [[ "${status}" == Missing ]]; then
+  repositories="$(api GET /Repositories)"
+  if ! jq -e --arg url "${sso_repository}" 'any(.[]; .Url == $url)' <<<"${repositories}" >/dev/null; then
+    echo "Adding the SSO plugin repository"
+    jq --arg url "${sso_repository}" '. + [{Name: "SSO Authentication (k0lin)", Url: $url, Enabled: true}]' \
+      <<<"${repositories}" | api POST /Repositories --data @- >/dev/null
+  fi
+  checksum="$(api GET "/Packages/${sso_name_uri}?assemblyGuid=${sso_guid}" \
+    | jq -r --arg version "${sso_version}" --arg url "${sso_repository}" \
+      '[.versions[] | select(.version == $version and .repositoryUrl == $url)][0].checksum // "" | ascii_downcase')"
+  if [[ "${checksum}" != "${sso_md5}" ]]; then
+    echo "The SSO plugin ${sso_version} in the repository has checksum '${checksum}', not the reviewed ${sso_md5}." >&2
+    exit 1
+  fi
+  echo "Installing the SSO plugin ${sso_version}"
+  api POST "/Packages/Installed/${sso_name_uri}?assemblyGuid=${sso_guid}&version=${sso_version}&repositoryUrl=$(jq -rn --arg v "${sso_repository}" '$v|@uri')" >/dev/null
+  for _ in $(seq 1 60); do
+    status="$(plugin_status)"
+    [[ "${status}" == Missing ]] || break
+    sleep 2
+  done
+fi
+if [[ "${status}" == Restart ]]; then
+  echo "Restarting Jellyfin to load the SSO plugin"
+  api POST /System/Restart >/dev/null
+  # The old process reports Restart until it stops, and nothing answers while
+  # the new one starts; the access token survives the restart.
+  for _ in $(seq 1 150); do
+    status="$(plugin_status || true)"
+    [[ "${status}" == Restart || -z "${status}" ]] || break
+    sleep 2
+  done
+fi
+if [[ "${status}" != Active ]]; then
+  echo "The SSO plugin ${sso_version} is ${status}, not Active." >&2
+  exit 1
+fi
+
+# Dex users in freshlab-admins sign in as Jellyfin administrators and every
+# other Dex user is refused. Accounts are named by email, so the Dex
+# administrator (preferred username "admin") gets its own Jellyfin account
+# rather than taking over the local break-glass admin. Merging into the
+# existing provider keeps its CanonicalLinks, which map each Dex identity to
+# its Jellyfin account. The gateway reaches Jellyfin over plain HTTP, so the
+# redirect address takes its scheme from the address people use instead.
+echo "Configuring Dex sign-in"
+api GET "/Plugins/${sso_id}/Configuration" \
+  | jq --arg endpoint "${dex_url}" --arg jellyfin "${url}" '.OidConfigs.dex = ((.OidConfigs.dex // {}) + {
+      OidEndpoint: $endpoint,
+      OidClientId: "jellyfin-sso",
+      OidSecret: env.JELLYFIN_SSO_CLIENT_SECRET,
+      Enabled: true,
+      EnableAuthorization: true,
+      EnableAllFolders: true,
+      EnabledFolders: [],
+      Roles: ["freshlab-admins"],
+      AdminRoles: ["freshlab-admins"],
+      RoleClaim: "groups",
+      OidScopes: ["email", "groups"],
+      DefaultUsernameClaim: "email",
+      SchemeOverride: ($jellyfin | sub(":.*"; "")),
+      NewPath: true
+    })' \
+  | api POST "/Plugins/${sso_id}/Configuration" --data @- >/dev/null
+
+# Jellyfin renders the login disclaimer under the password form, so the button
+# sits below the local sign-in that remains for the break-glass admin. It is a
+# form button rather than a link because Jellyfin opens disclaimer links in a
+# new tab and restyles them as text links.
+api GET /System/Configuration/branding \
+  | jq '.LoginDisclaimer = "<form action=\"/sso/OID/start/dex\"><button class=\"raised block emby-button button-submit\" type=\"submit\">Sign in with Dex</button></form>"' \
+  | api POST /System/Configuration/branding --data @- >/dev/null
 
 echo "Starting a library scan"
 api POST /Library/Refresh >/dev/null
