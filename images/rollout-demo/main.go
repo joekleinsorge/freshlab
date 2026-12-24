@@ -31,6 +31,8 @@ var (
 	version          = "dev"
 	defaultErrorRate = "0"
 	defaultLatencyMS = "0"
+	// note is a one-line description of the release, shown under the banner.
+	note = ""
 )
 
 //go:embed index.html
@@ -39,6 +41,7 @@ var indexHTML []byte
 // Config is the runtime behaviour of one server process.
 type Config struct {
 	Version   string
+	Note      string
 	Color     string
 	Stage     string
 	Pod       string
@@ -49,6 +52,7 @@ type Config struct {
 func loadConfig() (Config, error) {
 	cfg := Config{
 		Version: version,
+		Note:    strings.TrimSpace(note),
 		Stage:   env("STAGE", "local"),
 		Pod:     env("POD_NAME", hostname()),
 	}
@@ -79,6 +83,7 @@ func colorFor(v string) string {
 // Info is the JSON body of /api/info.
 type Info struct {
 	Version string `json:"version"`
+	Note    string `json:"note,omitempty"`
 	Color   string `json:"color"`
 	Stage   string `json:"stage"`
 	Pod     string `json:"pod"`
@@ -98,7 +103,7 @@ func newHandler(cfg Config, m *Metrics, roll func() float64) http.Handler {
 		if cfg.Latency > 0 {
 			time.Sleep(cfg.Latency)
 		}
-		info := Info{Version: cfg.Version, Color: cfg.Color, Stage: cfg.Stage, Pod: cfg.Pod}
+		info := Info{Version: cfg.Version, Note: cfg.Note, Color: cfg.Color, Stage: cfg.Stage, Pod: cfg.Pod}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		if roll() < cfg.ErrorRate {

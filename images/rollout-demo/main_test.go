@@ -98,3 +98,25 @@ func TestLoadConfigRejectsBadFaults(t *testing.T) {
 		t.Fatal("negative LATENCY_MS must be rejected")
 	}
 }
+
+func TestInfoCarriesBuildNote(t *testing.T) {
+	cfg := Config{Version: "1.1.0", Note: "Orange is the new default", Color: "c"}
+	rec, _ := serve(t, cfg, 0.5, "/api/info")
+	var got Info
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Note != "Orange is the new default" {
+		t.Fatalf("note = %q", got.Note)
+	}
+}
+
+// The captain expects 1.0.0 blue and 1.1.0 orange; a change to colorFor would
+// quietly recolour releases already shown to them.
+func TestColorForKnownReleases(t *testing.T) {
+	for v, want := range map[string]string{"1.0.0": "hsl(244 70% 50%)", "1.1.0": "hsl(35 70% 50%)", "1.2.0": "hsl(346 70% 50%)"} {
+		if got := colorFor(v); got != want {
+			t.Errorf("colorFor(%s) = %s, want %s", v, got, want)
+		}
+	}
+}

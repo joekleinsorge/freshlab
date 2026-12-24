@@ -20,6 +20,12 @@
     margin: 0; background: var(--bg); color: var(--text);
     font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
   }
+  .banner {
+    width: 100%; padding: 28px 24px; text-align: center; color: #fff; background: #5c6370;
+    text-shadow: 0 1px 3px rgb(0 0 0 / .45); transition: background-color .4s ease;
+  }
+  .banner h2 { font-size: clamp(1.8rem, 4vw, 3rem); font-weight: 700; letter-spacing: 0; text-transform: none; color: inherit; margin: 0; }
+  .banner p { margin: 6px 0 0; font-size: 1.1rem; min-height: 1.45em; }
   main { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
   header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; }
   h1 { font-size: 1.5rem; margin: 0; }
@@ -64,6 +70,10 @@
 </style>
 </head>
 <body>
+<div class="banner" id="banner" role="status" aria-live="polite">
+  <h2 id="banner-version">Connecting…</h2>
+  <p id="banner-note"></p>
+</div>
 <main>
   <header>
     <h1>Rollout demo</h1>
@@ -121,6 +131,9 @@
   const rateEl = document.getElementById('rate');
   const rateV = document.getElementById('rate-v');
   const toggle = document.getElementById('toggle');
+  const banner = document.getElementById('banner');
+  const bannerVersion = document.getElementById('banner-version');
+  const bannerNote = document.getElementById('banner-note');
   document.getElementById('window').textContent = WINDOW;
 
   const cells = [];
@@ -148,6 +161,11 @@
       const ms = performance.now() - start;
       const body = await res.json().catch(() => ({}));
       if (body.stage) stageEl.textContent = body.stage;
+      if (body.version) {
+        banner.style.background = body.color || '';
+        bannerVersion.textContent = `You are on ${body.version}`;
+        bannerNote.textContent = body.note || '';
+      }
       record({ version: body.version || 'unknown', color: body.color || 'gray', pod: body.pod || '', ok: res.ok, ms });
     } catch (e) {
       record({ version: 'unreachable', color: 'gray', pod: '', ok: false, ms: performance.now() - start });
