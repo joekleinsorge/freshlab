@@ -11,4 +11,4 @@ resources:
 
 images:
   - name: ghcr.io/joekleinsorge/remind
-    digest: sha256:19f1cc989cc18b8a8a685e43b1b42305806d38d2be47bcaf58976458b6859734
+    digest: sha256:570e6efee052b1b5dc84c85a7ae52d042ca8d120a95d83fe57b269352692d194
