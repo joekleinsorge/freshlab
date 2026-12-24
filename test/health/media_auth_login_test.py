@@ -99,7 +99,7 @@ class MediaAuthLoginTest(unittest.TestCase):
         args += [f'oidc-issuer-url=http://host.docker.internal:{issuer.server_port}',
                  'upstream=static://200', 'cookie-secure=false']
         cls.container = subprocess.run(
-            ['docker', 'run', '-d', '-p', f'{PORT}:4180',
+            ['docker', 'run', '-d', '--add-host=host.docker.internal:host-gateway', '-p', f'{PORT}:4180',
              '-e', 'OAUTH2_PROXY_CLIENT_ID=media-stack-sso', '-e', 'OAUTH2_PROXY_CLIENT_SECRET=x',
              '-e', 'OAUTH2_PROXY_COOKIE_SECRET=0123456789abcdef0123456789abcdef',
              image, *[f'--{a}' for a in args]],

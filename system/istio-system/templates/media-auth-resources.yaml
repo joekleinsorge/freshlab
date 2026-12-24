@@ -54,6 +54,9 @@ spec:
         media-auth/config-revision: "4"
     spec:
       automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
       containers:
         - name: oauth2-proxy
           image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
@@ -97,6 +100,10 @@ spec:
           ports:
             - name: http
               containerPort: 4180
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
           readinessProbe:
             httpGet:
               path: /ping
@@ -113,7 +120,18 @@ spec:
           ports:
             - name: upstream
               containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsUser: 101
+            capabilities: {drop: [ALL]}
           volumeMounts:
+            # nginx writes its pid and temp files at runtime; the rest of the
+            # image stays read-only.
+            - name: nginx-run
+              mountPath: /var/run
+            - name: nginx-cache
+              mountPath: /var/cache/nginx
             - name: nginx-config
               mountPath: /etc/nginx/nginx.conf
               subPath: nginx.conf
@@ -129,6 +147,10 @@ spec:
             requests: {cpu: 10m, memory: 16Mi}
             limits: {cpu: 100m, memory: 128Mi}
       volumes:
+        - name: nginx-run
+          emptyDir: {}
+        - name: nginx-cache
+          emptyDir: {}
         - name: nginx-config
           configMap:
             name: media-auth-nginx
