@@ -1,5 +1,6 @@
 # Post-deploy check shared by every Kargo Stage that names it: the app must
-# answer over its public route once Argo CD reports it Healthy. A failure marks
+# answer at the URL its Stage passes (a public route, or an in-cluster Service
+# for a home-only app) once Argo CD reports it Healthy. A failure marks
 # the Freight unverified; it does not roll anything back. Each Stage passes its
 # URL as the `url` argument. Argo Rollouts' own argument syntax is escaped so
 # Helm leaves it alone.
