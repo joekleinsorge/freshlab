@@ -741,9 +741,21 @@ and regenerates GRUB.
   `Preferences.xml`); dated copies exist for Dec 15, 18, 21 and 24. Jellyfin
   has no equivalent. The restore drill for both is planned in
   [backups](backups.md#plex-and-jellyfin-drill-manual-planned).
-- After reconciliation, confirm a Snapshot source's `volsync-*-src` volume
-  has one replica and no "Start rebuilding replica" event, that a Plex or
-  Jellyfin run completes with no `-src` claim, and that metal1 stays Ready.
+- Verified after reconciliation, 22:12–22:58: Argo CD applied the change at
+  22:12:15, created `longhorn-volsync-clone` and reads volsync-system Synced
+  and Healthy.
+- `qbittorrent-config` (22:17) and `autobrr-config` (22:32) ran on Snapshot.
+  Each `volsync-*-src` claim used `longhorn-volsync-clone` with one replica,
+  on metal2 and metal3. Longhorn logged no rebuild event. Each run succeeded
+  in about 90 s, and the class deleted the copy.
+- `jellyfin-config` (22:47) ran Direct. The mover ran on metal2 beside
+  Jellyfin, and VolSync created no snapshot or `-src` claim. Restic read
+  5.2 GiB in 40 s; the run took 55 s, against about 13.5 minutes for the
+  16:47 Snapshot run. Jellyfin did not restart.
+- metal1 stayed Ready, as it has been since 21:18:18. Its NVMe peaked at 20%
+  busy and 1.9 MB/s of writes, against 97% busy and 35 MB/s during the
+  21:00–21:20 stall.
+- Plex's first Direct run is at 03:07. The restore drill waits for it.
 - Remaining risk: a single temporary copy, a Longhorn rebuild or Prometheus's
   odd-hour compaction can still write gigabytes onto metal1. hermes-data
   (10 GiB) is the next candidate for Direct. Replacing metal1's NVMe and
