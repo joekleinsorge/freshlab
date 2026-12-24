@@ -43,8 +43,8 @@ class ManifestScannerTest(unittest.TestCase):
 
     def test_unreadable_manifest_is_not_a_clean_text_scan(self):
         shutil.copyfile(ROOT / "apps/disney-alerts/deployment.yaml", self.scratch / "deployment.yaml")
-        blocked = self.scratch / "budget.yaml"
-        shutil.copyfile(ROOT / "apps/budget/deployment.yaml", blocked)
+        blocked = self.scratch / "excalidraw.yaml"
+        shutil.copyfile(ROOT / "apps/excalidraw/deployment.yaml", blocked)
         self.addCleanup(blocked.chmod, 0o600)
         blocked.chmod(0o000)
         if os.access(blocked, os.R_OK):

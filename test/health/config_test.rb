@@ -227,7 +227,7 @@ check(YAML.safe_load(config["data"]["config"]).dig("workflowDefaults", "spec", "
 %w[apps/hajimari apps/kube-ops-view apps/librespeed platform/dex platform/grafana apps/frigate].each do |path|
   check(render(path).none? { |d| d["kind"] == "Ingress" }, "#{path} reintroduces obsolete Ingress")
 end
-%w[apps/budget apps/excalidraw platform/authelia].each do |path|
+%w[apps/excalidraw platform/authelia].each do |path|
   Dir.glob("#{path}/*.yaml").each do |file|
     check(YAML.load_stream(File.read(file)).compact.none? { |d| d["kind"] == "Ingress" }, "#{file} reintroduces obsolete Ingress")
   end

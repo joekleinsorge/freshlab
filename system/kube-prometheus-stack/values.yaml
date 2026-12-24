@@ -388,7 +388,6 @@ kube-prometheus-stack:
             - targets:
                 - https://argocd.kleinsorge.dev
                 - https://authelia.kleinsorge.dev
-                - https://budget.kleinsorge.dev
                 - https://dex.kleinsorge.dev
                 - https://draw.kleinsorge.dev
                 - https://frigate.kleinsorge.dev

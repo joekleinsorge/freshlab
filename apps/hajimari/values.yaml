@@ -164,9 +164,6 @@ hajimari:
           - name: LibreSpeed
             url: https://speed.kleinsorge.dev
             icon: mdi:speedometer
-          - name: Actual Budget
-            url: https://budget.kleinsorge.dev
-            icon: mdi:wallet
       - group: System
         apps:
           - name: Media Auth
