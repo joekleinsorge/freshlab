@@ -356,3 +356,91 @@ metadata:
     pod-security.kubernetes.io/audit-version: latest
     pod-security.kubernetes.io/warn: restricted
     pod-security.kubernetes.io/warn-version: latest
+---
+# Kargo project for promoting openfi images (apps/openfi/kargo.yaml).
+# Its Git and registry credentials live in kargo-shared-resources.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kargo-openfi
+  labels:
+    kargo.akuity.io/project: "true"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+# Kargo project for promoting disney-alerts images (apps/disney-alerts/kargo.yaml).
+# Its Git and registry credentials live in kargo-shared-resources.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kargo-disney-alerts
+  labels:
+    kargo.akuity.io/project: "true"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+# Kargo project for promoting paperless images (apps/paperless/kargo.yaml).
+# Its Git and registry credentials live in kargo-shared-resources.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kargo-paperless
+  labels:
+    kargo.akuity.io/project: "true"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+# Kargo project for promoting immich images (apps/immich/kargo.yaml).
+# Its Git and registry credentials live in kargo-shared-resources.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kargo-immich
+  labels:
+    kargo.akuity.io/project: "true"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+# Kargo project for promoting long-table images (apps/long-table/kargo.yaml).
+# Its Git and registry credentials live in kargo-shared-resources.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kargo-long-table
+  labels:
+    kargo.akuity.io/project: "true"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+# Kargo project for promoting romm images (apps/romm/kargo.yaml).
+# Its Git and registry credentials live in kargo-shared-resources.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kargo-romm
+  labels:
+    kargo.akuity.io/project: "true"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+# Kargo project for promoting remind images (apps/remind/kargo.yaml).
+# Its Git and registry credentials live in kargo-shared-resources.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kargo-remind
+  labels:
+    kargo.akuity.io/project: "true"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+# Kargo project for promoting excalidraw images (apps/excalidraw/kargo.yaml).
+# Its Git and registry credentials live in kargo-shared-resources.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kargo-excalidraw
+  labels:
+    kargo.akuity.io/project: "true"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest

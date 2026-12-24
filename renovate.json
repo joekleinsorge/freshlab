@@ -13,10 +13,20 @@
   },
   "packageRules": [
     {
-      "description": "Kargo promotes these first-party images by digest with manual approval (apps/*/kargo.yaml); Renovate must not bypass that",
+      "description": "Kargo promotes these first-party and open-source images by digest (apps/*/kargo.yaml); Renovate must not bypass that",
       "matchPackageNames": [
         "ghcr.io/joekleinsorge/kindle-weather/kindle-weather",
-        "ghcr.io/joekleinsorge/rollout-demo"
+        "ghcr.io/joekleinsorge/rollout-demo",
+        "ghcr.io/joekleinsorge/openfi",
+        "ghcr.io/joekleinsorge/disney-availability-alerts",
+        "ghcr.io/joekleinsorge/long-table",
+        "ghcr.io/joekleinsorge/long-table-speech",
+        "ghcr.io/joekleinsorge/remind",
+        "ghcr.io/paperless-ngx/paperless-ngx",
+        "ghcr.io/immich-app/immich-server",
+        "ghcr.io/immich-app/immich-machine-learning",
+        "rommapp/romm",
+        "excalidraw/excalidraw"
       ],
       "enabled": false
     },

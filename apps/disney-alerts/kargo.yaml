@@ -1,0 +1,147 @@
+# Kargo promotion pipeline for Disney alerts.
+#
+# The Warehouse tracks the digest behind `latest`, which the app's CI moves on
+# every push to main. Promoting that Freight commits the digest to
+# deployment.yaml on main and waits for Argo CD to sync and report Healthy. The
+# image is private: Kargo reads it with the registry credential in
+# kargo-shared-resources.
+# Promotion is automatic, because this is a first-party build.
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Project
+metadata:
+  name: kargo-disney-alerts
+  annotations:
+    # The Namespace is created by freshlab-secrets. Deleting the Project must
+    # not delete it.
+    kargo.akuity.io/keep-namespace: "true"
+    argocd.argoproj.io/sync-wave: "-1"
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: ProjectConfig
+metadata:
+  name: kargo-disney-alerts
+  namespace: kargo-disney-alerts
+spec:
+  promotionPolicies:
+    - stageSelector:
+        name: production
+      autoPromotionEnabled: true
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: disney-alerts
+  namespace: kargo-disney-alerts
+spec:
+  interval: 5m0s
+  subscriptions:
+    - image:
+        repoURL: ghcr.io/joekleinsorge/disney-availability-alerts
+        imageSelectionStrategy: Digest
+        constraint: latest
+        strictSemvers: true
+        discoveryLimit: 20
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: production
+  namespace: kargo-disney-alerts
+spec:
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: disney-alerts
+      sources:
+        direct: true
+  promotionTemplate:
+    spec:
+      vars:
+        - name: gitRepo
+          value: https://github.com/joekleinsorge/freshlab
+        - name: imageRepo
+          value: ghcr.io/joekleinsorge/disney-availability-alerts
+        - name: commitSubject
+          value: ${{ imageFrom(vars.imageRepo).Digest }}
+      steps:
+        - uses: git-clone
+          config:
+            repoURL: ${{ vars.gitRepo }}
+            checkout:
+              - branch: main
+                path: ./repo
+        - uses: yaml-update
+          config:
+            path: ./repo/apps/disney-alerts/deployment.yaml
+            updates:
+              - key: spec.template.spec.containers.0.image
+                value: ${{ vars.imageRepo }}@${{ imageFrom(vars.imageRepo).Digest }}
+        - uses: git-commit
+          config:
+            path: ./repo
+            message: "deploy(disney-alerts): promote ${{ vars.commitSubject }}"
+        - uses: git-push
+          as: push
+          config:
+            path: ./repo
+            targetBranch: main
+        - uses: argocd-update
+          config:
+            apps:
+              - name: disney-alerts
+                sources:
+                  - repoURL: ${{ vars.gitRepo }}
+                    desiredRevision: ${{ outputs.push.commit }}
+  verification:
+    analysisTemplates:
+      - name: disney-alerts-web-check
+---
+# Post-deploy check: the app must answer over its public route once Argo CD
+# reports it Healthy. A failure marks the Freight unverified; it does not roll
+# anything back.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: disney-alerts-web-check
+  namespace: kargo-disney-alerts
+spec:
+  metrics:
+    - name: web
+      provider:
+        job:
+          spec:
+            backoffLimit: 0
+            activeDeadlineSeconds: 300
+            template:
+              spec:
+                restartPolicy: Never
+                automountServiceAccountToken: false
+                securityContext:
+                  runAsNonRoot: true
+                  runAsUser: 100
+                  seccompProfile:
+                    type: RuntimeDefault
+                containers:
+                  - name: curl
+                    image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
+                    command: ["curl"]
+                    args:
+                      - --fail
+                      - --silent
+                      - --show-error
+                      - --location
+                      - --max-time=20
+                      - --retry=12
+                      - --retry-delay=10
+                      - --retry-all-errors
+                      - --output=/dev/null
+                      - https://disney-alerts.kleinsorge.dev/
+                    securityContext:
+                      allowPrivilegeEscalation: false
+                      readOnlyRootFilesystem: true
+                      capabilities:
+                        drop: [ALL]
+                    resources:
+                      requests: {cpu: 10m, memory: 16Mi}
+                      limits: {memory: 64Mi}

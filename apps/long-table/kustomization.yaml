@@ -7,3 +7,13 @@ resources:
   - route.yaml
   - pvc.yaml
   - networkpolicy.yaml
+
+# Kargo (kargo.yaml) rewrites these entries to promote the table and speech
+# images together. newTag is the full source commit.
+images:
+  - name: ghcr.io/joekleinsorge/long-table
+    newTag: d5d0dee7ea173f7b1aff36534fe1db1900497e71
+    digest: sha256:56163f48338e4584ae88610ca1d2611af25aef35b6797410803e30938494da61
+  - name: ghcr.io/joekleinsorge/long-table-speech
+    newTag: 391174f5e35fa733289ed7aa59635ba3ec99cbd7
+    digest: sha256:cf9c7508e2b7fbaa2b8063b63c4663cd4823cb82d1cb77d339a9cbc3b8f5bab3

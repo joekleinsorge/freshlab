@@ -1,0 +1,133 @@
+# Kargo promotion pipeline for Excalidraw.
+#
+# The Warehouse tracks the digest behind `latest` on Docker Hub. Promoting that
+# Freight commits the digest to deployment.yaml on main and waits for Argo CD
+# to sync and report Healthy. Promotion is manual: this is an upstream image.
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Project
+metadata:
+  name: kargo-excalidraw
+  annotations:
+    # The Namespace is created by freshlab-secrets. Deleting the Project must
+    # not delete it.
+    kargo.akuity.io/keep-namespace: "true"
+    argocd.argoproj.io/sync-wave: "-1"
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: excalidraw
+  namespace: kargo-excalidraw
+spec:
+  interval: 5m0s
+  subscriptions:
+    - image:
+        repoURL: excalidraw/excalidraw
+        imageSelectionStrategy: Digest
+        constraint: latest
+        strictSemvers: true
+        discoveryLimit: 20
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: production
+  namespace: kargo-excalidraw
+spec:
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: excalidraw
+      sources:
+        direct: true
+  promotionTemplate:
+    spec:
+      vars:
+        - name: gitRepo
+          value: https://github.com/joekleinsorge/freshlab
+        - name: imageRepo
+          value: excalidraw/excalidraw
+        - name: commitSubject
+          value: ${{ imageFrom(vars.imageRepo).Digest }}
+      steps:
+        - uses: git-clone
+          config:
+            repoURL: ${{ vars.gitRepo }}
+            checkout:
+              - branch: main
+                path: ./repo
+        - uses: yaml-update
+          config:
+            path: ./repo/apps/excalidraw/deployment.yaml
+            updates:
+              - key: spec.template.spec.containers.0.image
+                value: ${{ vars.imageRepo }}@${{ imageFrom(vars.imageRepo).Digest }}
+        - uses: git-commit
+          config:
+            path: ./repo
+            message: "deploy(excalidraw): promote ${{ vars.commitSubject }}"
+        - uses: git-push
+          as: push
+          config:
+            path: ./repo
+            targetBranch: main
+        - uses: argocd-update
+          config:
+            apps:
+              - name: excalidraw
+                sources:
+                  - repoURL: ${{ vars.gitRepo }}
+                    desiredRevision: ${{ outputs.push.commit }}
+  verification:
+    analysisTemplates:
+      - name: excalidraw-web-check
+---
+# Post-deploy check: the app must answer over its public route once Argo CD
+# reports it Healthy. A failure marks the Freight unverified; it does not roll
+# anything back.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: excalidraw-web-check
+  namespace: kargo-excalidraw
+spec:
+  metrics:
+    - name: web
+      provider:
+        job:
+          spec:
+            backoffLimit: 0
+            activeDeadlineSeconds: 300
+            template:
+              spec:
+                restartPolicy: Never
+                automountServiceAccountToken: false
+                securityContext:
+                  runAsNonRoot: true
+                  runAsUser: 100
+                  seccompProfile:
+                    type: RuntimeDefault
+                containers:
+                  - name: curl
+                    image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
+                    command: ["curl"]
+                    args:
+                      - --fail
+                      - --silent
+                      - --show-error
+                      - --location
+                      - --max-time=20
+                      - --retry=12
+                      - --retry-delay=10
+                      - --retry-all-errors
+                      - --output=/dev/null
+                      - https://draw.kleinsorge.dev/
+                    securityContext:
+                      allowPrivilegeEscalation: false
+                      readOnlyRootFilesystem: true
+                      capabilities:
+                        drop: [ALL]
+                    resources:
+                      requests: {cpu: 10m, memory: 16Mi}
+                      limits: {memory: 64Mi}

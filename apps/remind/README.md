@@ -7,9 +7,14 @@ The root ApplicationSet disables namespace creation for Remind: its restricted
 namespace is created by `freshlab-secrets`, and the apps project cannot create
 cluster-scoped Namespace resources.
 
-The application image is pinned in both the Deployment and Kustomization to the
-digest published by `joekleinsorge/remind`. Replace both pins from a new publishing
-artifact when upgrading. Keep one replica with the `Recreate` strategy: the JSON
+The deployed image is the digest in the Kustomization's `images` entry, published
+by `joekleinsorge/remind` as its `main` tag. Kargo (https://kargo.kleinsorge.dev,
+project `kargo-remind`, defined in `kargo.yaml`) promotes it automatically: when
+the `main` tag moves, Kargo commits the new digest to `kustomization.yaml` on
+`main`, syncs the application and runs a web check. To roll back, promote the
+earlier Freight in Kargo. Automatic promotion deploys whatever reaches the `main`
+tag; pause it by disabling auto-promotion for the `production` Stage. The
+Deployment's own pin is only the starting value. Keep one replica with the `Recreate` strategy: the JSON
 store supports one writer.
 
 ## Credentials

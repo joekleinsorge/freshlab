@@ -1,4 +1,4 @@
-# Pinned digest for the OpenFI build b9d3bc8 (monthly review: last notes, goal dates, balances for the month).
+# Pinned digest of the OpenFI build. Kargo (kargo.yaml) rewrites this line when a promotion lands.
 image: "ghcr.io/joekleinsorge/openfi@sha256:fd864aa6cff798613e7e89b340bf86aaae56761edeca8b96b7f0aca5966705a6"
 imagePullSecrets: []
 storageClass: longhorn

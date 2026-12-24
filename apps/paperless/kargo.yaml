@@ -1,0 +1,135 @@
+# Kargo promotion pipeline for Paperless-ngx.
+#
+# The Warehouse records each stable release tag. Promoting that Freight commits
+# the tag and digest to kustomization.yaml on main and waits for Argo CD to
+# sync and report Healthy. Promotion is manual: a release can migrate the
+# database one way, and Kargo's rollback restores the image, not the data.
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Project
+metadata:
+  name: kargo-paperless
+  annotations:
+    # The Namespace is created by freshlab-secrets. Deleting the Project must
+    # not delete it.
+    kargo.akuity.io/keep-namespace: "true"
+    argocd.argoproj.io/sync-wave: "-1"
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: paperless
+  namespace: kargo-paperless
+spec:
+  interval: 5m0s
+  subscriptions:
+    - image:
+        repoURL: ghcr.io/paperless-ngx/paperless-ngx
+        imageSelectionStrategy: SemVer
+        strictSemvers: true
+        discoveryLimit: 20
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: production
+  namespace: kargo-paperless
+spec:
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: paperless
+      sources:
+        direct: true
+  promotionTemplate:
+    spec:
+      vars:
+        - name: gitRepo
+          value: https://github.com/joekleinsorge/freshlab
+        - name: imageRepo
+          value: ghcr.io/paperless-ngx/paperless-ngx
+        - name: commitSubject
+          value: paperless-ngx ${{ imageFrom(vars.imageRepo).Tag }}
+      steps:
+        - uses: git-clone
+          config:
+            repoURL: ${{ vars.gitRepo }}
+            checkout:
+              - branch: main
+                path: ./repo
+        - uses: yaml-update
+          config:
+            path: ./repo/apps/paperless/kustomization.yaml
+            updates:
+              - key: images.0.newTag
+                value: ${{ imageFrom(vars.imageRepo).Tag }}
+              - key: images.0.digest
+                value: ${{ imageFrom(vars.imageRepo).Digest }}
+        - uses: git-commit
+          config:
+            path: ./repo
+            message: "deploy(paperless): promote ${{ vars.commitSubject }}"
+        - uses: git-push
+          as: push
+          config:
+            path: ./repo
+            targetBranch: main
+        - uses: argocd-update
+          config:
+            apps:
+              - name: paperless
+                sources:
+                  - repoURL: ${{ vars.gitRepo }}
+                    desiredRevision: ${{ outputs.push.commit }}
+  verification:
+    analysisTemplates:
+      - name: paperless-web-check
+---
+# Post-deploy check: the app must answer over its public route once Argo CD
+# reports it Healthy. A failure marks the Freight unverified; it does not roll
+# anything back.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: paperless-web-check
+  namespace: kargo-paperless
+spec:
+  metrics:
+    - name: web
+      provider:
+        job:
+          spec:
+            backoffLimit: 0
+            activeDeadlineSeconds: 300
+            template:
+              spec:
+                restartPolicy: Never
+                automountServiceAccountToken: false
+                securityContext:
+                  runAsNonRoot: true
+                  runAsUser: 100
+                  seccompProfile:
+                    type: RuntimeDefault
+                containers:
+                  - name: curl
+                    image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
+                    command: ["curl"]
+                    args:
+                      - --fail
+                      - --silent
+                      - --show-error
+                      - --location
+                      - --max-time=20
+                      - --retry=12
+                      - --retry-delay=10
+                      - --retry-all-errors
+                      - --output=/dev/null
+                      - https://paperless.kleinsorge.dev/
+                    securityContext:
+                      allowPrivilegeEscalation: false
+                      readOnlyRootFilesystem: true
+                      capabilities:
+                        drop: [ALL]
+                    resources:
+                      requests: {cpu: 10m, memory: 16Mi}
+                      limits: {memory: 64Mi}

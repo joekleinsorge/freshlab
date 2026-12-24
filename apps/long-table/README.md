@@ -2,7 +2,7 @@
 
 The app runs at `https://table.kleinsorge.dev`. The shared gateway excludes this hostname from public DNS and denies requests outside the configured home network. The app uses the local speech service and stores its library, journal, and audio cache on the `long-table-data` Longhorn claim.
 
-The table and speech images are built from the merged `long-table` default branch. `deployment.yaml` names the table image and `speech.yaml` names the speech image, each by the full `long-table` commit id it was built from, with its published registry digest beside it, where `scripts/check-image-pinning.sh` reads it. Read the deployed builds from those manifests. The table reads `CLAUDE_CODE_OAUTH_TOKEN` from the SOPS-managed `long-table-claude-token` Secret. No client bundle or served file contains that value.
+The table and speech images are built from the merged `long-table` default branch. `deployment.yaml` and `speech.yaml` name the images, and the `images` entries in `kustomization.yaml` (written by Kargo) set the deployed full `long-table` commit id it was built from, with its published registry digest beside it, where `scripts/check-image-pinning.sh` reads it. Read the deployed builds from those manifests. The table reads `CLAUDE_CODE_OAUTH_TOKEN` from the SOPS-managed `long-table-claude-token` Secret. No client bundle or served file contains that value.
 
 ## Speech memory
 
@@ -12,15 +12,18 @@ Its 2Gi request is below the fully loaded figure because no voter had 3Gi of unr
 
 ## Redeploy
 
-1. Update the image's commit id tag and digest in `deployment.yaml` or `speech.yaml` after publishing the image.
-2. Review the rendered app with `kustomize build apps/long-table` and validate the manifests.
-3. Merge the change and let Argo CD reconcile the `long-table` application.
-4. Check the Deployment and both containers become Ready, then open the HTTPS page from the home network.
+Kargo (https://kargo.kleinsorge.dev, project `kargo-long-table`, defined in `kargo.yaml`) deploys new builds. The `long-table` Warehouse watches both private images and records each new pair of full-commit tags as one piece of Freight.
+
+1. Publish the table and speech images. Kargo reads them with the registry credential in `kargo-shared-resources`.
+2. In Kargo, promote the Freight to `production`. Kargo commits both tags and digests to the `images` entries in `kustomization.yaml` on `main` and syncs the `long-table` application.
+3. Check the Deployment and both containers become Ready, then open the HTTPS page from the home network.
+
+Promotion stays manual because the first start of a new build spends Claude allowance (below).
 
 ## Roll back
 
-1. Restore the previous image digest from the last known-good Git revision.
-2. Merge the rollback and let Argo CD reconcile the `long-table` application.
+1. In Kargo, promote the earlier Freight to `production`, or restore the previous `images` entries in `kustomization.yaml` from the last known-good Git revision.
+2. Let Argo CD reconcile the `long-table` application.
 3. Keep `long-table-data`; deleting or replacing it loses the journal and locally added voices. The current database and audio cache are on this single claim.
 
 The daily table is not a separate test. The table server convenes a three-voice Opus table on its first start after 08:00 container time, so the first rollout with `long-table-claude-token` makes the first token-backed request. Roll out only after Claude allowance is above the 20% reserve, or set `TABLE_DAILY_ENABLED=0` in the Deployment until then.

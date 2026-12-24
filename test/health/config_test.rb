@@ -388,28 +388,57 @@ check(bootstrap_namespaces.any? { |n| n["kind"] == "Namespace" && n.dig("metadat
       "freshlab-secrets must own the kargo-rollout-demo namespace that holds its Git credentials")
 puts "Rollout demo canary and Kargo pipeline checks passed."
 
-# Without a labelled Git credential in its namespace, a Kargo project's
-# promotions stop at git-push with "could not read Username", and Kargo never
-# retries an errored Promotion of the same Freight on its own. SOPS leaves
-# metadata in the clear, so this needs no decryption key.
+# Without a labelled Git credential, a Kargo project's promotions stop at
+# git-push with "could not read Username", and Kargo never retries an errored
+# Promotion of the same Freight on its own. One credential in Kargo's shared
+# resources namespace serves every project. SOPS leaves metadata in the clear,
+# so this needs no decryption key.
 generated_secrets = YAML.load_file("freshlab-secrets/secret-generator.yaml").fetch("files").flat_map do |file|
   YAML.load_stream(File.read("freshlab-secrets/#{file}")).compact
 end
-pushing_kargo_projects = Dir.glob("apps/*/kargo.yaml").filter_map do |path|
-  resources = YAML.load_stream(File.read(path)).compact
+kargo_pipelines = Dir.glob("apps/*/kargo.yaml").to_h do |path|
+  [File.basename(File.dirname(path)), YAML.load_stream(File.read(path)).compact]
+end
+expected_kargo_apps = %w[disney-alerts excalidraw immich kindle-weather long-table openfi paperless remind rollout-demo romm]
+check(kargo_pipelines.keys.sort == expected_kargo_apps,
+      "Expected Kargo pipelines for #{expected_kargo_apps}, found #{kargo_pipelines.keys.sort}")
+pushing_kargo_projects = kargo_pipelines.filter_map do |_app, resources|
   pushes = resources.any? do |r|
     (r.dig("spec", "steps") || r.dig("spec", "promotionTemplate", "spec", "steps") || []).any? { |s| s["uses"] == "git-push" }
   end
   resources.find { |r| r["kind"] == "Project" }&.dig("metadata", "name") if pushes
 end
-check((%w[kargo-kindle-weather kargo-rollout-demo] - pushing_kargo_projects).empty?,
-      "Expected the Kindle Weather and rollout demo Kargo projects to push promotions, found #{pushing_kargo_projects.sort}")
-pushing_kargo_projects.each do |project|
-  check(generated_secrets.any? do |s|
-          s["kind"] == "Secret" && s.dig("metadata", "namespace") == project &&
-            s.dig("metadata", "labels", "kargo.akuity.io/cred-type") == "git"
-        end,
-        "freshlab-secrets must create a Git credential Secret in #{project}, or Kargo cannot push its promotions")
+check(pushing_kargo_projects.sort == expected_kargo_apps.map { |a| "kargo-#{a}" }.sort,
+      "Every Kargo pipeline must push its promotions, found projects #{pushing_kargo_projects.sort}")
+shared_git = generated_secrets.select do |s|
+  s["kind"] == "Secret" && s.dig("metadata", "namespace") == "kargo-shared-resources" &&
+    s.dig("metadata", "labels", "kargo.akuity.io/cred-type") == "git"
+end
+check(shared_git.size == 1,
+      "freshlab-secrets must create one Git credential Secret in kargo-shared-resources, or Kargo cannot push any promotion")
+check(generated_secrets.none? { |s| s["kind"] == "Secret" && s.dig("metadata", "labels", "kargo.akuity.io/cred-type") == "git" && s.dig("metadata", "namespace") != "kargo-shared-resources" },
+      "Kargo Git credentials belong in kargo-shared-resources, not copied into each project")
+kargo_namespaces = bootstrap_namespaces.select { |n| n.dig("metadata", "labels", "kargo.akuity.io/project") == "true" }.map { |n| n.dig("metadata", "name") }
+check((pushing_kargo_projects - kargo_namespaces).empty?,
+      "freshlab-secrets must declare a labelled Namespace for each Kargo project, missing #{(pushing_kargo_projects - kargo_namespaces).sort}")
+# Only the stated apps may promote themselves; The Long Table and Kindle Weather
+# stay manual (Claude allowance; a `latest` tag that may point at a rolled-back
+# build) and OpenFI stays manual while its image workflow also publishes from a
+# branch other than main.
+auto_apps = kargo_pipelines.select do |_app, resources|
+  resources.any? { |r| r["kind"] == "ProjectConfig" && r.dig("spec", "promotionPolicies").to_a.any? { |p| p["autoPromotionEnabled"] } }
+end.keys.sort
+check(auto_apps == %w[disney-alerts remind rollout-demo],
+      "Only first-party builds that publish from main may auto-promote, found #{auto_apps}")
+# The Argo CD Application must name the Stage that may update it.
+applicationset_patch = root_applicationset.dig("spec", "templatePatch").to_s
+(expected_kargo_apps - %w[rollout-demo]).each do |app|
+  check(applicationset_patch.include?(%(eq .path.basename "#{app}")) && applicationset_patch.include?("kargo.akuity.io/authorized-stage: kargo-#{app}:production"),
+        "#{app} Application must authorize its Kargo Stage")
+  next if app == "kindle-weather"
+  stage = kargo_pipelines.fetch(app).find { |r| r["kind"] == "Stage" }
+  check(stage.dig("spec", "verification", "analysisTemplates", 0, "name") == "#{app}-web-check",
+        "#{app} Stage must run its post-deploy web check")
 end
 puts "Kargo Git credential checks passed."
 

@@ -41,29 +41,10 @@ dev Freight becomes available to prod, and only after five minutes of soak.
 ## One-time setup
 
 1. **Git credentials for Kargo.** Promotions commit to `main` with the
-   `kargo-rollout-demo-git` Secret, kept in
-   `freshlab-secrets/kargo-rollout-demo-git.sops.yaml`. It holds a
-   fine-grained token limited to Contents read/write on
-   `joekleinsorge/freshlab`, expiring on 2027-12-23:
-
-   ```yaml
-   apiVersion: v1
-   kind: Secret
-   metadata:
-     name: kargo-rollout-demo-git
-     namespace: kargo-rollout-demo
-     labels:
-       kargo.akuity.io/cred-type: git
-   stringData:
-     repoURL: https://github.com/joekleinsorge/freshlab
-     username: joekleinsorge
-     password: <token>
-   ```
-
-   Kindle Weather's `kargo-kindle-weather-git` Secret holds the same token.
-   To rotate it, create a token with the same scope and replace `password` in
-   both files with `sops freshlab-secrets/<name>.sops.yaml`. If `main` is
-   protected, the token's owner must be allowed to push to it.
+   shared Git credential in `kargo-shared-resources` (see
+   `docs/gitops-operations.md`, Kargo promotions). It holds a fine-grained
+   token limited to Contents read/write on `joekleinsorge/freshlab`. If `main`
+   is protected, the token's owner must be allowed to push to it.
 
    A missing or expired token fails the deploy at its `git push` step ("could
    not read Username" or "Authentication failed"). Kargo does not retry a
