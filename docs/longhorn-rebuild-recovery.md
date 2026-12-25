@@ -159,7 +159,9 @@ because its second copy also stalled metal3 (below).
   ```
 
 - `storageOverProvisioningPercentage` is 120 so the 110 GiB claim fits on
-  metal3, which had 56 GiB of scheduling room at 100.
+  metal3, which had 56 GiB of scheduling room at 100. VolSync backup copies,
+  which also stay on metal2 and metal3, need that room too. Git and the live
+  setting must agree: a longhorn-manager restart writes the Git value back.
 
 The selector matters because of how Longhorn 1.13.1 chooses between nodes.
 It first keeps the disks that pass the over-provisioning and free-space
@@ -185,8 +187,9 @@ rebuild cannot be slowed. Keep rebuilds of tens of GiB off every P300 voter
 until Longhorn has its own drives.
 
 After the drive swap, remove Frigate's selector first
-(`-p '{"spec":{"nodeSelector":[]}}'`), then the tags, then return the
-percentage to 100. Then set `numberOfReplicas` back to 2 on Frigate's and
-Prometheus's volumes, one at a time, so each second copy builds on the new
-drive. None of these steps moves or deletes a copy; they only change where
+(`-p '{"spec":{"nodeSelector":[]}}'`), then the `frigate-copy` tag. Drop
+the `volsync-copy` requirement from the clone class and then that tag, so
+backup copies may use metal1 again, before returning the percentage to 100.
+Then set `numberOfReplicas` back to 2 on Frigate's and Prometheus's volumes,
+one at a time, so each second copy builds on the new drive. None of these steps moves or deletes a copy; they only change where
 Longhorn may place the next one and how many it keeps.

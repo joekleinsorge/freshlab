@@ -64,9 +64,10 @@ longhorn:
     # Replicas must live on different nodes; a node loss must not remove both
     # copies of a volume.
     replicaSoftAntiAffinity: false
-    # Raised from 100 so Frigate's 110 GiB recordings claim fits its second
-    # copy on metal3 instead of metal1 (NODE-008); at 100, metal3 had 56 GiB
-    # of scheduling room.  Volumes are thin, so a copy uses only its data, and
+    # Raised from 100 so copies kept off metal1 (NODE-008) fit on metal2 and
+    # metal3.  At 100, metal3 had 56 GiB of scheduling room, short of Frigate's
+    # 110 GiB recordings claim, and only metal2 had room for VolSync backup
+    # copies.  Volumes are thin, so a copy uses only its data, and
     # the minimum free space below still stops scheduling on a disk that is
     # really filling.  Return to 100 after metal1's NVMe is replaced; lowering
     # it moves no data, it only stops new copies on nodes above it.
