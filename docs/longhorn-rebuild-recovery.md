@@ -110,6 +110,39 @@ pod re-reads the `longhorn-default-setting` ConfigMap when it starts or the
 ConfigMap changes, and then writes `1` back. A manager restart during the
 pause therefore resumes rebuilds at one per node.
 
+A pause does not stop a rebuild that is already running. To stop one, find
+the volume's replica in write-only (`WO`) mode in its engine's
+`status.replicaModeMap` and delete that replica. The volume keeps serving
+from its read-write copy, and the pause keeps Longhorn from starting another
+rebuild. On 2026-12-25 this ended a Frigate rebuild onto metal1 that held the
+drive 97% busy; a minute later it was 12% busy.
+
 Making a node or disk unschedulable is not a quick way to keep rebuilds off
 it. Longhorn reuses a failed copy only on a disk that allows scheduling, so
 every failed copy on that disk rebuilds in full on the other nodes.
+
+## Frigate's copies stay off metal1
+
+Until metal1's NVMe is replaced (ADR 0001), Frigate's recordings volume
+`frigate-media-interim-replicated` keeps its copies on metal2 and metal3.
+Frigate writes nearly all of the cluster's Longhorn data, and a single
+rebuild of its copy onto metal1 brought back the stall (NODE-008).
+
+- Git tags the metal2 and metal3 Longhorn nodes `frigate-copy` through
+  `storageNodes` in `system/longhorn/values.yaml`.
+- The Longhorn volume carries `spec.nodeSelector: [frigate-copy]`. Longhorn
+  creates volumes from claims, so Git cannot render this field. A volume
+  recreated from the claim loses it; set it again with:
+
+  ```sh
+  kubectl -n longhorn patch volumes.longhorn.io <volume> --type merge \
+    -p '{"spec":{"nodeSelector":["frigate-copy"]}}'
+  ```
+
+- `storageOverProvisioningPercentage` is 120 so the 110 GiB claim fits on
+  metal3, which had 56 GiB of scheduling room at 100.
+
+After the drive swap, remove the selector first
+(`-p '{"spec":{"nodeSelector":[]}}'`), then the tags, then return the
+percentage to 100. None of these steps moves or deletes a copy; they only
+change where Longhorn may place the next one.

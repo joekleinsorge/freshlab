@@ -8,7 +8,10 @@ storageNodes:
   # VolSync backup copies and restore-drill claims land on metal2 or metal3.
   # frigate-copy: Frigate's recordings volume selects it on the live Longhorn
   # volume.  Argo CD applies each node's tag list whole, so a tag missing here
-  # is removed from the node.
+  # is removed from the node.  Removing frigate-copy from a node that holds
+  # Frigate's copy leaves the copy in place, but a replacement then has
+  # nowhere to go.  Drop both tags once metal1's NVMe is replaced; see
+  # docs/longhorn-rebuild-recovery.md.
   metal2:
     allowScheduling: true
     evictionRequested: false
@@ -61,8 +64,13 @@ longhorn:
     # Replicas must live on different nodes; a node loss must not remove both
     # copies of a volume.
     replicaSoftAntiAffinity: false
-    # Do not rely on thin provisioning to fit another recovery replica.
-    storageOverProvisioningPercentage: 100
+    # Raised from 100 so Frigate's 110 GiB recordings claim fits its second
+    # copy on metal3 instead of metal1 (NODE-008); at 100, metal3 had 56 GiB
+    # of scheduling room.  Volumes are thin, so a copy uses only its data, and
+    # the minimum free space below still stops scheduling on a disk that is
+    # really filling.  Return to 100 after metal1's NVMe is replaced; lowering
+    # it moves no data, it only stops new copies on nodes above it.
+    storageOverProvisioningPercentage: 120
     # Longhorn shares each root filesystem with the kubelet, which soft-evicts
     # at 15% free and holds DiskPressure until 17% (eviction-minimum-reclaim).
     # At 15% here, rebuilds during metal0's outage filled metal3 into that band

@@ -879,60 +879,86 @@ and regenerates GRUB.
   `pvc-3dfbae99-ec8c-4800-94b2-49147bd51c1a` faulted at 23:49:22 because its
   only good copy was on metal2. k3s exited with `leaderelection lost` on
   metal2 at 23:34:36 and on metal3 at 23:48:28, and systemd restarted it.
-  Prometheus was down from about 23:45. At 23:51 all three nodes were Ready,
+  Prometheus was down from about 23:45 to 00:58. At 23:51 all three nodes were Ready,
   Longhorn had salvaged Frigate from its metal2 copy, and 42 volumes were
   degraded. Sources: kernel and k3s journals, Kubernetes events, Longhorn
   manager logs and Prometheus up to 23:41.
 - Cause: no copy, rebuild or backup started this stall. From 22:20 to 23:23
   metal1 wrote about 70 times and 2 MB a second, as before; the instance
   manager, mostly Frigate's recordings, was its largest writer. Its P300's
-  flush time rose from 0.3-1.4 ms to 5 ms at 23:02 and to 10-45 ms by 23:24. Its
-  temperature rose from 56-58 °C to 65-68 °C without more load. At 23:24:49
-  the kernel aborted 11 NVMe writes that had waited 30 s. Those are the first
-  NVMe timeouts in the journal retained since 06:25. SMART still shows no
-  media errors, no error-log entries and no critical warning. The drive now
-  stops completing writes at normal load, not only under the multi-GiB copies
-  that caused the 21:00 stall.
+  flush time rose from 0.3-1.4 ms to 5 ms at 23:02 and to 10-45 ms by 23:24.
+  Its temperature rose from 56-58 °C to 65-68 °C without more load. At
+  23:24:49 the kernel aborted 11 NVMe writes that had waited 30 s. Those are
+  the first NVMe timeouts in the journal retained since 06:25. SMART still
+  shows no media errors, no error-log entries and no critical warning. The
+  drive now stops completing writes at normal load, not only under the
+  multi-GiB copies that caused the 21:00 stall.
 - Spread: Longhorn creates instance-manager pods itself, so they carry the
   default 300 s `unreachable` toleration that DaemonSet pods do not. metal1
   stayed unreachable past it, so the taint manager deleted the pod.
-  Prometheus' volume had been degraded for longer than the 600 s
-  replenishment wait while metal1's instance manager was being replaced
-  (23:33:28-23:34:48). Longhorn found no reusable copy and built a new
-  22 GiB copy on metal2 from 23:34:51. metal2's P300 ran 96-97% busy at
-  31-37 MB/s with 114 ms writes, etcd there logged 300-750 slow requests a
-  minute, and its kubelet last renewed its lease at 23:43:16.
-- etcd leadership: metal2 led etcd until 23:34:40, just after its k3s
-  exited, metal3 until 23:47:24, and metal1 since then. While metal1 leads, a stall on its
-  drive delays every write until the other two elect a new leader.
+  Prometheus' volume had been degraded for longer than the 600 s replenishment
+  wait while metal1's instance manager was being replaced (23:33:28-23:34:48).
+  Longhorn found no reusable copy and built a new 22 GiB copy on metal2 from
+  23:34:51. metal2's P300 ran 96-97% busy at 31-37 MB/s with 114 ms writes,
+  etcd there logged 300-750 slow requests a minute, and its kubelet last
+  renewed its lease at 23:43:16.
+- etcd leadership: metal2 led etcd until 23:34:40, just after its k3s exited,
+  metal3 until 23:47:24, and metal1 since then. While metal1 leads, a stall on
+  its drive delays every write until the other two elect a new leader.
 - Recovery: by 00:02 on 2026-12-25, 26 attached volumes were still degraded,
-  23 of them with their only good copy on metal3. Small rebuilds were
-  landing on metal1 and metal2 one at a time. The large ones queued for
-  metal1 were Prometheus (22 GiB), Jellyfin config (6 GiB) and Frigate's
-  second copy (72 GiB). Slow etcd requests jumped to 60-150 a minute on all
-  three voters at 00:00-00:01 and then fell below 5 a minute on metal1 and
-  metal3, while metal2 stayed at 18-57.
-- Not changed: Longhorn settings, node scheduling and k3s. The k3s restarts
-  that apply the merged image thresholds stay on hold until metal1 is quiet.
+  23 of them with their only good copy on metal3. Small rebuilds were landing
+  on metal1 and metal2 one at a time. The large ones queued for metal1 were
+  Prometheus (22 GiB), Jellyfin config (6 GiB) and Frigate's second copy (72
+  GiB). Slow etcd requests jumped to 60-150 a minute on all three voters at
+  00:00-00:01 and then fell below 5 a minute on metal1 and metal3, while
+  metal2 stayed at 18-57.
+- Second round: metal2 went NotReady again from 00:39:32 to 00:40:02.
+  Frigate's metal1 copy, failed since 23:49:22, had not been rebuilt yet; at
+  00:45:48 Longhorn began rebuilding it from metal2's copy. Within a minute
+  metal1's P300 ran 97% busy at 78 °C, writing 10.7 MB/s with 80 ms waits, and
+  all three voters logged 300-800 slow etcd requests a minute. A single
+  Frigate rebuild was enough to bring back the stall.
+- Live changes, 2026-12-25:
+  - 00:55: `concurrent-replica-rebuild-per-node-limit` set from 1 to 0, so no
+    new rebuild starts. Git keeps 1.
+  - 00:57: deleted Frigate's rebuilding metal1 copy
+    (`pvc-3dfbae99-…-r-5e596167`, write-only mode). The volume kept serving
+    from its metal2 copy. A minute later metal1 was 12% busy at 61 °C, and by
+    00:58 metal1 and metal3 logged no slow etcd requests.
+  - 00:58: `storage-over-provisioning-percentage` from 100 to 120, the
+    `frigate-copy` tag on the metal2 and metal3 Longhorn nodes, and
+    `nodeSelector: [frigate-copy]` on Frigate's Longhorn volume. Git now
+    carries the setting and the tags (`system/longhorn/values.yaml`); the
+    volume's selector exists only on the live volume.
+  - Not changed: node scheduling and k3s. The k3s restarts that apply the
+    merged image thresholds stay on hold until metal1 is quiet.
+- Next bounded action: when all three voters have been Ready for 30 minutes
+  with no minute over 30 slow etcd requests and metal3 is under 70 °C, set the
+  rebuild limit back to 1. Frigate's second copy then builds on metal3 (about
+  75 GiB). Stop it by deleting the rebuilding copy if a voter goes NotReady.
 - Until metal1's NVMe is replaced:
   - Replace metal1's NVMe first (ADR 0001). No placement keeps a two-copy
-    volume off both P300 drives that stall, and metal1's now stalls at
-    normal load.
-  - During a cascade, pause rebuilds as in
-    [Longhorn replica rebuild recovery](../longhorn-rebuild-recovery.md#pause-rebuilds-during-a-stall-cascade).
-  - Keep Frigate's second copy off metal1. Frigate's recordings are nearly
-    all Longhorn write traffic; in every 3-minute sample from 22:30 to 23:36
-    the sum over all volumes matched Frigate's to within 0.1 MB/s. Its
-    current claim has no backup: the `frigate-media` source stays paused on
-    the retired restore claim, last run 2026-12-13 02:43 UTC.
-  - Do not make metal1's Longhorn node unschedulable. Longhorn reuses a
-    failed copy only on a disk that allows scheduling, so all 48 metal1 copies
-    (323 GiB scheduled) would rebuild in full onto metal2 and metal3, which
-    have 90 and 56 GiB of scheduling room. metal2's drive stalled on one such
-    rebuild tonight.
-  - Longer instance-manager tolerations would keep replicas running through
-    a short stall, but Longhorn's `taint-toleration` setting cannot change
-    while any volume is attached. It needs a window with every workload
-    stopped.
-- Rollback: nothing in Git changes behaviour. A paused rebuild limit returns
-  to `1` with the command in the recovery guide or a longhorn-manager restart.
+    volume off both P300 drives that stall, and metal1's now stalls at normal
+    load.
+  - During a cascade, pause rebuilds as in [Longhorn replica rebuild
+    recovery](../longhorn-rebuild-recovery.md#pause-rebuilds-during-a-stall-cascade).
+  - Keep Frigate's copies off metal1 with the `frigate-copy` tag and selector.
+    Frigate's recordings are nearly all Longhorn write traffic; in every
+    3-minute sample from 22:30 to 23:36 the sum over all volumes matched
+    Frigate's to within 0.1 MB/s. Its current claim has no backup: the
+    `frigate-media` source stays paused on the retired restore claim, last run
+    2026-12-13 02:43 UTC.
+  - Do not make metal1's Longhorn node unschedulable. Longhorn reuses a failed
+    copy only on a disk that allows scheduling, so all 48 metal1 copies (323
+    GiB scheduled) would rebuild in full onto metal2 and metal3, which have 90
+    and 56 GiB of scheduling room. metal2's drive stalled on one such rebuild
+    on 2026-12-24.
+  - Longer instance-manager tolerations would keep replicas running through a
+    short stall, but Longhorn's `taint-toleration` setting cannot change while
+    any volume is attached. It needs a window with every workload stopped.
+- Rollback: a paused rebuild limit returns to `1` with the command in the
+  recovery guide or a longhorn-manager restart. After metal1's NVMe is
+  replaced, follow [Frigate's copies stay off
+  metal1](../longhorn-rebuild-recovery.md#frigates-copies-stay-off-metal1) to
+  remove the selector, the tags and the 120% limit. None of these moves or
+  deletes data.
