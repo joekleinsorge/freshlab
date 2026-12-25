@@ -73,3 +73,43 @@ be healthy and the surplus copy to be gone, and set the field back to
 NVMe temperature on the receiving node. Stop at once if a voter goes NotReady.
 This is a temporary recovery operation; Git keeps the global setting
 disabled.
+
+## Pause rebuilds during a stall cascade
+
+On 2026-12-24 a stall on metal1 spread to metal2 through Longhorn
+(NODE-008 in the [hardware log](hardware-and-cluster-issues.md)). Two
+behaviours carry a stall from one voter to the next:
+
+- Longhorn creates its instance-manager pods itself, so they carry the
+  Kubernetes default 300-second tolerations for `node.kubernetes.io/unreachable`
+  and `node.kubernetes.io/not-ready`. DaemonSet pods tolerate these taints
+  indefinitely; instance managers do not. A voter that stays NotReady for
+  five minutes loses its instance manager to the taint manager, and every
+  replica and engine on it stops. Pods whose volumes are attached there get
+  I/O errors.
+- A volume that has been degraded for longer than the 600-second
+  replenishment wait gets a new, full copy on another node if its old copy
+  cannot be reused at that moment. That copy writes onto another P300 NVMe
+  that shares its disk with etcd, and that voter can stall in turn.
+
+To stop the next round, pause new rebuilds:
+
+```sh
+kubectl -n longhorn patch settings.longhorn.io concurrent-replica-rebuild-per-node-limit \
+  --type merge -p '{"value":"0"}'
+```
+
+With `0`, Longhorn starts no new rebuild, eviction or data-locality move.
+Rebuilds already running finish, and auto-salvage still recovers a faulted
+volume from its last good copy. Degraded volumes stay on one copy until the
+pause ends, so keep it short. Resume with `"1"` once all three voters have
+been Ready for 30 minutes with no minute over 30 slow etcd requests.
+
+The pause is a live change on purpose; Git keeps `1`. A longhorn-manager
+pod re-reads the `longhorn-default-setting` ConfigMap when it starts or the
+ConfigMap changes, and then writes `1` back. A manager restart during the
+pause therefore resumes rebuilds at one per node.
+
+Making a node or disk unschedulable is not a quick way to keep rebuilds off
+it. Longhorn reuses a failed copy only on a disk that allows scheduling, so
+every failed copy on that disk rebuilds in full on the other nodes.
