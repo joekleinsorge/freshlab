@@ -31,8 +31,10 @@ database can be captured mid-write. Plex's own scheduled "Backup database" task
 (on by default) writes dated copies of its databases every three days beside the
 live files, so every backup also holds a consistent copy at most three days old.
 Jellyfin keeps no such copy. A Direct mover can only schedule on the node where
-the app runs, so it needs that node's memory headroom (Plex's mover requests
-2Gi).
+the app runs, so its memory request must fit beside the app. Plex's mover
+requests 512Mi, above the 295 MiB peak of its runs from 2026-12-19 to
+2026-12-24, and keeps a 6Gi limit for Restic's 14-day prune; at 2Gi it stayed
+Pending on metal1.
 
 Every PVC has its own repository and Kubernetes Secret. Repository encryption,
 REST authentication, and the REST server password file are stored as
