@@ -930,8 +930,16 @@ and regenerates GRUB.
     `nodeSelector: [frigate-copy]` on Frigate's Longhorn volume. Git now
     carries the setting and the tags (`system/longhorn/values.yaml`); the
     volume's selector exists only on the live volume.
+  - 01:19: Prometheus's volume `pvc-3f9b9ef0-9a78-4360-8123-c7f71bcac3c1` set
+    from two replicas to one, on metal3. Resuming would otherwise have rebuilt
+    its 22 GiB second copy onto metal1. Its failed metal1 copy was left in
+    place. Metrics history now depends on metal3's drive alone, and Prometheus
+    stops if metal3 is NotReady for five minutes.
   - Not changed: node scheduling and k3s. The k3s restarts that apply the
     merged image thresholds stay on hold until metal1 is quiet.
+- Quiet window: the frigate-config backup copy at 01:07 and five restore-drill
+  claims at 01:12-01:13 each landed on metal1 and pushed slow etcd requests
+  to 220-400 a minute on all three voters for two minutes.
 - Next bounded action: when all three voters have been Ready for 30 minutes
   with no minute over 30 slow etcd requests and metal3 is under 70 °C, set the
   rebuild limit back to 1. Frigate's second copy then builds on metal3 (about

@@ -142,7 +142,20 @@ rebuild of its copy onto metal1 brought back the stall (NODE-008).
 - `storageOverProvisioningPercentage` is 120 so the 110 GiB claim fits on
   metal3, which had 56 GiB of scheduling room at 100.
 
+The selector matters because of how Longhorn 1.13.1 chooses between nodes.
+It first keeps the disks that pass the over-provisioning and free-space
+checks. If more than one remains, it ranks them by available space minus
+reserved minus scheduled, and skips any whose result is smaller than the
+replica. On 2026-12-25 that result was 128 GiB on metal1 and below zero on
+metal2 and metal3, so every new copy with a choice went to metal1. Frigate's
+selector, with hard anti-affinity against its existing copy, leaves a single
+candidate, and Longhorn uses it without ranking.
+
+Prometheus's volume runs on one copy, on metal3, for the same reason: its
+second copy would have rebuilt onto metal1. Set its `numberOfReplicas` back
+to 2 after the drive swap.
+
 After the drive swap, remove the selector first
 (`-p '{"spec":{"nodeSelector":[]}}'`), then the tags, then return the
-percentage to 100. None of these steps moves or deletes a copy; they only
+percentage to 100, and give Prometheus its second copy again. None of these steps moves or deletes a copy; they only
 change where Longhorn may place the next one.
