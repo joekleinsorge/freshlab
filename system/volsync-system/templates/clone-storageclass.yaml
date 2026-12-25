@@ -20,6 +20,9 @@ parameters:
   # best-effort would add a second replica on the mover's node, which is the
   # rebuild this class exists to avoid.
   dataLocality: disabled
+  {{- with .Values.backups.cloneNodeSelector }}
+  nodeSelector: {{ . | quote }}
+  {{- end }}
   fromBackup: ""
 reclaimPolicy: Delete
 allowVolumeExpansion: false

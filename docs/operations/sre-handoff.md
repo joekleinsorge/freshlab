@@ -763,3 +763,44 @@ and regenerates GRUB.
   does not fit beside its app stays Pending, and the backup goes stale.
 - Rollback: restore `copyMethod: Snapshot` for the two sources and remove
   `backups.storageClassName`; Argo CD then removes the class.
+
+### VolSync backup copies placed on metal1, 2026-12-25 UTC
+
+- Impact: the one-replica `longhorn-volsync-clone` copies landed on metal1
+  again. The 01:07 `frigate-config` and 01:47 `hermes-data` copies pushed slow
+  etcd requests to 300-480 a minute on all three voters for about two minutes
+  each, and five empty restore-drill claims did the same at 01:12-01:13. The
+  03:17 `sonarr-config` copy also went to metal1 and pushed metal1, metal2 and
+  metal3 to 183, 149 and 205 slow requests in its first minute. Copies run
+  every 15 minutes. Source: each voter's k3s journal ("apply request took too
+  long").
+- Cause: Longhorn 1.13.1 ranks the disks that pass its scheduling checks by
+  usable space (available minus reserved minus scheduled) and places a new
+  replica on the most balanced result. At 03:19 metal1 had 178 GiB usable;
+  metal2 and metal3 were over-scheduled at -186 and -298 GiB, so every new
+  single copy went to metal1.
+- Git tags the metal2 and metal3 Longhorn nodes `volsync-copy` and makes
+  `longhorn-volsync-clone` require it (`backups.cloneNodeSelector`), so new
+  copies and drill claims on that class can only use those two disks. Both
+  nodes keep the live `frigate-copy` tag Frigate's recordings volume selects,
+  because Argo CD applies a node's tag list whole. Existing volumes, claims and
+  repositories do not change; Argo CD recreates the class, which does not
+  touch volumes made from it.
+- Fit, at 03:19 with over-provisioning at 120%: metal2 had 177 GiB of
+  scheduling room and metal3 33 GiB. Every Snapshot source fits metal2; all
+  but the 50 GiB `immich-postgres-data-v18` and `paperless-data` copies also
+  fit metal3. A copy that fits neither stays unscheduled and its backup waits.
+  At 100% over-provisioning only metal2 would take copies, with 90 GiB room.
+- After reconciliation, confirm each new `volsync-*-src` volume's replica is
+  on metal2 or metal3 and slow etcd requests stay low during the copy.
+- Copies on metal2 and metal3 were quiet before: the 22:17 and 22:32
+  (2026-12-24) copies on those nodes left them at 0-32 slow etcd requests a
+  minute. The largest Snapshot copy holds about 4 GiB of data.
+- Remaining risk: copies now write to metal2 and metal3, which also hold etcd,
+  and their room shrinks as their volumes grow. A sustained 77 GiB rebuild
+  onto metal3 at about 100 MB/s did push metal3 to 540-570 slow requests a
+  minute at 03:19-03:21, so a copy that overlaps a large rebuild there adds
+  to that load. `openfi-data`'s source still copies onto its two-replica
+  class. Replacing metal1's NVMe (ADR 0001) remains the fix.
+- Rollback: remove `backups.cloneNodeSelector` and the `volsync-copy` tags;
+  Argo CD recreates the class without a selector.
