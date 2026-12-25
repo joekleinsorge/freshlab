@@ -157,6 +157,12 @@ Argo CD project is widened to the `kargo-openfi` namespace and the Kargo
   themselves when a new build arrives; every other app waits for a click. The
   Long Table and Kindle Weather stay manual by design, and so does OpenFI,
   because its publish workflow also pushes from a non-`main` branch.
+- **Which card to click:** every promote action in a Stage card's truck menu
+  promotes into that Stage. To move the rollout demo's verified Freight to
+  prod, use the **prod** card's **Instant promote from upstream**, or the
+  rollout portal's **Promote X to prod**. **Promote** on the dev card deploys to
+  dev again and reports Succeeded while prod stays as it was; Kargo shows
+  **Promote to downstream** only on a Stage with more than one downstream Stage.
 - **Roll back:** promote the earlier Freight. This restores the image, not the
   database: after a bad Immich, Paperless-ngx or RomM upgrade, restore the data
   from VolSync (`docs/operations/backups.md`). Warehouses that follow a moving

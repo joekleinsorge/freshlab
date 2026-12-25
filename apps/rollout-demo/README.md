@@ -63,8 +63,19 @@ bootstrap image. Kargo replaces it with the first Freight.
 
 **Happy path.** Publish `1.1.0` with no faults. Within about 2 minutes Kargo
 creates Freight and promotes it to dev. Open the dev page: a second colour
-appears at 10% and grows each minute. When dev is verified, click **Promote**
-on the prod Stage in Kargo and watch the same canary in prod.
+appears at 10% and grows each minute. When dev is verified, promote it to prod
+and watch the same canary in prod:
+
+- in the rollout portal, press **Promote 1.1.0 to prod**; or
+- in Kargo, open the truck menu on the **prod** Stage card and choose
+  **Instant promote from upstream** (or **Promote from upstream** to review
+  the Freight first).
+
+Every promote action on a Stage card promotes *into* that Stage. **Promote** on
+the dev card deploys Freight to dev again: Kargo reports Succeeded, dev's Last
+Promotion updates and prod does not change. Kargo offers **Promote to
+downstream** only on a Stage with more than one downstream Stage, so dev's menu
+has no way to reach prod.
 
 **Local publish.** With Actions unavailable, build on a Mac. Push the commit
 first: the portal's What changed list compares each image's revision label on
