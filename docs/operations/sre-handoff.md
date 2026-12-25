@@ -951,6 +951,13 @@ and regenerates GRUB.
     Frigate is back on its single metal2 copy.
   - 14:30: Frigate's volume set from two replicas to one, on metal2, until
     metal1's drive is replaced. Its only copy stayed; nothing was deleted.
+  - 15:38: rebuild limit set back to 1 to rebuild the 33 small volumes below,
+    under the same stop rule, which now covered whichever copy was
+    rebuilding. Longhorn placed all 33 new copies on metal1 and finished at
+    16:01. metal1's etcd logged over 100 slow requests in seven minutes,
+    peaking at 250 and never more than three minutes in a row; metal2 and
+    metal3 stayed under 60. Every node stayed Ready and no k3s restarted. The
+    limit stays at 1, as in Git.
   - Not changed: node scheduling and k3s. The k3s restarts that apply the
     merged image thresholds stay on hold until metal1 is quiet.
 - Quiet window: until 14:41, every VolSync backup copy landed on metal1 and
@@ -974,10 +981,9 @@ and regenerates GRUB.
   reusing any. At 14:30, 33 volumes ran on one copy, 32 of them on metal3:
   six live app configs backed up between 09:03 and 10:33, 20 VolSync caches
   and four old claims no pod mounts. Together they hold 7.6 GiB.
-- Next bounded action: rebuild the 33 small copies with the stop rule, or
-  keep rebuilds paused until the drive swap with the limit of 0 in Git.
-  Frigate and Prometheus are on one copy by choice and no longer need a
-  rebuild.
+- Next bounded action: none for rebuilds. Since 16:01 no attached volume is
+  degraded; Frigate and Prometheus are on one copy by choice. The 33 small
+  volumes keep their second copy on metal1's drive until it is replaced.
 - Until metal1's NVMe is replaced:
   - Replace metal1's NVMe first (ADR 0001). No placement keeps a two-copy
     volume off both P300 drives that stall, and metal1's now stalls at normal
