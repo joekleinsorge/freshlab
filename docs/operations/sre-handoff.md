@@ -804,3 +804,36 @@ and regenerates GRUB.
   class. Replacing metal1's NVMe (ADR 0001) remains the fix.
 - Rollback: remove `backups.cloneNodeSelector` and the `volsync-copy` tags;
   Argo CD recreates the class without a selector.
+
+### Plex backup mover memory, 2026-12-25 UTC
+
+- Impact: Plex configuration's last backup finished at 21:24 on 2026-12-24.
+  The 03:07 run's mover stayed Pending, and the host health timer on metal3
+  reports `plex/pms-config-plex-0` as stale.
+- Cause: a Direct mover is pinned to Plex's node. VolSync set the mover
+  Job's node selector to metal1, where the claim is attached, and the
+  required podAffinity names the same node. plex-0 runs on metal1, which
+  had 1952Mi of its 10100Mi allocatable unrequested; the mover requested
+  2Gi. metal2 had 326Mi and metal3 2074Mi unrequested. Removing the
+  podAffinity would not move the mover off metal1.
+- Evidence: Prometheus holds 18 Plex mover runs from 2026-12-19 01:38 to
+  2026-12-24 21:19, on metal1, metal2 and metal3. Their peak container
+  working set was 127-295 MiB. metal1's MemAvailable stayed above 3.29 GiB
+  over the previous three days and read 4.99 GiB at 14:40.
+- Git lowers the mover's memory request from 2Gi to 512Mi and keeps the 6Gi
+  limit, so Restic's 14-day prune and a cold cache can still use more. The
+  last prune was 2026-12-11 15:14, so the next run after 2026-12-25 15:14
+  also prunes; no prune has been measured since metrics began. When the
+  mover uses more than its request, the kubelet evicts it before Plex under
+  node memory pressure: it runs at priority 0, below Plex's
+  `freshlab-media-critical`. No claim, repository, schedule, copy method or
+  Longhorn setting changes.
+- Disk: the mover on metal1 reads Plex's claim from its replicas on metal2
+  and metal3 and writes its cache to a replica on metal3, so it adds no
+  Longhorn writes to metal1's NVMe.
+- Verify after reconciliation: VolSync replaces the Pending Job, the mover
+  runs on metal1, the ReplicationSource's lastSyncTime advances and its
+  latest mover status is Successful, and the next host health sample no
+  longer lists `plex/pms-config-plex-0`.
+- Rollback: restore the 2Gi request. The mover then waits for metal1 to have
+  2Gi unrequested, as before.

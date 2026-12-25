@@ -150,15 +150,16 @@ backups:
                   app.kubernetes.io/name: plex
               topologyKey: kubernetes.io/hostname
       # The established Plex repository needs substantial memory while Restic
-      # builds its metadata index. Keep a workload-specific ceiling so it can
-      # complete without making other backup movers unbounded.
+      # builds its metadata index; the 6Gi limit stays for the 14-day prune
+      # and a cold cache, neither measured since metrics began. A Direct mover
+      # is pinned to Plex's node, so the request must fit there: at 2Gi its
+      # 2026-12-25 run sat Pending on metal1 (1952Mi unrequested). Its 18 runs
+      # on 2026-12-19..24 peaked at 295 MiB working set. Above its request it
+      # is evicted before Plex under memory pressure.
       moverResources:
         requests:
           cpu: 250m
-          # Reserved below the working set so the mover schedules on the
-          # 10 GiB nodes; the 6Gi limit still bounds it. Restore 3Gi after
-          # the RAM upgrade.
-          memory: 2Gi
+          memory: 512Mi
         limits:
           cpu: "1"
           memory: 6Gi
