@@ -949,6 +949,8 @@ and regenerates GRUB.
     metal3 copy at 43% and set the limit back to 0. metal3 logged 14 slow
     requests at 03:23 and almost none after, and every node stayed Ready.
     Frigate is back on its single metal2 copy.
+  - 14:30: Frigate's volume set from two replicas to one, on metal2, until
+    metal1's drive is replaced. Its only copy stayed; nothing was deleted.
   - Not changed: node scheduling and k3s. The k3s restarts that apply the
     merged image thresholds stay on hold until metal1 is quiet.
 - Quiet window: every VolSync backup copy lands on metal1 (see [how Longhorn
@@ -960,11 +962,20 @@ and regenerates GRUB.
   running, so 30 quiet minutes were not reachable before about 05:03. Each
   spike ended within three minutes and every node stayed Ready, so rebuilds
   resumed after the 02:02 copies finished, under the stop rule above.
-- Next bounded action: decide whether Frigate runs on one copy until the
-  drive swap or retries the metal3 copy in a quiet window. While Frigate's
-  volume still asks for two copies, a longhorn-manager restart or any change
-  to the `longhorn-default-setting` ConfigMap sets the limit back to 1 and
-  restarts the copy onto metal3 with nothing watching it.
+- Overnight, with rebuilds paused: the 06:02 backup copy on metal1 stalled
+  it again. metal1's k3s lost its leader lease at 06:04:14 and was back at
+  06:08:17, and copies of 13 volumes on metal1 failed between 06:05 and 06:08.
+  metal2's k3s lost its lease during the 08:47 copy and restarted at 08:49.
+  From 13:25 to 13:29 metal2's etcd logged 105-257 slow requests a minute,
+  and 16 VolSync cache volumes lost a copy. Longhorn deleted each failed copy
+  after the 30-minute stale-replica timeout, because the pause kept it from
+  reusing any. At 14:30, 33 volumes ran on one copy, 32 of them on metal3:
+  six live app configs backed up between 09:03 and 10:33, 20 VolSync caches
+  and four old claims no pod mounts. Together they hold 7.6 GiB.
+- Next bounded action: rebuild the 33 small copies with the stop rule, or
+  keep rebuilds paused until the drive swap with the limit of 0 in Git.
+  Frigate and Prometheus are on one copy by choice and no longer need a
+  rebuild.
 - Until metal1's NVMe is replaced:
   - Replace metal1's NVMe first (ADR 0001). No placement keeps a two-copy
     volume off both P300 drives that stall, and metal1's now stalls at normal
@@ -992,5 +1003,6 @@ and regenerates GRUB.
   recovery guide or a longhorn-manager restart. After metal1's NVMe is
   replaced, follow [Frigate's copies stay off
   metal1](../longhorn-rebuild-recovery.md#frigates-copies-stay-off-metal1) to
-  remove the selector, the tags and the 120% limit. None of these moves or
+  remove the selector, the tags and the 120% limit, then give Frigate and
+  Prometheus their second copies on the new drive. None of these moves or
   deletes data.

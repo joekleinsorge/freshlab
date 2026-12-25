@@ -110,6 +110,13 @@ after a round of copies finishes, and stop the rebuild as below if a voter
 goes NotReady or any voter logs over 100 slow requests a minute for five
 minutes in a row.
 
+A long pause costs copies. Longhorn deletes a failed copy that has not been
+reused within the volume's `staleReplicaTimeout`, 30 minutes on these
+volumes, and a pause keeps it from reusing any. During the 2026-12-25 pause,
+brief stalls failed copies of 33 small volumes, and Longhorn deleted every one
+of them, leaving each volume on a single copy. Resume within half an hour of
+a stall that fails copies, or expect each to need a full rebuild later.
+
 The pause is a live change on purpose; Git keeps `1`. A longhorn-manager
 pod re-reads the `longhorn-default-setting` ConfigMap when it starts or the
 ConfigMap changes, and then writes `1` back. A manager restart during the
@@ -129,9 +136,11 @@ every failed copy on that disk rebuilds in full on the other nodes.
 ## Frigate's copies stay off metal1
 
 Until metal1's NVMe is replaced (ADR 0001), Frigate's recordings volume
-`frigate-media-interim-replicated` keeps its copies on metal2 and metal3.
+`frigate-media-interim-replicated` may keep copies only on metal2 and metal3.
 Frigate writes nearly all of the cluster's Longhorn data, and a single
-rebuild of its copy onto metal1 brought back the stall (NODE-008).
+rebuild of its copy onto metal1 brought back the stall (NODE-008). Since
+2026-12-25 it runs on one copy, on metal2, with `numberOfReplicas: 1`,
+because its second copy also stalled metal3 (below).
 
 - Git tags the metal2 and metal3 Longhorn nodes `frigate-copy` through
   `storageNodes` in `system/longhorn/values.yaml`.
@@ -170,7 +179,9 @@ requests a minute until the copy was deleted at 43%. Longhorn 1.13.1's
 rebuild cannot be slowed. Keep rebuilds of tens of GiB off every P300 voter
 until Longhorn has its own drives.
 
-After the drive swap, remove the selector first
+After the drive swap, remove Frigate's selector first
 (`-p '{"spec":{"nodeSelector":[]}}'`), then the tags, then return the
-percentage to 100, and give Prometheus its second copy again. None of these steps moves or deletes a copy; they only
-change where Longhorn may place the next one.
+percentage to 100. Then set `numberOfReplicas` back to 2 on Frigate's and
+Prometheus's volumes, one at a time, so each second copy builds on the new
+drive. None of these steps moves or deletes a copy; they only change where
+Longhorn may place the next one and how many it keeps.
