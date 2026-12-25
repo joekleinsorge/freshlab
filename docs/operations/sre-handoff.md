@@ -831,9 +831,26 @@ and regenerates GRUB.
 - Disk: the mover on metal1 reads Plex's claim from its replicas on metal2
   and metal3 and writes its cache to a replica on metal3, so it adds no
   Longhorn writes to metal1's NVMe.
-- Verify after reconciliation: VolSync replaces the Pending Job, the mover
-  runs on metal1, the ReplicationSource's lastSyncTime advances and its
-  latest mover status is Successful, and the next host health sample no
-  longer lists `plex/pms-config-plex-0`.
+- Verified after reconciliation, 14:52-15:20: Argo CD applied the change
+  at 14:52:45 and VolSync replaced the Pending Job at once; the new mover
+  was scheduled on metal1 beside plex-0. It could not attach its cache
+  volume for about 22 minutes: Longhorn's offline replica rebuilding held
+  that degraded one-replica volume attached on metal3 while the rebuild
+  limit is 0. At 15:15:46, once the 14-day prune came due, VolSync
+  recreated the Job; the cache volume then detached from metal3 and
+  attached to metal1 at 15:16:45.
+- The run succeeded at 15:19:11: restic saved snapshot `efa238a0` (62,671
+  files, 11.4 GiB processed, 37.9 MiB stored) and pruned the repository.
+  Its peak working set was 383 MiB, under the 512Mi request, and metal1's
+  MemAvailable stayed above 4.66 GiB. Slow etcd applies peaked at 22 a
+  minute on metal1, 15 on metal2 and 4 on metal3 during the run, which
+  overlapped `sonarr-config`'s 15:17 Snapshot backup; all three voters
+  stayed Ready.
+- The 15:20:23 host health sample no longer lists `plex/pms-config-plex-0`.
+  It still fails on degraded and one-replica volumes, including this
+  mover's cache, and on two snapshots with no engine record.
+- After each run Longhorn's offline rebuilding re-attaches the degraded
+  cache volume, now to metal1. A later run on another node can wait for
+  it the same way until the cache has a second replica.
 - Rollback: restore the 2Gi request. The mover then waits for metal1 to have
   2Gi unrequested, as before.
