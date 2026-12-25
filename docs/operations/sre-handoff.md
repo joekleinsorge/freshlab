@@ -953,15 +953,17 @@ and regenerates GRUB.
     metal1's drive is replaced. Its only copy stayed; nothing was deleted.
   - Not changed: node scheduling and k3s. The k3s restarts that apply the
     merged image thresholds stay on hold until metal1 is quiet.
-- Quiet window: every VolSync backup copy lands on metal1 (see [how Longhorn
-  picks metal1](../longhorn-rebuild-recovery.md#frigates-copies-stay-off-metal1))
-  and pushes slow etcd requests to 220-480 a minute on all three voters for
-  about two minutes: frigate-config at 01:07, five restore-drill claims at
-  01:12-01:13 and hermes-data at 01:47. Copies run every 15 minutes until
+- Quiet window: until 14:41, every VolSync backup copy landed on metal1 and
+  pushed slow etcd requests to 220-480 a minute on all three voters for about
+  two minutes: frigate-config at 01:07, five restore-drill claims at
+  01:12-01:13 and hermes-data at 01:47. Copies ran every 15 minutes until
   04:32, and metal2 also logged 42 and 45 slow requests in minutes with no copy
   running, so 30 quiet minutes were not reachable before about 05:03. Each
   spike ended within three minutes and every node stayed Ready, so rebuilds
-  resumed after the 02:02 copies finished, under the stop rule above.
+  resumed after the 02:02 copies finished, under the stop rule above. Since
+  14:41 the copies require the `volsync-copy` tag and go to metal2 and metal3
+  (see [VolSync backup copies placed on
+  metal1](#volsync-backup-copies-placed-on-metal1-2026-12-25-utc)).
 - Overnight, with rebuilds paused: the 06:02 backup copy on metal1 stalled
   it again. metal1's k3s lost its leader lease at 06:04:14 and was back at
   06:08:17, and copies of 13 volumes on metal1 failed between 06:05 and 06:08.

@@ -103,12 +103,13 @@ With `0`, Longhorn starts no new rebuild, eviction or data-locality move.
 Rebuilds already running finish, and auto-salvage still recovers a faulted
 volume from its last good copy. Degraded volumes stay on one copy until the
 pause ends, so keep it short. Resume with `"1"` once all three voters have
-been Ready for 30 minutes with no minute over 30 slow etcd requests. VolSync
-backup copies every 15 minutes can keep that from happening for hours, since
-each one spikes slow requests for about two minutes. In that case resume just
-after a round of copies finishes, and stop the rebuild as below if a voter
-goes NotReady or any voter logs over 100 slow requests a minute for five
-minutes in a row.
+been Ready for 30 minutes with no minute over 30 slow etcd requests. On
+2026-12-25, VolSync backup copies every 15 minutes kept that from happening
+for hours, since each one landed on metal1 and spiked slow requests for about
+two minutes; copies now go to metal2 and metal3. If the quiet line still
+cannot be reached, resume just after a round of copies finishes, and stop the
+rebuild as below if a voter goes NotReady or any voter logs over 100 slow
+requests a minute for five minutes in a row.
 
 A long pause costs copies. Longhorn deletes a failed copy that has not been
 reused within the volume's `staleReplicaTimeout`, 30 minutes on these
