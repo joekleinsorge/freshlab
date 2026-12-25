@@ -793,6 +793,18 @@ and regenerates GRUB.
   At 100% over-provisioning only metal2 would take copies, with 90 GiB room.
 - After reconciliation, confirm each new `volsync-*-src` volume's replica is
   on metal2 or metal3 and slow etcd requests stay low during the copy.
+- Verified after reconciliation, 14:41-15:34: Argo CD recreated the class
+  with the selector at 14:41:00 and tagged metal2 and metal3 by 14:41:36,
+  with `frigate-copy` kept; longhorn-manager did not restart and no Longhorn
+  setting changed. The next four copies each got their one replica off
+  metal1: `romm-config-recovery-pvc` at 14:47 on metal3, then
+  `radarr-config` (15:02), `sonarr-config` (15:17) and `prowlarr-config`
+  (15:32) on metal2. Each read healthy and was deleted within three minutes.
+  Slow etcd requests stayed at 34 a minute or less on every voter during
+  them, except 69 on metal2 for the one minute of the radarr copy, and every
+  node stayed Ready. The 14:47 `openfi-data` copy, still on its two-replica
+  class, placed replicas on metal1 and metal2; metal2 logged 108-210 slow
+  requests a minute during it.
 - Copies on metal2 and metal3 were quiet before: the 22:17 and 22:32
   (2026-12-24) copies on those nodes left them at 0-32 slow etcd requests a
   minute. The largest Snapshot copy holds about 4 GiB of data.
