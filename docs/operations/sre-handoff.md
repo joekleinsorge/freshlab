@@ -935,15 +935,27 @@ and regenerates GRUB.
     its 22 GiB second copy onto metal1. Its failed metal1 copy was left in
     place. Metrics history now depends on metal3's drive alone, and Prometheus
     stops if metal3 is NotReady for five minutes.
+  - 03:09: rebuild limit set back to 1 without a 30-minute quiet window (see
+    below). Longhorn first coalesced snapshots on metal2's copy, then began
+    Frigate's second copy on metal3. A watcher checked every 30 seconds and
+    would have deleted the rebuilding metal3 copy and set the limit back to 0
+    if a voter went NotReady or any voter logged over 100 slow etcd requests a
+    minute for five minutes in a row.
   - Not changed: node scheduling and k3s. The k3s restarts that apply the
     merged image thresholds stay on hold until metal1 is quiet.
-- Quiet window: the frigate-config backup copy at 01:07 and five restore-drill
-  claims at 01:12-01:13 each landed on metal1 and pushed slow etcd requests
-  to 220-400 a minute on all three voters for two minutes.
-- Next bounded action: when all three voters have been Ready for 30 minutes
-  with no minute over 30 slow etcd requests and metal3 is under 70 °C, set the
-  rebuild limit back to 1. Frigate's second copy then builds on metal3 (about
-  75 GiB). Stop it by deleting the rebuilding copy if a voter goes NotReady.
+- Quiet window: every VolSync backup copy lands on metal1 (see [how Longhorn
+  picks metal1](../longhorn-rebuild-recovery.md#frigates-copies-stay-off-metal1))
+  and pushes slow etcd requests to 220-480 a minute on all three voters for
+  about two minutes: frigate-config at 01:07, five restore-drill claims at
+  01:12-01:13 and hermes-data at 01:47. Copies run every 15 minutes until
+  04:32, and metal2 also logged 42 and 45 slow requests in minutes with no copy
+  running, so 30 quiet minutes were not reachable before about 05:03. Each
+  spike ended within three minutes and every node stayed Ready, so rebuilds
+  resumed after the 02:02 copies finished, under the stop rule above.
+- Next bounded action: when Frigate's metal3 copy reads healthy, confirm the
+  volume shows two running copies, on metal2 and metal3. If the watcher
+  stopped the rebuild instead, leave the limit at 0 and resume only in a quiet
+  gap.
 - Until metal1's NVMe is replaced:
   - Replace metal1's NVMe first (ADR 0001). No placement keeps a two-copy
     volume off both P300 drives that stall, and metal1's now stalls at normal

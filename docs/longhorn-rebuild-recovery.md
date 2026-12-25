@@ -103,7 +103,12 @@ With `0`, Longhorn starts no new rebuild, eviction or data-locality move.
 Rebuilds already running finish, and auto-salvage still recovers a faulted
 volume from its last good copy. Degraded volumes stay on one copy until the
 pause ends, so keep it short. Resume with `"1"` once all three voters have
-been Ready for 30 minutes with no minute over 30 slow etcd requests.
+been Ready for 30 minutes with no minute over 30 slow etcd requests. VolSync
+backup copies every 15 minutes can keep that from happening for hours, since
+each one spikes slow requests for about two minutes. In that case resume just
+after a round of copies finishes, and stop the rebuild as below if a voter
+goes NotReady or any voter logs over 100 slow requests a minute for five
+minutes in a row.
 
 The pause is a live change on purpose; Git keeps `1`. A longhorn-manager
 pod re-reads the `longhorn-default-setting` ConfigMap when it starts or the
