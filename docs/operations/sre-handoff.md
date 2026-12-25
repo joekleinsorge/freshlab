@@ -922,8 +922,9 @@ and regenerates GRUB.
     [Longhorn replica rebuild recovery](../longhorn-rebuild-recovery.md#pause-rebuilds-during-a-stall-cascade).
   - Keep Frigate's second copy off metal1. Frigate's recordings are nearly
     all Longhorn write traffic; in every 3-minute sample from 22:30 to 23:36
-    the sum over all volumes matched Frigate's to within 0.1 MB/s. Its media
-    backup last succeeded on 2026-12-12.
+    the sum over all volumes matched Frigate's to within 0.1 MB/s. Its
+    current claim has no backup: the `frigate-media` source stays paused on
+    the retired restore claim, last run 2026-12-13 02:43 UTC.
   - Do not make metal1's Longhorn node unschedulable. Longhorn reuses a
     failed copy only on a disk that allows scheduling, so all 48 metal1 copies
     (323 GiB scheduled) would rebuild in full onto metal2 and metal3, which
