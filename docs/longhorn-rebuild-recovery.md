@@ -116,6 +116,10 @@ volumes, and a pause keeps it from reusing any. During the 2026-12-25 pause,
 brief stalls failed copies of 33 small volumes, and Longhorn deleted every one
 of them, leaving each volume on a single copy. Resume within half an hour of
 a stall that fails copies, or expect each to need a full rebuild later.
+A pause also delays backups: with `offline-replica-rebuilding` on, Longhorn
+keeps each degraded detached volume attached on one node to rebuild it, and
+a VolSync mover on another node waits for that attachment. Plex's backup
+mover waited about 22 minutes for its one-copy cache volume this way.
 
 The pause is a live change on purpose; Git keeps `1`. A longhorn-manager
 pod re-reads the `longhorn-default-setting` ConfigMap when it starts or the
