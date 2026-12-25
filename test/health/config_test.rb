@@ -661,4 +661,19 @@ end
           term["topologyKey"] == "kubernetes.io/hostname" && !selector.empty? && selector <= pod_labels
         end, "#{namespace}/#{pvc} mover must require the node of the #{workload.dig("metadata", "name")} pods")
 end
+# Longhorn placed each single copy on the disk with the most unscheduled
+# space, which was metal1's, and the copy writes stalled etcd on every voter
+# (2026-12-25).  The class must require a tag that only metal2 and metal3 carry.
+clone_selector = volsync_classes.fetch("longhorn-volsync-clone").dig("parameters", "nodeSelector").to_s.split(",")
+copy_nodes = longhorn.select { |d| d["kind"] == "Node" && (clone_selector - d.dig("spec", "tags").to_a).empty? }
+                     .map { |d| d.dig("metadata", "name") }.sort
+check(!clone_selector.empty? && copy_nodes == %w[metal2 metal3],
+      "longhorn-volsync-clone must select Longhorn node tags carried by metal2 and metal3 only, " \
+      "found selector #{clone_selector} on #{copy_nodes}")
+# Frigate's recordings volume selects frigate-copy on the live Longhorn volume.
+# Argo CD applies a node's tag list whole, so the tag must stay in Git.
+frigate_copy_nodes = longhorn.select { |d| d["kind"] == "Node" && d.dig("spec", "tags").to_a.include?("frigate-copy") }
+                             .map { |d| d.dig("metadata", "name") }.sort
+check(frigate_copy_nodes == %w[metal2 metal3],
+      "metal2 and metal3 must keep the frigate-copy Longhorn tag, found it on #{frigate_copy_nodes}")
 puts "VolSync backup copy checks passed."

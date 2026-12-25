@@ -13,7 +13,16 @@ point-in-time copy. The temporary claim uses `longhorn-volsync-clone`, a
 one-replica class with reclaim policy `Delete`, so Longhorn writes each copy
 once. With the source's two-replica class it then rebuilt the whole copy onto a
 second node, and when that rebuild landed on metal1 the writes stalled etcd and
-the node went NotReady (2026-12-24). The single copy can still land on metal1.
+the node went NotReady (2026-12-24). Until metal1's NVMe is replaced the class
+also requires the Longhorn node tag `volsync-copy`, which only metal2 and metal3
+carry (`system/longhorn` `storageNodes`). Without it Longhorn put every single
+copy on metal1, the only disk with unscheduled space, and the copies measured
+there pushed etcd's slow requests to 300-480 a minute on all three voters
+(2026-12-25). A copy's claim size must fit under Longhorn's over-provisioning
+limit on metal2 or metal3: `storageMaximum` minus `storageReserved`, times the
+`storage-over-provisioning-percentage` setting, minus `storageScheduled`, read
+from `kubectl -n longhorn get nodes.longhorn.io -o yaml`. A copy that fits
+neither stays unscheduled and its backup waits, rather than writing to metal1.
 
 Plex (`pms-config-plex-0`) and Jellyfin (`jellyfin-config`) configuration use
 `copyMethod: Direct`: the mover runs on the app's node and reads the live claim,
@@ -132,10 +141,11 @@ scheduled yet.
      -p mover-user=911 -p mover-group=911 --watch
    ```
 
-3. The restore writes the whole claim (about 12 GiB for Plex) once. Until
-   metal1's NVMe is replaced, check which node holds the drill volume's
-   replica as soon as the claim binds. If it is metal1, stop the workflow,
-   delete the claim and try again. Stop the drill if a voter goes NotReady.
+3. The restore writes the whole claim (about 12 GiB for Plex) once. The
+   class keeps the drill volume's replica on metal2 or metal3; check its node
+   as soon as the claim binds, and stop the workflow if it is anywhere else.
+   If the replica stays unscheduled, neither node has room for the claim's
+   size. Stop the drill if a voter goes NotReady.
 4. Mount only the restored claim, read-only, in a temporary pod with no
    network. For Plex, run `PRAGMA integrity_check` with the image's
    `Plex SQLite` on `com.plexapp.plugins.library.db` and
