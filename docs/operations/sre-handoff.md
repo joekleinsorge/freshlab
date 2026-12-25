@@ -941,6 +941,14 @@ and regenerates GRUB.
     would have deleted the rebuilding metal3 copy and set the limit back to 0
     if a voter went NotReady or any voter logged over 100 slow etcd requests a
     minute for five minutes in a row.
+  - 03:22: the stop rule fired. The copy had reached 31% (about 24 GiB) in
+    four minutes at about 100 MB/s, then slowed by half while metal3's drive
+    heated from 57 to 78 °C. etcd on metal3 logged 205, 221, 542, 569 and 287
+    slow requests a minute from 03:17 to 03:21; metal1 and metal2 were back
+    under 10 from 03:19, after the 03:17 backup copy. The watcher deleted the
+    metal3 copy at 43% and set the limit back to 0. metal3 logged 14 slow
+    requests at 03:23 and almost none after, and every node stayed Ready.
+    Frigate is back on its single metal2 copy.
   - Not changed: node scheduling and k3s. The k3s restarts that apply the
     merged image thresholds stay on hold until metal1 is quiet.
 - Quiet window: every VolSync backup copy lands on metal1 (see [how Longhorn
@@ -952,16 +960,20 @@ and regenerates GRUB.
   running, so 30 quiet minutes were not reachable before about 05:03. Each
   spike ended within three minutes and every node stayed Ready, so rebuilds
   resumed after the 02:02 copies finished, under the stop rule above.
-- Next bounded action: when Frigate's metal3 copy reads healthy, confirm the
-  volume shows two running copies, on metal2 and metal3. If the watcher
-  stopped the rebuild instead, leave the limit at 0 and resume only in a quiet
-  gap.
+- Next bounded action: decide whether Frigate runs on one copy until the
+  drive swap or retries the metal3 copy in a quiet window. While Frigate's
+  volume still asks for two copies, a longhorn-manager restart or any change
+  to the `longhorn-default-setting` ConfigMap sets the limit back to 1 and
+  restarts the copy onto metal3 with nothing watching it.
 - Until metal1's NVMe is replaced:
   - Replace metal1's NVMe first (ADR 0001). No placement keeps a two-copy
     volume off both P300 drives that stall, and metal1's now stalls at normal
     load.
   - During a cascade, pause rebuilds as in [Longhorn replica rebuild
     recovery](../longhorn-rebuild-recovery.md#pause-rebuilds-during-a-stall-cascade).
+  - Do not rebuild a copy of tens of GiB onto any P300 voter. metal3's drive
+    also stalled etcd after about 24 GiB of Frigate's copy, and Longhorn
+    1.13.1 cannot slow a V1 rebuild.
   - Keep Frigate's copies off metal1 with the `frigate-copy` tag and selector.
     Frigate's recordings are nearly all Longhorn write traffic; in every
     3-minute sample from 22:30 to 23:36 the sum over all volumes matched

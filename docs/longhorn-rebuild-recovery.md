@@ -160,6 +160,16 @@ Prometheus's volume runs on one copy, on metal3, for the same reason: its
 second copy would have rebuilt onto metal1. Set its `numberOfReplicas` back
 to 2 after the drive swap.
 
+A large copy can stall any P300, not only metal1's. On 2026-12-25 Frigate's
+77 GiB copy onto metal3 wrote at about 100 MB/s with sub-millisecond waits
+for four minutes, reaching about 24 GiB. Then the copy slowed by half, the
+drive heated from 57 to 78 °C, and etcd on metal3 logged 220-570 slow
+requests a minute until the copy was deleted at 43%. Longhorn 1.13.1's
+`replica-rebuilding-bandwidth-limit` and the volume's
+`replicaRebuildingBandwidthLimit` apply only to the V2 data engine, so a V1
+rebuild cannot be slowed. Keep rebuilds of tens of GiB off every P300 voter
+until Longhorn has its own drives.
+
 After the drive swap, remove the selector first
 (`-p '{"spec":{"nodeSelector":[]}}'`), then the tags, then return the
 percentage to 100, and give Prometheus its second copy again. None of these steps moves or deletes a copy; they only
