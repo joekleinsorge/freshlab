@@ -126,7 +126,7 @@ python3 scripts/run-restore-drill.py --application immich
 ```
 
 Run a relevant drill after storage, backup, or database changes. Each drill
-restores into a 50 GiB claim on `longhorn-volsync-clone`, the one-replica class
+restores into a 10 GiB claim on `longhorn-volsync-clone`, the one-replica class
 the backup copies use, so its one replica lands on metal2 or metal3 and Longhorn
 deletes the volume with the claim. Every restore's `ReplicationDestination`,
 the drills' and `freshlab-volsync-restore`'s, puts its 1 GiB restic cache on the
@@ -136,8 +136,10 @@ class, and the Plex drill's cache got a replica on metal1 (2026-12-26). The
 claim must fit under the over-provisioning limit on metal2 or metal3, as for
 the backup copies above. One that fits neither stays unscheduled, and the drill
 fails at its 90-minute deadline instead of writing to metal1. The backups of
-2026-12-26 held about 50 MiB for Paperless and 1.9 GiB for Immich's database,
-so a drill writes little.
+2026-12-26 held about 50 MiB for Paperless and 1.9 GiB for Immich's database.
+The drill claim only needs to hold the restored data, not the full source PVC;
+10 GiB gives those restores room while reducing the space needed for placement.
+A restore that grows beyond the claim's capacity will fail.
 
 ### Plex and Jellyfin drill (manual)
 

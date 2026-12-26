@@ -14,7 +14,7 @@ restoreDrills:
     namespace: paperless
     schedule: "17 14 2 * *"
     sourcePVC: paperless-data
-    capacity: 50Gi
+    capacity: 10Gi
     uid: 1000
     gid: 1000
     memory: 512Mi
@@ -25,7 +25,7 @@ restoreDrills:
     namespace: immich
     schedule: "17 14 3 * *"
     sourcePVC: immich-postgres-data-v18
-    capacity: 50Gi
+    capacity: 10Gi
     uid: 26
     gid: 999
     memory: 2Gi
