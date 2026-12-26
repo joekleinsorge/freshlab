@@ -73,3 +73,126 @@ be healthy and the surplus copy to be gone, and set the field back to
 NVMe temperature on the receiving node. Stop at once if a voter goes NotReady.
 This is a temporary recovery operation; Git keeps the global setting
 disabled.
+
+## Pause rebuilds during a stall cascade
+
+On 2026-12-24 a stall on metal1 spread to metal2 through Longhorn
+(NODE-008 in the [hardware log](hardware-and-cluster-issues.md)). Two
+behaviours carry a stall from one voter to the next:
+
+- Longhorn creates its instance-manager pods itself, so they carry the
+  Kubernetes default 300-second tolerations for `node.kubernetes.io/unreachable`
+  and `node.kubernetes.io/not-ready`. DaemonSet pods tolerate these taints
+  indefinitely; instance managers do not. A voter that stays NotReady for
+  five minutes loses its instance manager to the taint manager, and every
+  replica and engine on it stops. Pods whose volumes are attached there get
+  I/O errors.
+- A volume that has been degraded for longer than the 600-second
+  replenishment wait gets a new, full copy on another node if its old copy
+  cannot be reused at that moment. That copy writes onto another P300 NVMe
+  that shares its disk with etcd, and that voter can stall in turn.
+
+To stop the next round, pause new rebuilds:
+
+```sh
+kubectl -n longhorn patch settings.longhorn.io concurrent-replica-rebuild-per-node-limit \
+  --type merge -p '{"value":"0"}'
+```
+
+With `0`, Longhorn starts no new rebuild, eviction or data-locality move.
+Rebuilds already running finish, and auto-salvage still recovers a faulted
+volume from its last good copy. Degraded volumes stay on one copy until the
+pause ends, so keep it short. Resume with `"1"` once all three voters have
+been Ready for 30 minutes with no minute over 30 slow etcd requests. On
+2026-12-25, VolSync backup copies every 15 minutes kept that from happening
+for hours, since each one landed on metal1 and spiked slow requests for about
+two minutes; copies now go to metal2 and metal3. If the quiet line still
+cannot be reached, resume just after a round of copies finishes, and stop the
+rebuild as below if a voter goes NotReady or any voter logs over 100 slow
+requests a minute for five minutes in a row.
+
+A long pause costs copies. Longhorn deletes a failed copy that has not been
+reused within the volume's `staleReplicaTimeout`, 30 minutes on these
+volumes, and a pause keeps it from reusing any. During the 2026-12-25 pause,
+brief stalls failed copies of 33 small volumes, and Longhorn deleted every one
+of them, leaving each volume on a single copy. Resume within half an hour of
+a stall that fails copies, or expect each to need a full rebuild later.
+Small rebuilds are safe enough to resume under the stop rule: those 33
+copies, 7.6 GiB together, rebuilt onto metal1 in 23 minutes with no voter
+over 100 slow requests for more than three minutes in a row.
+A pause also delays backups: with `offline-replica-rebuilding` on, Longhorn
+keeps each degraded detached volume attached on one node to rebuild it, and
+a VolSync mover on another node waits for that attachment. Plex's backup
+mover waited about 22 minutes for its one-copy cache volume this way.
+
+The pause is a live change on purpose; Git keeps `1`. A longhorn-manager
+pod re-reads the `longhorn-default-setting` ConfigMap when it starts or the
+ConfigMap changes, and then writes `1` back. A manager restart during the
+pause therefore resumes rebuilds at one per node.
+
+A pause does not stop a rebuild that is already running. To stop one, find
+the volume's replica in write-only (`WO`) mode in its engine's
+`status.replicaModeMap` and delete that replica. The volume keeps serving
+from its read-write copy, and the pause keeps Longhorn from starting another
+rebuild. On 2026-12-25 this ended a Frigate rebuild onto metal1 that held the
+drive 97% busy; a minute later it was 12% busy.
+
+Making a node or disk unschedulable is not a quick way to keep rebuilds off
+it. Longhorn reuses a failed copy only on a disk that allows scheduling, so
+every failed copy on that disk rebuilds in full on the other nodes.
+
+## Frigate's copies stay off metal1
+
+Until metal1's NVMe is replaced (ADR 0001), Frigate's recordings volume
+`frigate-media-interim-replicated` may keep copies only on metal2 and metal3.
+Frigate writes nearly all of the cluster's Longhorn data, and a single
+rebuild of its copy onto metal1 brought back the stall (NODE-008). Since
+2026-12-25 it runs on one copy, on metal2, with `numberOfReplicas: 1`,
+because its second copy also stalled metal3 (below).
+
+- Git tags the metal2 and metal3 Longhorn nodes `frigate-copy` through
+  `storageNodes` in `system/longhorn/values.yaml`.
+- The Longhorn volume carries `spec.nodeSelector: [frigate-copy]`. Longhorn
+  creates volumes from claims, so Git cannot render this field. A volume
+  recreated from the claim loses it; set it again with:
+
+  ```sh
+  kubectl -n longhorn patch volumes.longhorn.io <volume> --type merge \
+    -p '{"spec":{"nodeSelector":["frigate-copy"]}}'
+  ```
+
+- `storageOverProvisioningPercentage` is 120 so the 110 GiB claim fits on
+  metal3, which had 56 GiB of scheduling room at 100. VolSync backup copies,
+  which also stay on metal2 and metal3, need that room too. Git and the live
+  setting must agree: a longhorn-manager restart writes the Git value back.
+
+The selector matters because of how Longhorn 1.13.1 chooses between nodes.
+It first keeps the disks that pass the over-provisioning and free-space
+checks. If more than one remains, it ranks them by available space minus
+reserved minus scheduled, and skips any whose result is smaller than the
+replica. On 2026-12-25 that result was 128 GiB on metal1 and below zero on
+metal2 and metal3, so every new copy with a choice went to metal1. Frigate's
+selector, with hard anti-affinity against its existing copy, leaves a single
+candidate, and Longhorn uses it without ranking.
+
+Prometheus's volume runs on one copy, on metal3, for the same reason: its
+second copy would have rebuilt onto metal1. Set its `numberOfReplicas` back
+to 2 after the drive swap.
+
+A large copy can stall any P300, not only metal1's. On 2026-12-25 Frigate's
+77 GiB copy onto metal3 wrote at about 100 MB/s with sub-millisecond waits
+for four minutes, reaching about 24 GiB. Then the copy slowed by half, the
+drive heated from 57 to 78 °C, and etcd on metal3 logged 220-570 slow
+requests a minute until the copy was deleted at 43%. Longhorn 1.13.1's
+`replica-rebuilding-bandwidth-limit` and the volume's
+`replicaRebuildingBandwidthLimit` apply only to the V2 data engine, so a V1
+rebuild cannot be slowed. Keep rebuilds of tens of GiB off every P300 voter
+until Longhorn has its own drives.
+
+After the drive swap, remove Frigate's selector first
+(`-p '{"spec":{"nodeSelector":[]}}'`), then the `frigate-copy` tag. Drop
+the `volsync-copy` requirement from the clone class and then that tag, so
+backup copies may use metal1 again, before returning the percentage to 100.
+Then set `numberOfReplicas` back to 2 on Frigate's and Prometheus's volumes,
+one at a time, so each second copy builds on the new drive. None of these steps moves or deletes a copy; they only change where
+Longhorn may place the next one and how many it keeps.
