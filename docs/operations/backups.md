@@ -122,11 +122,13 @@ python3 scripts/run-restore-drill.py --application immich
 Run a relevant drill after storage, backup, or database changes. Additional clones
 need free Longhorn capacity: Paperless and Immich each request 50 GiB, with the StorageClass's replica overhead.
 
-### Plex and Jellyfin drill (manual, planned)
+### Plex and Jellyfin drill (manual)
 
-Run this once after the first Direct backup of each source succeeds, to show
-that a backup of the live claim restores to a usable database. It is not
-scheduled yet.
+Run this after a storage, backup or database change to Plex or Jellyfin
+configuration, to show that a backup of the live claim restores to a usable
+database. It is not scheduled. The
+[first run](sre-handoff.md#plex-and-jellyfin-restore-drill-2026-12-26-utc)
+restored both Direct backups.
 
 1. Pick a quiet window: all voters Ready, no Longhorn rebuild, no other backup
    running, and not the first three minutes of an odd UTC hour, when
@@ -143,21 +145,33 @@ scheduled yet.
      -p mover-user=911 -p mover-group=911 --watch
    ```
 
+   Without the `argo` CLI, create a `Workflow` in `argocd` whose
+   `workflowTemplateRef` names `freshlab-volsync-restore` with
+   `clusterScope: true`, and pass the same parameters.
 3. The restore writes the whole claim (about 12 GiB for Plex) once. The
    class keeps the drill volume's replica on metal2 or metal3; check its node
    as soon as the claim binds, and stop the workflow if it is anywhere else.
    If the replica stays unscheduled, neither node has room for the claim's
-   size. Stop the drill if a voter goes NotReady.
-4. Mount only the restored claim, read-only, in a temporary pod with no
-   network. For Plex, run `PRAGMA integrity_check` with the image's
-   `Plex SQLite` on `com.plexapp.plugins.library.db` and
-   `com.plexapp.plugins.library.blobs.db` under `Plug-in Support/Databases`.
-   If the live files fail, check that the newest dated copy beside them
-   passes; that copy is the recovery point. For Jellyfin, check
-   `data/jellyfin.db` the same way.
-5. Delete the `ReplicationDestination` and the drill claim; the class deletes
-   the Longhorn volume. Leave the original claims untouched. Record the
-   result and the backup it came from in the SRE handoff.
+   size. Stop the drill if a voter goes NotReady. Also stop it if a voter's
+   `freshlab_etcd_slow_wal_fsync_events` or NVMe temperature in Prometheus
+   climbs well past its level before the drill; the first run stopped at 20
+   events or 70 °C on two readings in a row.
+4. Mount only the restored claim, read-only, in a temporary pod with no API
+   token. A temporary NetworkPolicy that selects only that pod and allows no
+   ingress or egress gives it no network. The claim is read-only, so copy
+   each database with its `-wal` file, but not `-shm`, to the pod's scratch
+   space and check the copy; opening it replays the WAL as the app would on
+   first start. For Plex, run `PRAGMA integrity_check` with `Plex SQLite`
+   from Plex's own image, as user 911, on `com.plexapp.plugins.library.db`
+   and `com.plexapp.plugins.library.blobs.db` under
+   `Plug-in Support/Databases`. If the live files fail, check that the
+   newest dated copy beside them passes; that copy is the recovery point.
+   For Jellyfin, check `data/jellyfin.db` the same way with Python's
+   `sqlite3` module, as user 1000.
+5. Delete the `ReplicationDestination`, the pod, the network policy and the
+   drill claim; the class deletes the Longhorn volume. Leave the original
+   claims untouched. Record the result and the backup it came from in the
+   SRE handoff.
 
 Important PVCs, required replicas, and maximum backup ages are declared in
 `reliability-policy.json`. `scripts/check-cluster-state.py` detects missing,

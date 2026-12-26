@@ -739,8 +739,8 @@ and regenerates GRUB.
   bit, so the kubelet does not relabel them.
 - Plex's scheduled "Backup database" task is on (defaults in
   `Preferences.xml`); dated copies exist for Dec 15, 18, 21 and 24. Jellyfin
-  has no equivalent. The restore drill for both is planned in
-  [backups](backups.md#plex-and-jellyfin-drill-manual-planned).
+  has no equivalent. The restore drill for both is described in
+  [backups](backups.md#plex-and-jellyfin-drill-manual).
 - Verified after reconciliation, 22:12–22:58: Argo CD applied the change at
   22:12:15, created `longhorn-volsync-clone` and reads volsync-system Synced
   and Healthy.
@@ -755,7 +755,9 @@ and regenerates GRUB.
 - metal1 stayed Ready, as it has been since 21:18:18. Its NVMe peaked at 20%
   busy and 1.9 MB/s of writes, against 97% busy and 35 MB/s during the
   21:00–21:20 stall.
-- Plex's first Direct run is at 03:07. The restore drill waits for it.
+- Plex's first Direct run is at 03:07. The
+  [restore drill](#plex-and-jellyfin-restore-drill-2026-12-26-utc) waited
+  for it.
 - Remaining risk: a single temporary copy, a Longhorn rebuild or Prometheus's
   odd-hour compaction can still write gigabytes onto metal1. hermes-data
   (10 GiB) is the next candidate for Direct. Replacing metal1's NVMe and
@@ -866,6 +868,47 @@ and regenerates GRUB.
   it the same way until the cache has a second replica.
 - Rollback: restore the 2Gi request. The mover then waits for metal1 to have
   2Gi unrequested, as before.
+
+### Plex and Jellyfin restore drill, 2026-12-26 UTC
+
+- Purpose: show that the Direct backups of `jellyfin/jellyfin-config` and
+  `plex/pms-config-plex-0` restore to usable databases, following the
+  [backups](backups.md#plex-and-jellyfin-drill-manual) drill. Both passed.
+- Jellyfin, 00:23-00:27: restored snapshot `3491dc79`, the 22:47 backup of
+  2026-12-25, into `jellyfin-config-drill-20261226` on
+  `longhorn-volsync-clone`. Its one replica was on metal2. Restic restored
+  69,020 files and directories (5.2 GiB) in 2:46. `data/jellyfin.db`
+  (243 MB, empty WAL) passed `PRAGMA integrity_check` and holds 51,545
+  library items. `data/SQLiteBackups` is empty.
+- Plex, 00:28-00:34: restored snapshot `51ce27ee`, the 21:07 backup of
+  2026-12-25, into `pms-config-drill-20261226`. Its one replica was on
+  metal3 and the mover ran on metal2. Restic restored 123,090 files and
+  directories (11.4 GiB) in 3:50. `com.plexapp.plugins.library.db` and
+  `com.plexapp.plugins.library.blobs.db`, each with its WAL, passed
+  `PRAGMA integrity_check` with Plex SQLite from Plex's image, and so did
+  the 2026-12-24 dated copies. The library holds 24,648 metadata items; the
+  newest was added at 04:35 on 2026-12-24.
+- Each check pod mounted only its restored claim, read-only, with no API
+  token. A temporary NetworkPolicy denied all its traffic. It checked
+  copies of each database and its WAL in scratch space, so the restored
+  claim stayed unchanged.
+- Load, from Prometheus: metal1's etcd logged no slow WAL fsync during
+  either drill. metal2 logged up to 11 in two minutes while Jellyfin
+  restored onto it, and its NVMe rose from 51 to 60 °C. metal3 logged none
+  and rose from 46 to 58 °C during Plex's restore and check. All three
+  voters stayed Ready.
+  The drill would have stopped at 20 slow fsyncs or 70 °C on two readings
+  in a row.
+- Cleanup: after each check the workflow, `ReplicationDestination`, check
+  pod, network policy and claim were deleted, and the PV and Longhorn volume
+  were gone within 10 s. Jellyfin and Plex kept running; their live claims
+  and backup schedules did not change.
+- Found: each restore's `ReplicationDestination` makes a 1 GiB restic cache
+  claim on the default two-replica `longhorn` class. Plex's cache put one
+  replica on metal1; restic writes little to it, and metal1 stayed quiet.
+  The monthly Paperless and Immich drills restore 50 GiB claims onto the
+  same two-replica class, which can also place a replica on metal1.
+- Rerun the drill after a storage, backup or database change to either app.
 
 ### metal1 drive stall and rebuild cascade, 2026-12-24 UTC
 
