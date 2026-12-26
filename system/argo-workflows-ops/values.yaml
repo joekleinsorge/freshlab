@@ -1,3 +1,13 @@
+# Class for each drill's restored claim and for the restic cache claim every
+# restore's ReplicationDestination makes; both are deleted with their workflow
+# or ReplicationDestination. volsync-system renders it with one replica that
+# may only use metal2 or metal3. On the default two-replica class a copy could
+# land on metal1, whose NVMe also holds etcd's WAL: five empty drill claims
+# there pushed slow etcd requests to 300-480 a minute on every voter
+# (2026-12-25), and the Plex drill's cache got a metal1 replica (2026-12-26).
+# Without cacheStorageClassName VolSync puts the cache on the cluster default
+# class, not the destination claim's.
+disposableStorageClassName: longhorn-volsync-clone
 # Stagger large restores and serialize manual/scheduled runs with a shared mutex.
 restoreDrills:
   - name: freshlab-paperless-restore-drill

@@ -69,6 +69,7 @@ spec:
             restic:
               repository: {{ "{{workflow.parameters.source-pvc}}" }}-volsync-restic
               destinationPVC: {{ "{{workflow.parameters.restore-pvc}}" }}
+              cacheStorageClassName: {{ .Values.disposableStorageClassName }}
               copyMethod: Direct
               moverSecurityContext:
                 runAsUser: {{ "{{workflow.parameters.mover-user}}" }}

@@ -907,8 +907,53 @@ and regenerates GRUB.
   claim on the default two-replica `longhorn` class. Plex's cache put one
   replica on metal1; restic writes little to it, and metal1 stayed quiet.
   The monthly Paperless and Immich drills restore 50 GiB claims onto the
-  same two-replica class, which can also place a replica on metal1.
+  same two-replica class, which can also place a replica on metal1. Both now
+  use `longhorn-volsync-clone`; see
+  [Restore drill claims and caches off metal1](#restore-drill-claims-and-caches-off-metal1-2026-12-26-utc).
 - Rerun the drill after a storage, backup or database change to either app.
+
+### Restore drill claims and caches off metal1, 2026-12-26 UTC
+
+- Risk: the monthly Paperless and Immich drills (14:17 America/New_York on
+  days 2 and 3; next run 2027-01-02 19:17 UTC) restored into 50 GiB claims on
+  the default two-replica `longhorn` class, and every restore's
+  `ReplicationDestination` made its 1 GiB restic cache on that class too.
+  Longhorn 1.13.1 ranks metal1's disk first by usable space, so either claim
+  could get a replica there. Five empty drill claims on metal1 pushed slow
+  etcd requests to 300-480 a minute on every voter on 2026-12-25, and the
+  Plex drill's cache got a metal1 replica (`pvc-85c53e62`) on 2026-12-26.
+- Cause of the cache's class: VolSync v0.17.0 builds the cache claim from the
+  `ReplicationDestination`'s own volume options, not from `destinationPVC`.
+  With neither `storageClassName` nor `cacheStorageClassName` set, the cache
+  uses the cluster default class.
+- Git: `disposableStorageClassName` in `system/argo-workflows-ops`, set to
+  `longhorn-volsync-clone`, is now the drills' claim class and the
+  `cacheStorageClassName` of the drills and of `freshlab-volsync-restore`.
+  `make restore` still restores into `longhorn` unless `storage-class` says
+  otherwise; only its cache moves. `test/health/manifest_test.rb` fails if a
+  drill claim or restore cache names another class. No existing claim,
+  volume, repository or schedule changes; the next drill is the first to use
+  the class.
+- Fit, at 00:53 with over-provisioning at 120%: metal2 had 178 GiB and
+  metal3 143 GiB of scheduling room, so either takes one 50 GiB drill claim
+  and its cache. The drills run on different days under one mutex, so only
+  one drill claim exists at a time, and no backup copy starts at 19:17 UTC.
+  The latest backups held about 50 MiB for Paperless (168 files) and
+  1.9 GiB for Immich's database, so a drill writes little. A claim that fits
+  neither node stays unscheduled and the drill fails at its 90-minute
+  deadline instead of writing to metal1.
+- A server dry run as the drill's service account admitted both drills'
+  claims on `longhorn-volsync-clone` and their `ReplicationDestination`s with
+  `cacheStorageClassName`, and created nothing.
+- After reconciliation, confirm both CronWorkflows name
+  `longhorn-volsync-clone` in `create-empty-pvc` and set
+  `cacheStorageClassName` in `restore-backup`. During the 2027-01-02 19:17 UTC
+  Paperless run, read the Longhorn replicas of the drill claim and of
+  `volsync-dst-<workflow>-cache`: each should have one replica, on metal2 or
+  metal3. Watch slow etcd requests during it, and do the same for Immich on
+  2027-01-03.
+- Rollback: set `disposableStorageClassName` back to `longhorn`; the next drill
+  then uses the two-replica class again.
 
 ### metal1 drive stall and rebuild cascade, 2026-12-24 UTC
 
