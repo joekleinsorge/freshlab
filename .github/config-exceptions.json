@@ -43,9 +43,9 @@
       ]
     },
     {
-      "archive": "platform/grafana/charts/grafana-15.5.4.tgz",
-      "sha256": "f58b5ea158044b0a23b10b0001743c9520f6e1204ddcbfb4f3f8cb2389701e59",
-      "reviewed": "2026-12-23",
+      "archive": "platform/grafana/charts/grafana-15.6.0.tgz",
+      "sha256": "0fb017f29902f9863990c9ef2b82d200ba41b36d1fe005e48fa7b2a0a9be023b",
+      "reviewed": "2026-12-25",
       "reasons": {
         "KSV-0109": "The ConfigMap contains the upstream reload script, not a credential. Its PASSWORD variable reads an environment value supplied through a Kubernetes Secret reference."
       },
