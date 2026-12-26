@@ -531,6 +531,15 @@ and regenerates GRUB.
   the previously orphan-only volumes detached, and confirm active CSI tickets
   and retained snapshots remain. At the next scheduled run, require a Complete
   trim Job with at least one trimmed volume and no blocked or failed volumes.
+- Those checks passed between 2026-12-21 and 2026-12-26 UTC. All three
+  managers and every running engine use 1.13.1, and Argo CD tracks both
+  CronJobs with no owner reference. The 00:45 cleanup on 2026-12-22 removed
+  all seven orphan tickets. Both orphan-only volumes detached at 00:46, and no
+  snapshot-controller ticket remains. CSI tickets changed only when pods were
+  replaced. Retained snapshots changed only through VolSync and Longhorn
+  rotation, days before the trim. The 2026-12-26 01:10 run trimmed 24 volumes,
+  blocked none and failed none. Longhorn answered 200 to each trim request,
+  and every volume kept the same snapshot count across the run.
 - To stop either operation in Git, set `storageMaintenance.suspendTrim` or
   `storageMaintenance.suspendTicketCleanup` to `true`. Do not restore the
   previous unguarded trim during rollback. Suspend trim before attempting an
