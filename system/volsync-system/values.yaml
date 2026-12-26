@@ -26,7 +26,8 @@ backups:
   # PVC bound at once, sync 1m01s instead of 3m22s.
   volumeSnapshotClassName: longhorn-snap
   # Single-replica class for the copy each Snapshot-mode run makes from that
-  # snapshot (templates/clone-storageclass.yaml).
+  # snapshot (templates/clone-storageclass.yaml).  Restore drills and restore
+  # caches use it too (system/argo-workflows-ops disposableStorageClassName).
   storageClassName: longhorn-volsync-clone
   # Longhorn node tag the class requires; only metal2 and metal3 carry it
   # (system/longhorn storageNodes).  Without it Longhorn put each new copy on

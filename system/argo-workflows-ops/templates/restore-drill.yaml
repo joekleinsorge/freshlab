@@ -68,7 +68,7 @@ spec:
         - name: restore-pvc
           value: '{{ "{{workflow.name}}" }}-data'
         - {name: capacity, value: {{ $drill.capacity }}}
-        - {name: storage-class, value: longhorn}
+        - {name: storage-class, value: {{ $.Values.disposableStorageClassName }}}
         # Match the application and backup owner. Root without CHOWN capability
         # cannot restore another UID's files; unprivileged Restic skips chown.
         - {name: mover-user, value: {{ $drill.uid | quote }}}
@@ -99,7 +99,7 @@ spec:
               labels:
                 freshlab.kleinsorge.dev/restore: {{ "{{workflow.name}}" }}
             spec:
-              storageClassName: longhorn
+              storageClassName: {{ $.Values.disposableStorageClassName }}
               accessModes: [ReadWriteOnce]
               resources:
                 requests:
@@ -123,6 +123,7 @@ spec:
               restic:
                 repository: {{ $drill.sourcePVC }}-volsync-restic
                 destinationPVC: {{ "{{workflow.parameters.restore-pvc}}" }}
+                cacheStorageClassName: {{ $.Values.disposableStorageClassName }}
                 copyMethod: Direct
                 moverSecurityContext:
                   runAsUser: {{ $drill.uid }}

@@ -192,7 +192,8 @@ until Longhorn has its own drives.
 After the drive swap, remove Frigate's selector first
 (`-p '{"spec":{"nodeSelector":[]}}'`), then the `frigate-copy` tag. Drop
 the `volsync-copy` requirement from the clone class and then that tag, so
-backup copies may use metal1 again, before returning the percentage to 100.
+backup copies, drill claims and restore caches may use metal1 again, before
+returning the percentage to 100.
 Then set `numberOfReplicas` back to 2 on Frigate's and Prometheus's volumes,
 one at a time, so each second copy builds on the new drive. None of these steps moves or deletes a copy; they only change where
 Longhorn may place the next one and how many it keeps.

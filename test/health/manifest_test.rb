@@ -48,6 +48,21 @@ end
 docs = documents(command("helm", "template", "argo-workflows-ops", "system/argo-workflows-ops", "-n", "argocd"))
 drills = docs.select { |d| d["kind"] == "CronWorkflow" }
 check(drills.length == 2, "Expected two declared application restore drills (Paperless, Immich)")
+# Drill claims and restore caches on the default two-replica class could put a
+# copy on metal1, whose writes stalled etcd on every voter (2026-12-25). They
+# use VolSync's copy class, which config_test.rb keeps off metal1.
+copy_class = YAML.load_file("system/volsync-system/values.yaml", aliases: true).dig("backups", "storageClassName")
+restores = docs.filter_map do |workflow|
+  destination = workflow_resources(workflow).find { |d| d["kind"] == "ReplicationDestination" }
+  [workflow.dig("metadata", "name"), destination] if destination
+end
+check(restores.map(&:first).sort == (drills.map { |d| d.dig("metadata", "name") } + ["freshlab-volsync-restore"]).sort,
+      "Expected a ReplicationDestination in each drill and in freshlab-volsync-restore, found #{restores.map(&:first)}")
+restores.each do |name, destination|
+  cache_class = destination.dig("spec", "restic", "cacheStorageClassName")
+  check(!copy_class.to_s.empty? && cache_class == copy_class,
+        "#{name} must put its restic cache on #{copy_class}, found #{cache_class.inspect}")
+end
 drills.each do |drill|
   resources = workflow_resources(drill)
   pvc = resources.find { |d| d["kind"] == "PersistentVolumeClaim" }
@@ -55,6 +70,8 @@ drills.each do |drill|
   destination = resources.find { |d| d["kind"] == "ReplicationDestination" }
   claim = pvc.dig("metadata", "name")
   check(claim == "freshlab-validation-data", "Restore claim must be unique to its workflow")
+  check(pvc.dig("spec", "storageClassName") == copy_class,
+        "#{drill.dig("metadata", "name")} must restore into #{copy_class}, found #{pvc.dig("spec", "storageClassName")}")
   check(destination.dig("spec", "restic", "destinationPVC") == claim, "Destination must use the disposable claim")
   mounted_claims = job.dig("spec", "template", "spec", "volumes").filter_map { |v| v.dig("persistentVolumeClaim", "claimName") }
   check(mounted_claims == [claim], "Validation Job must mount only the restored PVC")

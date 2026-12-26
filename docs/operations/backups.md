@@ -82,6 +82,12 @@ make restore \
   CAPACITY=50Gi
 ```
 
+The restored claim uses the two-replica `longhorn` class unless the workflow's
+`storage-class` parameter names another. Its restic cache, a 1 GiB claim that
+lives as long as the `ReplicationDestination`, always uses
+`longhorn-volsync-clone`, so it stays off metal1 (see
+[Restore drills](#restore-drills)).
+
 After the workflow succeeds:
 
 1. Mount the restored PVC in a temporary pod and inspect it.
@@ -119,8 +125,19 @@ python3 scripts/run-restore-drill.py --application paperless
 python3 scripts/run-restore-drill.py --application immich
 ```
 
-Run a relevant drill after storage, backup, or database changes. Additional clones
-need free Longhorn capacity: Paperless and Immich each request 50 GiB, with the StorageClass's replica overhead.
+Run a relevant drill after storage, backup, or database changes. Each drill
+restores into a 50 GiB claim on `longhorn-volsync-clone`, the one-replica class
+the backup copies use, so its one replica lands on metal2 or metal3 and Longhorn
+deletes the volume with the claim. Every restore's `ReplicationDestination`,
+the drills' and `freshlab-volsync-restore`'s, puts its 1 GiB restic cache on the
+same class (`disposableStorageClassName` in `system/argo-workflows-ops`).
+Without `cacheStorageClassName` VolSync makes the cache on the cluster default
+class, and the Plex drill's cache got a replica on metal1 (2026-12-26). The
+claim must fit under the over-provisioning limit on metal2 or metal3, as for
+the backup copies above. One that fits neither stays unscheduled, and the drill
+fails at its 90-minute deadline instead of writing to metal1. The backups of
+2026-12-26 held about 50 MiB for Paperless and 1.9 GiB for Immich's database,
+so a drill writes little.
 
 ### Plex and Jellyfin drill (manual)
 
@@ -149,8 +166,10 @@ restored both Direct backups.
    `workflowTemplateRef` names `freshlab-volsync-restore` with
    `clusterScope: true`, and pass the same parameters.
 3. The restore writes the whole claim (about 12 GiB for Plex) once. The
-   class keeps the drill volume's replica on metal2 or metal3; check its node
-   as soon as the claim binds, and stop the workflow if it is anywhere else.
+   class keeps the drill volume's replica on metal2 or metal3, and the
+   template puts the restic cache on the same class; check both volumes'
+   nodes as soon as the claims bind, and stop the workflow if either is
+   anywhere else.
    If the replica stays unscheduled, neither node has room for the claim's
    size. Stop the drill if a voter goes NotReady. Also stop it if a voter's
    `freshlab_etcd_slow_wal_fsync_events` or NVMe temperature in Prometheus
