@@ -698,6 +698,8 @@ end
 }.each do |(namespace, pvc), workload|
   source = backup_sources.find { |s| s.dig("metadata", "namespace") == namespace && s.dig("metadata", "name") == pvc }
   check(source&.dig("spec", "restic", "copyMethod") == "Direct", "#{namespace}/#{pvc} must back up with copyMethod Direct")
+  check(!source.dig("spec", "restic", "moverAffinity", "nodeAffinity"),
+        "#{namespace}/#{pvc} must be able to follow the app onto any node")
   pod_labels = workload.dig("spec", "template", "metadata", "labels")
   terms = source.dig("spec", "restic", "moverAffinity", "podAffinity", "requiredDuringSchedulingIgnoredDuringExecution").to_a
   check(terms.any? do |term|
@@ -714,24 +716,31 @@ copy_nodes = longhorn.select { |d| d["kind"] == "Node" && (clone_selector - d.di
 check(!clone_selector.empty? && copy_nodes == %w[metal2 metal3],
       "longhorn-volsync-clone must select Longhorn node tags carried by metal2 and metal3 only, " \
       "found selector #{clone_selector} on #{copy_nodes}")
-# These two sources' Restic caches last as long as the source. Both were made
-# on the default two-replica class before the copy class existed and each kept
-# a replica on metal1; with metal0 gone, nothing kept their movers off metal1
-# either (2026-12-27).
-{"immich" => "immich-postgres-data-v18", "paperless" => "paperless-data"}.each do |namespace, pvc|
-  source = backup_sources.find { |s| s.dig("metadata", "namespace") == namespace && s.dig("metadata", "name") == pvc }
+
+openfi_sources = render("apps/openfi").select { |d| d["kind"] == "ReplicationSource" }
+restic_sources = backup_sources + openfi_sources
+{"immich" => "immich-postgres-data-v18", "paperless" => "paperless-data", "openfi" => "openfi-data"}.each do |namespace, pvc|
+  source = restic_sources.find { |s| s.dig("metadata", "namespace") == namespace && s.dig("metadata", "name") == pvc }
   restic = source&.dig("spec", "restic").to_h
   check(source&.dig("spec", "sourcePVC") == pvc && restic["repository"] == "#{pvc}-volsync-restic" &&
         restic["copyMethod"] == "Snapshot",
         "#{namespace}/#{pvc} must keep backing up a point-in-time copy of its claim into its existing repository")
+end
+restic_sources.each do |source|
+  name = source.fetch("metadata").values_at("namespace", "name").join("/")
+  restic = source.dig("spec", "restic")
   check(restic["cacheStorageClassName"] == "longhorn-volsync-clone",
-        "#{namespace}/#{pvc} must keep its Restic cache on longhorn-volsync-clone, found #{restic["cacheStorageClassName"].inspect}")
-  terms = restic.dig("moverAffinity", "nodeAffinity", "requiredDuringSchedulingIgnoredDuringExecution", "nodeSelectorTerms").to_a
-  term_hosts = terms.map do |term|
+        "#{name} must keep its Restic cache on longhorn-volsync-clone, found #{restic['cacheStorageClassName'].inspect}")
+  next unless restic["copyMethod"] == "Snapshot"
+
+  node_affinity = restic.dig("moverAffinity", "nodeAffinity").to_h
+  terms = node_affinity.dig("requiredDuringSchedulingIgnoredDuringExecution", "nodeSelectorTerms").to_a
+  hosts_by_term = terms.map do |term|
     term["matchExpressions"].to_a.find { |e| e["key"] == "kubernetes.io/hostname" && e["operator"] == "In" }&.fetch("values", nil).to_a
   end
-  check(!term_hosts.empty? && term_hosts.all? { |hosts| !hosts.empty? && (hosts - copy_nodes).empty? },
-        "#{namespace}/#{pvc} mover must require one of #{copy_nodes}, found #{terms.inspect}")
+  check(hosts_by_term.none?(&:empty?) && hosts_by_term.flatten.uniq.sort == copy_nodes &&
+        node_affinity["preferredDuringSchedulingIgnoredDuringExecution"].to_a.empty?,
+        "#{name} mover must require one of #{copy_nodes} with no legacy preferences, found #{node_affinity.inspect}")
 end
 # Frigate writes most of the cluster's Longhorn data, and one rebuild of its
 # copy onto metal1 stalled etcd (NODE-008). Its claim's class must keep two

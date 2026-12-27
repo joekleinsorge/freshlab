@@ -11,6 +11,15 @@ spec:
   restic:
     repository: {{ .Values.backup.repositorySecret }}
     copyMethod: Snapshot
+    cacheStorageClassName: longhorn-volsync-clone
+    moverAffinity:
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions:
+                - key: kubernetes.io/hostname
+                  operator: In
+                  values: [metal2, metal3]
     moverSecurityContext:
       runAsUser: 10001
       runAsGroup: 10001

@@ -37,10 +37,14 @@ spec:
     {{- with .cacheCapacity }}
     cacheCapacity: {{ . | quote }}
     {{- end }}
-    {{- with .cacheStorageClassName }}
+    {{- with (default $.Values.backups.storageClassName .cacheStorageClassName) }}
     cacheStorageClassName: {{ . }}
     {{- end }}
-    {{- with (default $.Values.backups.moverAffinity .moverAffinity) }}
+    {{- $moverAffinity := .moverAffinity }}
+    {{- if eq $copyMethod "Snapshot" }}
+    {{- $moverAffinity = default $.Values.backups.moverAffinity $moverAffinity }}
+    {{- end }}
+    {{- with $moverAffinity }}
     moverAffinity:
 {{ toYaml . | indent 6 }}
     {{- end }}
