@@ -73,9 +73,10 @@ forwards them to Tempo (`system/tempo`, single binary, 24-hour retention,
 `emptyDir` storage with no backup, because traces are disposable). A Tempo
 outage drops spans rather than growing Alloy, which also ships cluster logs.
 
-Network policies admit OTLP only from the `shop` and `shop-dev` namespaces; add
-another sender's namespace to `system/alloy/templates/networkpolicy.yaml`.
-`shop-dev` is also the namespace for test senders.
+Network policies admit OTLP only from the `shop-web`, `shop-web-dev`, `shop-api`
+and `shop-api-dev` namespaces; add another sender's namespace to
+`system/alloy/templates/networkpolicy.yaml`. `shop-web-dev` is also the namespace
+for test senders.
 
 Grafana's Tempo and Loki datasources come from the datasource sidecar
 (`platform/grafana/templates/datasources.yaml`) only. A trace links to Loki lines
@@ -83,7 +84,7 @@ that contain its trace ID, and a Loki line with `trace_id=<hex>` (logfmt or JSON
 links back to the trace. Istio gateway tracing, Kiali, the OpenTelemetry
 operator, and Tetragon stay removed.
 
-To verify a change, run a pinned `telemetrygen` one-off Job in `shop-dev`
+To verify a change, run a pinned `telemetrygen` one-off Job in `shop-web-dev`
 against the Alloy Service on both transports, find its spans in Grafana through
 the Tempo datasource, and delete the Job.
 
@@ -166,25 +167,30 @@ and `shop-api`, because the Rollouts controller owns them during a canary.
 
 ### Demo shop
 
-`apps/shop` is a storefront (`shop-web`) and a cart API (`shop-api`) over a
-disposable Postgres, deployed as two Argo CD applications built from one base:
-`shop-dev` (https://shop-dev.kleinsorge.dev and https://shop-api-dev.kleinsorge.dev)
-and `shop` (https://shop.kleinsorge.dev and https://shop-api.kleinsorge.dev).
-Each app is its own Kargo project, `kargo-shop-web` and `kargo-shop-api`, with
-a SemVer Warehouse, an automatic dev Stage and a prod Stage that waits for the
-rollout portal's Deploy. Their code is in the private `joekleinsorge/demo-shop`
-repository; the images are public, so no pull secret exists. The setup, the
-canary checks and the known-bad 1.2.0 demo are in `apps/shop/README.md`.
+The demo shop is a storefront and a cart API over a disposable Postgres, one
+pair of Argo CD applications per service so an aborted canary in one cannot
+hold the other's verification: `shop-web-dev` and `shop-web` (https://shop-dev.kleinsorge.dev
+and https://shop.kleinsorge.dev) from `apps/shop-web`, and `shop-api-dev` and
+`shop-api` (https://shop-api-dev.kleinsorge.dev and https://shop-api.kleinsorge.dev)
+from `apps/shop-api`. Each namespace is named for its Application. Each service
+is its own Kargo project, `kargo-shop-web` and `kargo-shop-api`, with Stages
+named `dev` and `prod`, a SemVer Warehouse and an automatic dev Stage; prod
+waits for the rollout portal's Deploy after a two-minute soak. The Warehouses
+admit 1.0.0 only until it has been verified in dev and promoted to prod, so prod
+has a release to roll back to; the order is in `apps/shop-web/README.md`. The
+code is in the private `joekleinsorge/demo-shop` repository; the images are
+public, so no pull secret exists. The canary checks and the known-bad 1.2.0
+demo are in the same README.
 
 ### Kargo promotions
 
 Eleven apps have a Kargo pipeline, each a project `kargo-<app>` defined in
 `apps/<app>/kargo.yaml`: Disney alerts, Excalidraw, Immich, Kindle Weather, The
 Long Table, OpenFI, Paperless-ngx, Remind, RomM and the rollout demo, plus the
-demo shop, whose one file defines two projects, `kargo-shop-web` and
+demo shop, whose two services each have a project, `kargo-shop-web` and
 `kargo-shop-api`. Each has a
 Warehouse that turns new images into Freight and a `production` Stage (the
-rollout demo has dev and prod). Promoting Freight commits the image to the
+rollout demo and the shop have `dev` and `prod` Stages instead). Promoting Freight commits the image to the
 app's manifest on `main` and syncs the Argo CD application. All but Kindle
 Weather, the rollout demo and the shop (which checks its own metrics) then run the shared `web-check`
 ClusterAnalysisTemplate (`system/kargo/templates/web-check.yaml`), a job that
@@ -197,7 +203,7 @@ Argo CD project is widened to the `kargo-openfi` namespace and the Kargo
 `Project` kind for this.
 
 - **Deploy:** open the app's project in Kargo and promote its newest Freight to
-  `production`. Disney alerts, Remind and the dev Stages of the rollout demo and the
+  `production` (`prod` for the rollout demo and the shop). Disney alerts, Remind and the dev Stages of the rollout demo and the
   shop promote themselves when a new build arrives; every other app waits for a click. The
   Long Table and Kindle Weather stay manual by design, and so does OpenFI,
   because its publish workflow also pushes from a non-`main` branch.
@@ -246,7 +252,7 @@ Argo CD project is widened to the `kargo-openfi` namespace and the Kargo
 
 ### Rollout portal
 
-https://deploy.kleinsorge.dev (no login, like the Rollouts dashboard) puts each Kargo pipeline and its live canary on one page: steps,
+https://deploy.kleinsorge.dev (no login, like the Rollouts dashboard, so the shared Gateway admits only the home network) puts each Kargo pipeline and its live canary on one page: steps,
 traffic split, analysis results, and buttons to pause, resume, skip a step,
 promote fully, abort, retry, promote Freight, or roll back to the previous
 Freight. Rollbacks and promotions go through Kargo, so they land in Git.

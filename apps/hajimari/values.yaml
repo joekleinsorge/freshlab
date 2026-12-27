@@ -82,6 +82,12 @@ hajimari:
           - name: Shop Dev
             url: https://shop-dev.kleinsorge.dev
             icon: mdi:store-outline
+          - name: Shop API
+            url: https://shop-api.kleinsorge.dev/api/info
+            icon: mdi:api
+          - name: Shop API Dev
+            url: https://shop-api-dev.kleinsorge.dev/api/info
+            icon: mdi:api
       - group: Media
         apps:
           - name: Plex

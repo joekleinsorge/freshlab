@@ -1,20 +1,16 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-# Dev environment of the demo shop: https://shop-dev.kleinsorge.dev (storefront)
-# and https://shop-api-dev.kleinsorge.dev (API). Kargo auto-promotes every new
-# release here; prod only takes releases that passed dev. See
-# apps/shop/kargo.yaml.
+# Dev environment of the demo shop's storefront: https://shop-dev.kleinsorge.dev.
+# Kargo auto-promotes every release it admits here; prod only takes releases
+# that passed dev. See apps/shop-web/kargo.yaml.
 resources:
-  - ../shop/base
-# Kargo's `promote` task rewrites each digest when Freight is promoted to the
-# dev Stage: images.0 is shop-web and images.1 is shop-api.
+  - ../shop-web/base
+# Kargo's `promote` task rewrites this digest when Freight is promoted to the
+# dev Stage.
 images:
   - name: ghcr.io/joekleinsorge/shop-web
     newName: ghcr.io/joekleinsorge/shop-web
     digest: sha256:440fa4e29f154b5a9b974a4e869bbae7be8ff0fb6a427efa077b98d273ab4e37
-  - name: ghcr.io/joekleinsorge/shop-api
-    newName: ghcr.io/joekleinsorge/shop-api
-    digest: sha256:9d4f86db834f0334554307224897a7204f90e20ad5a969676bdf6b3149c5f73d
 patches:
   - target:
       kind: Rollout
@@ -28,14 +24,7 @@ patches:
         value: https://shop-api-dev.kleinsorge.dev
       - op: replace
         path: /spec/strategy/canary/trafficRouting/plugins/argoproj-labs~1gatewayAPI/namespace
-        value: shop-dev
-  - target:
-      kind: Rollout
-      name: shop-api
-    patch: |
-      - op: replace
-        path: /spec/strategy/canary/trafficRouting/plugins/argoproj-labs~1gatewayAPI/namespace
-        value: shop-dev
+        value: shop-web-dev
   - target:
       kind: HTTPRoute
       name: shop-web
@@ -49,19 +38,6 @@ patches:
       - op: replace
         path: /metadata/annotations/external-dns.alpha.kubernetes.io~1hostname
         value: shop-dev.kleinsorge.dev
-  - target:
-      kind: HTTPRoute
-      name: shop-api
-    patch: |
-      - op: replace
-        path: /spec/hostnames/0
-        value: shop-api-dev.kleinsorge.dev
-      - op: replace
-        path: /metadata/annotations/external-dns.kubernetes.io~1hostname
-        value: shop-api-dev.kleinsorge.dev
-      - op: replace
-        path: /metadata/annotations/external-dns.alpha.kubernetes.io~1hostname
-        value: shop-api-dev.kleinsorge.dev
   - target:
       kind: Deployment
       name: shop-loadgen

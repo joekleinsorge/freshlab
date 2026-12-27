@@ -888,12 +888,44 @@ func availableTo(f *Freight, st *Stage) bool {
 			return true
 		}
 		for _, up := range rf.Sources.Stages {
-			if _, ok := f.Status.VerifiedIn[up]; ok {
+			if _, ok := f.Status.VerifiedIn[up]; ok && soaked(f, up, rf.Sources.RequiredSoakTime) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// clock is replaced by tests.
+var clock = time.Now
+
+// soaked reports whether the build has run in the upstream environment for
+// the soak time the pipeline requires; the pipeline's webhook refuses a
+// promotion before then, so the page must not offer the button earlier.
+func soaked(f *Freight, upstream, required string) bool {
+	need, err := time.ParseDuration(required)
+	if required == "" || (err == nil && need <= 0) {
+		return true
+	}
+	if err != nil {
+		return false
+	}
+	var done struct {
+		Longest string `json:"longestSoak"`
+	}
+	if raw, ok := f.Status.VerifiedIn[upstream]; ok {
+		_ = json.Unmarshal(raw, &done)
+	}
+	if d, err := time.ParseDuration(done.Longest); err == nil && d >= need {
+		return true
+	}
+	var cur struct {
+		Since *time.Time `json:"since"`
+	}
+	if raw, ok := f.Status.CurrentlyIn[upstream]; ok {
+		_ = json.Unmarshal(raw, &cur)
+	}
+	return cur.Since != nil && clock().Sub(*cur.Since) >= need
 }
 
 // deployableFreight finds the build of a version that the environment may

@@ -1,5 +1,5 @@
-# Canary Rollout for the cart and orders API, shared by the dev and prod environments.
-# The base carries the prod values; apps/shop-dev patches only what differs.
+# Canary Rollout for the storefront, shared by the dev and prod environments.
+# The base carries the prod values; apps/shop-web-dev patches only what differs.
 #
 # Traffic moves through the shared Istio Gateway in five steps, like the
 # rollout demo. Background analysis starts at the first pause and checks the
@@ -8,9 +8,9 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Rollout
 metadata:
-  name: shop-api
+  name: shop-web
   labels:
-    app.kubernetes.io/name: shop-api
+    app.kubernetes.io/name: shop-web
     app.kubernetes.io/part-of: shop
 spec:
   replicas: 2
@@ -19,22 +19,22 @@ spec:
   progressDeadlineAbort: true
   selector:
     matchLabels:
-      app: shop-api
+      app: shop-web
   strategy:
     canary:
-      stableService: shop-api-stable
-      canaryService: shop-api-canary
+      stableService: shop-web-stable
+      canaryService: shop-web-canary
       # Keep the aborted canary around briefly so its failure can be inspected.
       abortScaleDownDelaySeconds: 120
       trafficRouting:
         plugins:
           argoproj-labs/gatewayAPI:
-            httpRoute: shop-api
-            namespace: shop
+            httpRoute: shop-web
+            namespace: shop-web
       analysis:
         startingStep: 1
         templates:
-          - templateName: shop-api-canary-health
+          - templateName: shop-web-canary-health
         args:
           - name: canary-hash
             valueFrom:
@@ -56,7 +56,7 @@ spec:
   template:
     metadata:
       labels:
-        app: shop-api
+        app: shop-web
         app.kubernetes.io/part-of: shop
     spec:
       automountServiceAccountToken: false
@@ -66,23 +66,36 @@ spec:
         runAsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
+      # The API's hostname has two dots, so the default ndots of 5 would try
+      # four cluster search domains before the real lookup on every call.
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "1"
       containers:
-        - name: shop-api
+        - name: shop-web
           # Each environment's kustomization.yaml pins the digest, and Kargo
           # rewrites it when it promotes a release.
-          image: ghcr.io/joekleinsorge/shop-api:1.0.0@sha256:9d4f86db834f0334554307224897a7204f90e20ad5a969676bdf6b3149c5f73d
+          image: ghcr.io/joekleinsorge/shop-web:1.0.0@sha256:440fa4e29f154b5a9b974a4e869bbae7be8ff0fb6a427efa077b98d273ab4e37
           imagePullPolicy: IfNotPresent
           env:
-            # shop-api migrates and seeds this database each time it starts.
-            - name: DATABASE_URL
-              value: postgres://shop@shop-postgres:5432/shop?sslmode=disable
+            # Keep API_URL first: the dev overlay patches it by index. The
+            # storefront calls the API under its own hostname, so the API's
+            # HTTPRoute splits the calls between stable and canary and TLS
+            # still checks that name. API_DIAL_ADDR sends the connection to
+            # the shared gateway's in-cluster Service instead of the public
+            # address; it needs a shop-web release that reads it.
+            - name: API_URL
+              value: https://shop-api.kleinsorge.dev
+            - name: API_DIAL_ADDR
+              value: freshlab-istio.istio-system.svc.cluster.local:443
             # Alloy's OTLP/HTTP receiver (system/alloy). Traces carry the
             # trace context from the storefront through the gateway to the API.
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: http://alloy.alloy.svc.cluster.local:4318
           ports:
             - name: http
-              containerPort: 8081
+              containerPort: 8080
               protocol: TCP
           resources:
             requests:
@@ -90,7 +103,7 @@ spec:
               memory: 24Mi
             limits:
               cpu: 250m
-              memory: 128Mi
+              memory: 96Mi
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -115,13 +128,13 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: shop-api-stable
+  name: shop-web-stable
   labels:
-    app: shop-api
+    app: shop-web
     app.kubernetes.io/part-of: shop
 spec:
   selector:
-    app: shop-api
+    app: shop-web
   ports:
     - name: http
       port: 80
@@ -131,13 +144,13 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: shop-api-canary
+  name: shop-web-canary
   labels:
-    app: shop-api
+    app: shop-web
     app.kubernetes.io/part-of: shop
 spec:
   selector:
-    app: shop-api
+    app: shop-web
   ports:
     - name: http
       port: 80
@@ -150,13 +163,13 @@ spec:
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  name: shop-api
+  name: shop-web
   labels:
-    app.kubernetes.io/name: shop-api
+    app.kubernetes.io/name: shop-web
     app.kubernetes.io/part-of: shop
   annotations:
-    external-dns.kubernetes.io/hostname: shop-api.kleinsorge.dev
-    external-dns.alpha.kubernetes.io/hostname: shop-api.kleinsorge.dev
+    external-dns.kubernetes.io/hostname: shop.kleinsorge.dev
+    external-dns.alpha.kubernetes.io/hostname: shop.kleinsorge.dev
 spec:
   parentRefs:
     - group: gateway.networking.k8s.io
@@ -165,7 +178,7 @@ spec:
       namespace: istio-system
       sectionName: https
   hostnames:
-    - shop-api.kleinsorge.dev
+    - shop.kleinsorge.dev
   rules:
     - matches:
         - path:
@@ -174,17 +187,17 @@ spec:
       backendRefs:
         - group: ""
           kind: Service
-          name: shop-api-stable
+          name: shop-web-stable
           port: 80
           weight: 100
         - group: ""
           kind: Service
-          name: shop-api-canary
+          name: shop-web-canary
           port: 80
           weight: 0
 ---
 
-# Canary health measured from shop-api's own Prometheus metrics, limited to the
+# Canary health measured from shop-web's own Prometheus metrics, limited to the
 # canary ReplicaSet's pods (the PodMonitor copies rollouts-pod-template-hash
 # onto every series). Probe and scrape routes are left out.
 #
@@ -195,7 +208,7 @@ spec:
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
-  name: shop-api-canary-health
+  name: shop-web-canary-health
 spec:
   args:
     - name: canary-hash
@@ -211,7 +224,7 @@ spec:
         prometheus:
           address: http://kube-prometheus-stack-prometheus.kube-prometheus-stack.svc:9090
           query: |
-            sum(rate(shop_http_requests_total{namespace="{{args.namespace}}",rollouts_pod_template_hash="{{args.canary-hash}}",route!~"GET /(healthz|metrics)",status!~"5.."}[1m]))
+            (sum(rate(shop_http_requests_total{namespace="{{args.namespace}}",rollouts_pod_template_hash="{{args.canary-hash}}",route!~"GET /(healthz|metrics)",status!~"5.."}[1m])) or on() vector(0))
             /
             sum(rate(shop_http_requests_total{namespace="{{args.namespace}}",rollouts_pod_template_hash="{{args.canary-hash}}",route!~"GET /(healthz|metrics)"}[1m]))
     - name: p95-latency

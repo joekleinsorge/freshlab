@@ -441,3 +441,38 @@ func TestActivityIsPlainAndNewestFirst(t *testing.T) {
 		t.Errorf("activity = %+v", got)
 	}
 }
+
+// Intent: "Buttons appear only when they act": a build is offered to an
+// environment whose pipeline requires a soak only after the upstream
+// environment has run it that long (review finding on the demo shop).
+func TestPromoteWaitsForRequiredSoak(t *testing.T) {
+	since := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	f := &Freight{}
+	f.Status.VerifiedIn = map[string]json.RawMessage{"dev": json.RawMessage(`{}`)}
+	f.Status.CurrentlyIn = map[string]json.RawMessage{"dev": json.RawMessage(`{"since":"2026-12-27T12:00:00Z"}`)}
+	st := &Stage{}
+	st.Spec.RequestedFreight = append(st.Spec.RequestedFreight, struct {
+		Sources struct {
+			Direct           bool     `json:"direct"`
+			Stages           []string `json:"stages"`
+			RequiredSoakTime string   `json:"requiredSoakTime"`
+		} `json:"sources"`
+	}{})
+	st.Spec.RequestedFreight[0].Sources.Stages = []string{"dev"}
+	st.Spec.RequestedFreight[0].Sources.RequiredSoakTime = "2m"
+	defer func(c func() time.Time) { clock = c }(clock)
+
+	clock = func() time.Time { return since.Add(90 * time.Second) }
+	if availableTo(f, st) {
+		t.Error("offered the build 90 seconds into a 2 minute soak")
+	}
+	clock = func() time.Time { return since.Add(2 * time.Minute) }
+	if !availableTo(f, st) {
+		t.Error("withheld the build after its soak completed")
+	}
+	f.Status.CurrentlyIn = nil
+	f.Status.VerifiedIn["dev"] = json.RawMessage(`{"longestSoak":"3m0s"}`)
+	if !availableTo(f, st) {
+		t.Error("withheld a build that completed a longer soak earlier")
+	}
+}

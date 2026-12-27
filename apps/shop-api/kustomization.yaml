@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Prod environment of the demo shop's API: https://shop-api.kleinsorge.dev.
+# Dev is apps/shop-api-dev. The Kargo pipeline for both lives in kargo.yaml.
+resources:
+  - base
+  - kargo.yaml
+# Kargo's `promote` task rewrites this digest when Freight is promoted to the
+# prod Stage. Edit it by hand only to roll back outside Kargo.
+images:
+  - name: ghcr.io/joekleinsorge/shop-api
+    newName: ghcr.io/joekleinsorge/shop-api
+    digest: sha256:9d4f86db834f0334554307224897a7204f90e20ad5a969676bdf6b3149c5f73d

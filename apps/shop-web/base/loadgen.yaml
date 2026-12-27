@@ -47,6 +47,7 @@ spec:
             - |
               req() {
                 curl -s -o /dev/null --max-time 5 -b /tmp/jar -c /tmp/jar \
+                  -H "X-Shop-Synthetic: 1" \
                   --connect-to "${HOST}:443:${GATEWAY}:443" "$@" || true
                 sleep 0.2
               }

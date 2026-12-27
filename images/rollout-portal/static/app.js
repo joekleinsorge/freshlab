@@ -235,7 +235,7 @@
 
   function releaseBlock(r) {
     const files = r.diffURL && h('p', { class: 'files' },
-      `${plural(r.filesChanged, 'file')} changed, +${r.additions} \u2212${r.deletions} \u00b7 `,
+      r.totals ? `${plural(r.filesChanged, 'file')} changed, +${r.additions} \u2212${r.deletions} \u00b7 ` : 'Line counts unavailable \u00b7 ',
       h('a', { href: r.diffURL, target: '_blank', rel: 'noopener' }, 'See the diff \u2197'));
     return h('div', { class: 'release' },
       h('h5', {}, r.version, r.date && h('span', { class: 'meta' }, releaseDate(r.date))),

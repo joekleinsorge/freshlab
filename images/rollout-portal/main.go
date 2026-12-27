@@ -503,8 +503,14 @@ func (s *Server) releases(ctx context.Context, app *AppConfig, base, head ImageI
 		}
 		rel.Note = info.Note
 		rel.DiffURL = s.gh.CompareURL(app.Repo, prevRev, info.Revision)
-		if d, err := s.gh.Diff(ctx, app.Repo, app.SourcePath, prevRev, info.Revision); err == nil {
-			rel.FilesChanged, rel.Additions, rel.Deletions = d.Files, d.Additions, d.Deletions
+		d, ok := parseDiffStat(info.DiffStat)
+		if !ok {
+			var err error
+			d, err = s.gh.Diff(ctx, app.Repo, app.SourcePath, prevRev, info.Revision)
+			ok = err == nil
+		}
+		if ok {
+			rel.Totals, rel.FilesChanged, rel.Additions, rel.Deletions = true, d.Files, d.Additions, d.Deletions
 		}
 		prevRev = info.Revision
 		out = append(out, rel)

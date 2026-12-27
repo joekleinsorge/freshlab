@@ -183,6 +183,25 @@ type RequestLine struct {
 // names the Service and its namespace.
 var accessLine = regexp.MustCompile(`^\[([^\]]+)\] "(\S+) (\S+) [^"]*" (\d+) \S+ \S+ \S+ "[^"]*" \d+ \d+ (\d+) .*outbound\|\d+\|\|([a-z0-9.-]+?)\.([a-z0-9-]+)\.svc`)
 
+// idParents are the path segments whose next segment names one visitor's
+// cart or order. The page is public, so the feed shows the route, not the id.
+var idParents = map[string]bool{"cart": true, "carts": true, "order": true, "orders": true}
+
+// routeTemplate drops the query string and replaces visitor identifiers with
+// {id}, so "/api/carts/c-91f/items?x=1" is shown as "/api/carts/{id}/items".
+func routeTemplate(p string) string {
+	if i := strings.IndexAny(p, "?#"); i >= 0 {
+		p = p[:i]
+	}
+	parts := strings.Split(p, "/")
+	for i := 1; i < len(parts); i++ {
+		if idParents[parts[i-1]] && parts[i] != "" && parts[i] != "add" && parts[i] != "remove" {
+			parts[i] = "{id}"
+		}
+	}
+	return strings.Join(parts, "/")
+}
+
 func parseAccessLine(line string) (RequestLine, string, bool) {
 	m := accessLine.FindStringSubmatch(line)
 	if m == nil {
@@ -194,7 +213,7 @@ func parseAccessLine(line string) (RequestLine, string, bool) {
 	}
 	status, _ := strconv.Atoi(m[4])
 	ms, _ := strconv.Atoi(m[5])
-	path := m[3]
+	path := routeTemplate(m[3])
 	if len(path) > 96 {
 		path = path[:95] + "…"
 	}

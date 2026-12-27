@@ -88,8 +88,10 @@ externallyManagedNamespaces:
 # ExternalDNS uses this value when reconciling their individual HTTPRoutes.
 publicGatewayAddress: 192.168.1.228
 
-# Home LAN allowed to reach table.kleinsorge.dev through the shared gateway.
-# Requests from any other source are denied by long-table-home-only.
+# Home LAN allowed to reach table.kleinsorge.dev and deploy.kleinsorge.dev
+# (the rollout portal) through the shared gateway.
+# Requests from any other source are denied by long-table-home-only and
+# rollout-portal-home-only.
 longTableHomeCIDR: 192.168.1.0/24
 
 # Hostnames served through the media-auth gateway, each as <name>.kleinsorge.dev.
@@ -124,10 +126,14 @@ appRoutes:
   - {namespace: kindle-weather, name: kindle-weather, hostname: kindle-weather.kleinsorge.dev, service: kindle-weather-service, port: 80}
   - {namespace: rollout-demo, name: rollout-demo, hostname: rollout-demo.kleinsorge.dev, service: rollout-demo-stable, port: 80, customRoute: true}
   - {namespace: rollout-demo-dev, name: rollout-demo, hostname: rollout-demo-dev.kleinsorge.dev, service: rollout-demo-stable, port: 80, customRoute: true}
-  # The demo shop's HTTPRoutes (shop-web and shop-api, each with its own
-  # hostname) belong to apps/shop; these entries only create the namespaces.
-  - {namespace: shop, name: shop-web, hostname: shop.kleinsorge.dev, service: shop-web-stable, port: 80, customRoute: true}
-  - {namespace: shop-dev, name: shop-web, hostname: shop-dev.kleinsorge.dev, service: shop-web-stable, port: 80, customRoute: true}
+  # The demo shop's HTTPRoutes belong to its Applications (apps/shop-web and
+  # apps/shop-api, each with a dev twin); these entries only create the
+  # namespaces. Each service has its own namespace and Application so one
+  # service's aborted canary cannot hold the other's verification.
+  - {namespace: shop-web, name: shop-web, hostname: shop.kleinsorge.dev, service: shop-web-stable, port: 80, customRoute: true}
+  - {namespace: shop-web-dev, name: shop-web, hostname: shop-dev.kleinsorge.dev, service: shop-web-stable, port: 80, customRoute: true}
+  - {namespace: shop-api, name: shop-api, hostname: shop-api.kleinsorge.dev, service: shop-api-stable, port: 80, customRoute: true}
+  - {namespace: shop-api-dev, name: shop-api, hostname: shop-api-dev.kleinsorge.dev, service: shop-api-stable, port: 80, customRoute: true}
   - {namespace: kargo, name: kargo, hostname: kargo.kleinsorge.dev, service: kargo-api, port: 80}
   - {namespace: kube-ops-view, name: kube-ops-view, hostname: view.kleinsorge.dev, service: kube-ops-view, port: 8080, dataplaneMode: none}
   - {namespace: librespeed, name: librespeed, hostname: speed.kleinsorge.dev, service: librespeed, port: 80}

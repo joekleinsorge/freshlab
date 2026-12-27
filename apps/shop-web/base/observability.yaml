@@ -1,0 +1,21 @@
+# Scrape the shop-web pods directly, every 5 seconds: canary analysis rates over a
+# minute and checks every 30 seconds, so a failing canary needs several
+# samples inside the first check. The pod template hash label distinguishes the
+# canary ReplicaSet from stable.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: shop-web
+  labels:
+    app.kubernetes.io/name: shop-web
+    app.kubernetes.io/part-of: shop
+spec:
+  selector:
+    matchLabels:
+      app: shop-web
+  podTargetLabels:
+    - rollouts-pod-template-hash
+  podMetricsEndpoints:
+    - port: http
+      path: /metrics
+      interval: 5s

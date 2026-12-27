@@ -1,8 +1,10 @@
 # Demo data only. Each environment's database lives on an emptyDir with no
 # backup: it starts empty every time the pod does, and shop-api creates the
-# schema and seeds the catalogue when it connects. Carts and orders are
-# disposable. If this pod restarts while shop-api keeps running, restart
-# shop-api too, or it keeps serving errors for the missing tables.
+# schema and seeds the catalogue whenever it finds the database empty, so a
+# replaced pod needs no manual restart. Carts and orders are disposable; the
+# load generator marks its own, and shop-api keeps only the newest
+# SYNTHETIC_RETAIN of them, so the volume stays bounded. Both behaviors need a
+# shop-api release that has them.
 apiVersion: v1
 kind: Service
 metadata:

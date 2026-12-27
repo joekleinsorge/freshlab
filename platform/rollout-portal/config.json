@@ -47,16 +47,16 @@
       "environments": [
         {
           "name": "dev",
-          "namespace": "shop-dev",
+          "namespace": "shop-web-dev",
           "rollout": "shop-web",
-          "argocdApp": "shop-dev",
+          "argocdApp": "shop-web-dev",
           "url": "https://shop-dev.kleinsorge.dev"
         },
         {
           "name": "prod",
-          "namespace": "shop",
+          "namespace": "shop-web",
           "rollout": "shop-web",
-          "argocdApp": "shop",
+          "argocdApp": "shop-web",
           "url": "https://shop.kleinsorge.dev"
         }
       ]
@@ -74,16 +74,16 @@
       "environments": [
         {
           "name": "dev",
-          "namespace": "shop-dev",
+          "namespace": "shop-api-dev",
           "rollout": "shop-api",
-          "argocdApp": "shop-dev",
+          "argocdApp": "shop-api-dev",
           "url": "https://shop-api-dev.kleinsorge.dev/api/info"
         },
         {
           "name": "prod",
-          "namespace": "shop",
+          "namespace": "shop-api",
           "rollout": "shop-api",
-          "argocdApp": "shop",
+          "argocdApp": "shop-api",
           "url": "https://shop-api.kleinsorge.dev/api/info"
         }
       ]

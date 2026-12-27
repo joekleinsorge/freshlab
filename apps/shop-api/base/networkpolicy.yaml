@@ -1,8 +1,8 @@
 # The namespace admits nothing by default, then each workload takes only the
-# callers it has. The storefront and API are reached through the shared
-# Gateway (the loadgen, browsers and the storefront's own API calls all go
-# that way); Prometheus scrapes their metrics; only shop-api reaches Postgres.
-# Egress is not restricted, as elsewhere in the cluster.
+# callers it has. The API is reached through the shared Gateway (browsers, the
+# load generator and the other service's calls all go that way) and scraped by
+# Prometheus. Only shop-api reaches Postgres. Egress is not restricted, as elsewhere in the
+# cluster.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -14,13 +14,11 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: shop-http-ingress
+  name: shop-api-http-ingress
 spec:
   podSelector:
-    matchExpressions:
-      - key: app
-        operator: In
-        values: [shop-web, shop-api]
+    matchLabels:
+      app: shop-api
   policyTypes: [Ingress]
   ingress:
     - from:
@@ -34,7 +32,6 @@ spec:
             matchLabels:
               kubernetes.io/metadata.name: kube-prometheus-stack
       ports:
-        - {protocol: TCP, port: 8080}
         - {protocol: TCP, port: 8081}
 ---
 apiVersion: networking.k8s.io/v1

@@ -1,11 +1,9 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-# Shared by the prod (apps/shop) and dev (apps/shop-dev) Argo CD Applications.
-# Namespaces come from each Application's destination.
+# Shared by the prod (shop-web) and dev (shop-web-dev) Argo CD Applications. Namespaces
+# come from each Application's destination.
 resources:
   - shop-web.yaml
-  - shop-api.yaml
-  - postgres.yaml
   - loadgen.yaml
   - observability.yaml
   - traffic-router.yaml
