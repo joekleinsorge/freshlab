@@ -22,6 +22,7 @@ tempo:
         mountPath: /var/tempo
     securityContext:
       allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
       capabilities:
         drop:
           - ALL

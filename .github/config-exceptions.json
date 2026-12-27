@@ -2,6 +2,21 @@
   "_about": "Reviewed Trivy configuration findings accepted by the supply-chain gate (scripts/check-config-regressions.py). Each entry is bound to a vendored chart archive's SHA-256: upgrading the chart invalidates it, and the new chart's findings must be reviewed and listed again. Only vendored charts can be excepted; fix findings in our own manifests instead.",
   "exceptions": [
     {
+      "archive": "system/tempo/charts/tempo-3.2.0.tgz",
+      "sha256": "3494fb80021722b1bc4d9403f9affbe3838a849fb6563e4db94c9271cc958e05",
+      "reviewed": "2026-12-26",
+      "reasons": {
+        "KSV-0014": "Trivy scans the upstream chart defaults; the configured Tempo container uses a read-only root filesystem and a writable trace volume."
+      },
+      "findings": [
+        {
+          "target": "system/tempo/charts/tempo/templates/statefulset.yaml",
+          "id": "KSV-0014",
+          "count": 1
+        }
+      ]
+    },
+    {
       "archive": "apps/immich/charts/immich-0.14.0.tgz",
       "sha256": "cc2e71bb22d6f3e4a9a10f238a61fea57c6f40adec0c22cfd1d1ec22b4ba181a",
       "reviewed": "2026-12-19",
