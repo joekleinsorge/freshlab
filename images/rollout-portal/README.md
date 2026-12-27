@@ -135,7 +135,11 @@ linux/amd64 --build-arg VERSION=X --label org.opencontainers.image.revision=<com
 ghcr.io/joekleinsorge/rollout-portal:X images/rollout-portal`, then sign the
 digest with `cosign sign`. Put the printed `image:` reference in
 `platform/rollout-portal/portal.yaml`. A locally signed image needs its key
-trusted in `system/kyverno/templates/image-policies.yaml`.
+trusted in `system/kyverno/templates/image-policies.yaml`: add it as a new
+attestor, put it first in the portal's key list in the validation
+expression, and remove the oldest key, so only this release's key and the
+previous release's remain. Kyverno spends about 2 s on each key an image
+fails, and its image webhook refuses the pod at 10 s.
 
 ## Running locally
 

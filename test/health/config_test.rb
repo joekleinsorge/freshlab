@@ -757,3 +757,15 @@ check(frigate_media_class&.dig("parameters", "numberOfReplicas") == "2" &&
       "Frigate media claim #{frigate_media_claim_name.inspect} must use a two-copy Longhorn class selecting " \
       "node tags carried by metal2 and metal3 only, found selector #{frigate_class_selector} on #{frigate_copy_nodes}")
 puts "VolSync backup copy checks passed."
+
+# Kyverno spends about 2 s on each rollout portal key an image fails, and its
+# image webhook fails closed at 10 s. With only the pinned and previous
+# releases' keys, an image neither signed, such as a release whose key has not
+# synced yet, is still answered in about 4 s.
+image_signatures = render("system/kyverno").find do |d|
+  d["kind"] == "ImageValidatingPolicy" && d.dig("metadata", "name") == "audit-freshlab-image-signatures"
+end
+portal_keys = image_signatures.dig("spec", "attestors").map { |a| a["name"] }.grep(/\Arolloutportal/)
+check(portal_keys.size.between?(1, 2),
+      "audit-freshlab-image-signatures must keep only the pinned and previous rollout portal releases' keys, found #{portal_keys}")
+puts "Kyverno image signature checks passed."
