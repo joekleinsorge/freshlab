@@ -11,6 +11,15 @@ def command(*args)
   output
 end
 
+# raw.githubusercontent.com intermittently answers one request in a run with
+# HTTP 503 while the rest succeed. curl retries timeouts and 408, 429, 500,
+# 502, 503 and 504 answers after 1, 2, 4, 8 and 16 seconds, or after the
+# server's Retry-After.
+def download(url)
+  command("curl", "--fail", "--silent", "--show-error", "--location",
+          "--connect-timeout", "10", "--max-time", "60", "--retry", "5", url)
+end
+
 def documents(text)
   YAML.load_stream(text).compact.flat_map do |doc|
     raise "Expected a Kubernetes object" unless doc.is_a?(Hash)
@@ -95,8 +104,7 @@ def dependency_crds(archive)
     %w[clusterworkflowtemplates cronworkflows workflowartifactgctasks workfloweventbindings
        workflows workflowtaskresults workflowtasksets workflowtemplates].each do |plural|
       url = "https://raw.githubusercontent.com/argoproj/argo-workflows/#{version}/manifests/base/crds/full/argoproj.io_#{plural}.yaml"
-      crds.concat(documents(command("curl", "--fail", "--silent", "--show-error", "--location",
-                                    "--connect-timeout", "10", "--max-time", "60", url)))
+      crds.concat(documents(download(url)))
     end
   end
   crds
@@ -111,8 +119,7 @@ def render(root, output)
   cilium_version = YAML.load_file("#{root}/metal/roles/cilium/defaults/main.yml").fetch("cilium_version")
   raise "Unexpected Cilium version" unless cilium_version.match?(/\A[0-9]+\.[0-9]+\.[0-9]+\z/)
   url = "https://raw.githubusercontent.com/cilium/cilium/v#{cilium_version}/pkg/k8s/apis/cilium.io/client/crds/v2/ciliumnetworkpolicies.yaml"
-  crds.concat(documents(command("curl", "--fail", "--silent", "--show-error", "--location",
-                                "--connect-timeout", "10", "--max-time", "60", url)))
+  crds.concat(documents(download(url)))
   %w[system platform apps global].each do |layer|
     Dir.glob("#{root}/#{layer}/*").select { |p| File.directory?(p) }.sort.each do |path|
       name = File.basename(path)
@@ -155,8 +162,7 @@ def render(root, output)
   # The standard kubeconform schema collection omits CRDs themselves. Use
   # Kubernetes' pinned OpenAPI definition, including its referenced components.
   url = "https://raw.githubusercontent.com/kubernetes/kubernetes/v1.36.0/api/openapi-spec/v3/apis__apiextensions.k8s.io__v1_openapi.json"
-  openapi = JSON.parse(command("curl", "--fail", "--silent", "--show-error", "--location",
-                               "--connect-timeout", "10", "--max-time", "60", url))
+  openapi = JSON.parse(download(url))
   # controller-gen emits null for these unset runtime fields. The API accepts
   # their Go zero values, but its OpenAPI document does not express nullability.
   components = openapi.fetch("components")

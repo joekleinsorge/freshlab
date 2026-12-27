@@ -77,11 +77,32 @@ jobs:
       - name: Render, lint, and validate all Kubernetes manifests
         run: make validate-manifests
 
+      # Digests earlier runs verified stand in for an image whose registry
+      # rate-limits this runner's shared address (see check-rendered-images).
+      # Cache entries cannot be overwritten, so each run saves its own and the
+      # next restores the newest; pull requests also read the default branch's.
+      - name: Restore verified rendered image digests
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/rendered-images.tsv
+          key: rendered-images-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: rendered-images-
+
       - name: Verify rendered images and generated backup movers exist
+        id: rendered-images
+        env:
+          RENDERED_IMAGE_CACHE: ${{ runner.temp }}/rendered-images.tsv
         run: |
           FAIL_ON_UNPINNED_IMAGES=true ./scripts/check-image-pinning.sh
           ./scripts/check-vendored-charts.sh
           ./scripts/check-rendered-images
+
+      - name: Save verified rendered image digests
+        if: ${{ !cancelled() && steps.rendered-images.outcome != 'skipped' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/rendered-images.tsv
+          key: rendered-images-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Check health configuration regressions
         run: |
