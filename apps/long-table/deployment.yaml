@@ -7,9 +7,7 @@ metadata:
     app: long-table
     app.kubernetes.io/name: long-table
 spec:
-  # 0 while metal3 runs the cluster alone after metal1 and metal2 froze on
-  # 2026-12-27; it has no memory to spare. The normal count is 1.
-  replicas: 0
+  replicas: 1
   strategy:
     type: Recreate
   selector:
@@ -44,7 +42,8 @@ spec:
           env:
             - {name: HOST, value: "0.0.0.0"}
             - {name: PORT, value: "3000"}
-            - {name: TABLE_DAILY_ENABLED, value: "1"}
+            # Starting the recovery pod must not spend Claude allowance.
+            - {name: TABLE_DAILY_ENABLED, value: "0"}
             - {name: TABLE_SPEECH_URL, value: "http://long-table-speech.long-table.svc.cluster.local:8000"}
             - {name: LONG_TABLE_LIBRARY_DB, value: /app/data/library.sqlite}
             - {name: TABLE_JOURNAL, value: /app/data/journal.sqlite}
@@ -58,7 +57,9 @@ spec:
                   name: long-table-claude-token
                   key: CLAUDE_CODE_OAUTH_TOKEN
           resources:
-            requests: {cpu: 250m, memory: 2Gi}
+            # The web container peaked at 326 MiB in the observed week; 2 GiB
+            # fits neither eligible node. Keep the limit for manual sessions.
+            requests: {cpu: 250m, memory: 1Gi}
             limits: {cpu: "2", memory: 4Gi}
           readinessProbe:
             httpGet: {path: /api/voices, port: http}
