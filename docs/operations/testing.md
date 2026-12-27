@@ -139,8 +139,10 @@ main revision too. Third-party charts and the separate secrets repository retain
 their own version semantics. Newer smoke runs cancel superseded runs.
 
 The infrastructure PR gate and independent watchdog use the same tested
-`check-health-run.py` policy. Running checks cannot replace a completed failure.
-Only scheduled, manual, or post-validation runs on main qualify as evidence.
+`check-health-run.py` policy. Skipped runs are ignored; the latest non-skipped
+completed run must succeed and be fresh. Running checks cannot replace a
+completed failure. Only scheduled, manual, or post-validation runs on main
+qualify as evidence.
 
 ## One-node maintenance rehearsal
 

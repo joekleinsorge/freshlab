@@ -38,6 +38,16 @@ class HealthGateTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'concluded failure'):
             health.assess(runs, self.now)
 
+    def test_skipped_runs_do_not_replace_latest_real_result(self):
+        skipped = self.run_result(3, '2026-10-25T19:45:00Z', 'skipped')
+        self.assertEqual(health.assess([skipped, self.run_result()], self.now)['id'], 1)
+        with self.assertRaisesRegex(ValueError, 'concluded failure'):
+            health.assess([skipped, self.run_result(conclusion='failure')], self.now)
+        with self.assertRaisesRegex(ValueError, 'stale or future-dated'):
+            health.assess([skipped, self.run_result(started='2026-10-24T19:00:00Z')], self.now)
+        with self.assertRaisesRegex(ValueError, 'No non-skipped'):
+            health.assess([skipped], self.now)
+
     def test_latest_cancelled_run_blocks(self):
         with self.assertRaisesRegex(ValueError, 'cancelled'):
             health.assess([self.run_result(conclusion='cancelled')], self.now)

@@ -9,9 +9,10 @@ from pathlib import Path
 def assess(runs, now, max_age_seconds=7200):
     completed = [r for r in runs if r.get('status') == 'completed'
                  and r.get('head_branch') == 'main'
-                 and r.get('event') in ('schedule', 'workflow_dispatch', 'workflow_run')]
+                 and r.get('event') in ('schedule', 'workflow_dispatch', 'workflow_run')
+                 and r.get('conclusion') != 'skipped']
     if not completed:
-        raise ValueError('No completed trusted main-branch smoke check exists')
+        raise ValueError('No non-skipped completed trusted main-branch smoke check exists')
     latest = max(completed, key=lambda r: r['run_started_at'])
     if latest.get('conclusion') != 'success':
         raise ValueError(f"Latest smoke check {latest['id']} concluded {latest.get('conclusion')}")
