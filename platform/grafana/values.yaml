@@ -47,11 +47,6 @@ grafana:
           type: prometheus
           access: proxy
           url: http://kube-prometheus-stack-prometheus.kube-prometheus-stack:9090
-        - name: Loki
-          uid: Loki
-          type: loki
-          access: proxy
-          url: http://loki.loki:3100
   envValueFrom:
     GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET:
       secretKeyRef:

@@ -53,6 +53,62 @@ alloy:
           }
         }
 
+        // Traces: apps send OTLP to the alloy Service (4317 gRPC, 4318 HTTP).
+        otelcol.receiver.otlp "default" {
+          grpc {
+            endpoint = "0.0.0.0:4317"
+          }
+          http {
+            endpoint = "0.0.0.0:4318"
+          }
+          output {
+            traces = [otelcol.processor.memory_limiter.default.input]
+          }
+        }
+
+        // Alloy also ships every pod log: refuse spans before the 384Mi limit
+        // can OOM-kill it, for example while Tempo is down.
+        otelcol.processor.memory_limiter "default" {
+          check_interval = "1s"
+          limit          = "256MiB"
+          spike_limit    = "64MiB"
+          output {
+            traces = [otelcol.processor.batch.default.input]
+          }
+        }
+
+        otelcol.processor.batch "default" {
+          output {
+            traces = [otelcol.exporter.otlp.tempo.input]
+          }
+        }
+
+        otelcol.exporter.otlp "tempo" {
+          client {
+            endpoint = "tempo.tempo.svc.cluster.local:4317"
+            tls {
+              insecure = true
+            }
+          }
+          sending_queue {
+            sizer      = "bytes"
+            queue_size = 16777216
+          }
+          retry_on_failure {
+            max_elapsed_time = "30s"
+          }
+        }
+
+    extraPorts:
+      - name: otlp-grpc
+        port: 4317
+        targetPort: 4317
+        protocol: TCP
+      - name: otlp-http
+        port: 4318
+        targetPort: 4318
+        protocol: TCP
+
   controller:
     type: daemonset
     tolerations:

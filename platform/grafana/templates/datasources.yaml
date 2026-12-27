@@ -23,3 +23,26 @@ data:
         uid: Loki
         url: http://loki.loki:3100
         access: proxy
+        jsonData:
+          derivedFields:
+            # Log lines carrying trace_id (logfmt or JSON) link to the trace.
+            - name: trace_id
+              datasourceUid: Tempo
+              matcherRegex: '"?trace_?[iI][dD]"?[=:]\s*"?([0-9a-f]{16,32})'
+              url: '$${__value.raw}'
+              urlDisplayLabel: View trace
+      - name: Tempo
+        type: tempo
+        uid: Tempo
+        url: http://tempo.tempo:3200
+        access: proxy
+        jsonData:
+          httpMethod: GET
+          tracesToLogsV2:
+            datasourceUid: Loki
+            spanStartTimeShift: -1m
+            spanEndTimeShift: 1m
+            # Ordinary OTLP spans carry no Kubernetes attributes, so match the
+            # trace ID across all pod logs instead of mapping span tags.
+            customQuery: true
+            query: '{job="kubernetes-pods"} |= "$${__trace.traceId}"'
