@@ -1269,7 +1269,8 @@ and regenerates GRUB.
   memory-pressure taint kept them off the node.
 - Load shed at 18:12: Disney alerts, both rollout-demo stages (Rollout and
   load generator), Kindle Weather, Jellyfin, Plex, Grafana and Kube Ops View
-  are at 0 replicas in Git and live. Their normal counts are 1, except the
+  are at 0 replicas in Git and live. At 18:16 Long Table and its speech
+  service, which had just scheduled onto metal3, and Tautulli followed. Their normal counts are 1, except the
   rollout-demo Rollout at 3 in prod and 2 in dev. No claim or volume was
   touched. The Argo CD application controller was held at 0 live from 18:12
   so it would not restore them before the Git change merged.
