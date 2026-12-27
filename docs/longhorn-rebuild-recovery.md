@@ -165,8 +165,58 @@ rebuild of its copy onto metal1 brought back the stall (NODE-008).
 - Do not grow Frigate's volume in place. An expansion turns the volume head
   into a snapshot, and the next snapshot cleanup folds it into the snapshot
   below, rewriting the whole head on every copy: about 78 GB on 2026-12-27.
-  To change the size, create a new claim of this class and copy the
-  recordings in with a throttled rsync, as on 2026-12-27.
+  To change the size, create a new claim of this class, point Frigate at it,
+  and copy the old claim's media in with a throttled rsync, as on 2026-12-27:
+
+  ```sh
+  scripts/copy-frigate-media.py --context freshlab inventory --source <old claim> --out listing.tsv
+  scripts/copy-frigate-media.py --context freshlab copy --source <old claim> --target <new claim> --log copy.log
+  scripts/copy-frigate-media.py --context freshlab check [--listing listing.tsv]
+  scripts/copy-frigate-media.py --context freshlab check [--listing listing.tsv] --remove-expired-copies
+  kubectl --context freshlab -n frigate delete job/frigate-media-copy configmap/frigate-media-copy
+  ```
+
+  The copy Job runs on Frigate's node at 10,000 KiB/s. It mounts the old
+  claim read-only and never overwrites or deletes on the new one. It copies
+  clips first, then recordings newest hour first, so a stopped copy keeps
+  the newest footage. Of the recordings it copies only those Frigate's
+  database lists when the watcher starts or resumes the Job, so it writes
+  none that Frigate has already expired. The Job opts out of Reloader, which
+  otherwise deletes and recreates a Job when the watcher rewrites its
+  ConfigMap. While it runs, the script reads the nodes and
+  Prometheus every 30 seconds and suspends the Job when a voter is NotReady,
+  or on a node holding either volume's copies when etcd logs slow WAL fsyncs
+  above that node's normal rate, its NVMe stays over 85% busy for two
+  minutes, or the drive reaches 72 °C. It resumes after ten quiet minutes,
+  halves the rate from the second stop on, and gives up after the fifth.
+  Run only one watcher. If it exits, rerun the same copy command rather than
+  unsuspending the Job by hand. The Job keeps its stop count and rate; the
+  new watcher keeps it suspended for a full quiet interval. If an older Job
+  has no checkpoint, confirm it is suspended and use `--recover-stops` and
+  `--recover-quiet-node` with the stop count and quiet nodes from its log.
+  `check` compares the new claim with the old claim's listing and with
+  Frigate's database, and fails if a file Frigate lists is missing or
+  differs. A snapshot counts as listed only while its event still has one,
+  since Frigate deletes snapshots before their events. Frigate's cleanup
+  deletes recordings by database row, so a file it
+  expires after the list is read and before the copy reaches it would stay
+  on the new claim for good;
+  `--remove-expired-copies` deletes those copies and any file rsync left
+  unfinished. `check` reads the old claim's listing from the copy Job's log,
+  so delete the Job only after the last check. A suspended Job has no pod and
+  so no log: for a copy that ends suspended, pass the inventory's listing
+  with `--listing`.
+
+  On 2026-12-27 the copy stopped four times in 90 minutes, at 10,000, 5,000
+  and 2,500 KiB/s, each time on slow WAL fsyncs on metal2; at the second stop
+  metal2 was NotReady for about three minutes. metal2's drive had slowed since
+  2026-12-24, its median write rising from 4-5 ms to 7-14 ms, and its etcd
+  also logged slow fsyncs with no copy running: from about 23:00 to 04:00 UTC
+  most days, and around 02:50, 08:50, 14:50 and 20:50 UTC, when backups run.
+  It stayed quiet from 09:00 to 13:00 UTC. The copy was ended there, with
+  every clip and 10.6 GiB of recordings copied. The other 36 GiB of
+  recordings from before the switch, which Frigate keeps for five days at
+  most, were left on the old claim.
 
 - `storageOverProvisioningPercentage` is 120 so the 110 GiB claim fits on
   metal3, which had 56 GiB of scheduling room at 100. On 2026-12-27 the
