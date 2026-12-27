@@ -28,7 +28,7 @@ backups:
   # Single-replica class for the copy each Snapshot-mode run makes from that
   # snapshot (templates/clone-storageclass.yaml).  Restore drills and restore
   # caches use it too (system/argo-workflows-ops disposableStorageClassName).
-  storageClassName: longhorn-volsync-clone
+  storageClassName: &copyClass longhorn-volsync-clone
   # Longhorn node tag the class requires; only metal2 and metal3 carry it
   # (system/longhorn storageNodes).  Without it Longhorn put each new copy on
   # the only disk with unscheduled space, metal1's, and the copies measured
@@ -147,6 +147,24 @@ backups:
       pvc: immich-postgres-data-v18
       schedule: "2 0,6,12,18 * * *"
       paused: false
+      # The Restic cache claim lasts as long as this source, and VolSync sets
+      # its class only when it creates it.  This cache and Paperless's predate
+      # backups.storageClassName (2026-12-24), so each kept a replica on metal1
+      # on the default two-replica class until both were replaced on
+      # 2026-12-27.  Naming the copy class keeps a new cache there even if this
+      # source stops rendering storageClassName, as a Direct copy does.
+      cacheStorageClassName: *copyClass
+      # metal0, which the default moverAffinity prefers, has left the cluster,
+      # so nothing kept these movers off metal1.  Require the nodes the copy
+      # class may use; a mover waits Pending while neither can take it.
+      moverAffinity: &copyNodes
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values: [metal2, metal3]
       # PostgreSQL owns 0700 directories; a capability-free root mover cannot
       # traverse them. Run as the database owner, with group access to its cache.
       moverSecurityContext:
@@ -166,6 +184,9 @@ backups:
       pvc: paperless-data
       schedule: "47 0,6,12,18 * * *"
       paused: false
+      # As for Immich's database above.
+      cacheStorageClassName: *copyClass
+      moverAffinity: *copyNodes
       moverSecurityContext:
         runAsUser: 1000
         runAsGroup: 1000

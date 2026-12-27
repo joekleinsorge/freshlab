@@ -1172,3 +1172,49 @@ and regenerates GRUB.
   image filesystem of its own.
 - Rollback: restore `65`/`55`, remove `minimum-image-ttl-duration` in the
   k3s role and rerun the same tag one voter at a time.
+
+### Immich and Paperless backup caches off metal1, 2026-12-27 UTC
+
+- Risk: the 1 GiB Restic caches of `immich/immich-postgres-data-v18` and
+  `paperless/paperless-data` (`volsync-src-<source>-cache`) were on the
+  default two-replica `longhorn` class, each with one replica on metal1 and
+  one on metal3. Any successful backup would have written cache data to
+  metal1's NVMe, which also holds etcd's WAL. Their movers only preferred
+  metal0, which has left the cluster, so they could also run on metal1.
+- Cause: VolSync v0.17.0 sets a cache claim's class only when it creates the
+  claim, from `cacheStorageClassName` or else the source's `storageClassName`.
+  These caches date from 2026-10-19 and 2026-12-13, before the copy class
+  existed, so the 2026-12-24 class change never reached them. Every other
+  source's cache is in the same state.
+- Live, 07:52-07:53 UTC, one source at a time: with etcd ready, three Ready
+  voters, each cache owned by its source with reclaim policy `Delete`, and
+  each mover pod still waiting on its faulted 50 GiB snapshot copy, each cache
+  claim and the mover pod holding it were deleted. VolSync made new empty
+  caches on `longhorn-volsync-clone`; each has one healthy replica, on metal2.
+  Both old volumes and their metal1 replicas are gone. The application claims
+  did not change: Paperless keeps replicas on metal2 and metal3, Immich's
+  database on metal1 and metal3.
+- A manual patch on 2026-12-19 still co-owned the metal0 preference on
+  Immich's source, so Argo CD's server-side apply would have kept it beside
+  the new rule. Its `managedFields` entry was removed (metadata only; the
+  generation did not change). A server-side dry run as `argocd-controller`
+  then gave both sources only the new rule and the cache class.
+- Git: both sources set `cacheStorageClassName: longhorn-volsync-clone` and
+  require `kubernetes.io/hostname` in metal2 or metal3 for their movers. Copy
+  method stays `Snapshot`; claims, repositories, schedules and retention do
+  not change. `test/health/config_test.rb` fails if either source loses the
+  cache class or allows a mover node outside the `volsync-copy` nodes.
+- After reconciliation: VolSync cannot update a Job's pod template, so it
+  deletes each waiting mover Job and creates it again with the new rule.
+  Confirm both sources show the required rule and no metal0 preference, each
+  mover pod runs on metal2 or metal3, and each cache is still the 2026-12-27
+  claim on `longhorn-volsync-clone` with one replica. Neither backup can finish
+  until metal2 or metal3 has room for a 50 GiB snapshot copy; at 07:53 they
+  had 45.8 and 15.8 GiB.
+- Remaining risk: a one-replica cache is unavailable while its node is down,
+  and its source's backups wait; deleting the cache claim lets the next run
+  start with an empty one. A mover waits Pending while neither metal2 nor
+  metal3 can take it.
+- Rollback: remove `cacheStorageClassName` and `moverAffinity` from both
+  sources. The movers return to the default preference; the caches stay where
+  they are unless their claims are deleted.
