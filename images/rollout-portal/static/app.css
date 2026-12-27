@@ -37,9 +37,8 @@ main { padding: 28px var(--pad) 64px; }
 .picker {
   appearance: none; font: 500 15px var(--sans); color: var(--ink); border: 1.5px solid var(--ink); border-radius: 999px;
   padding: 4px 34px 4px 14px; cursor: pointer;
-  /* The caret is two gradients: the page's CSP allows no data: images. */
-  background: linear-gradient(45deg, transparent 50%, var(--muted) 50%) no-repeat right 17px center / 6px 6px,
-              linear-gradient(-45deg, transparent 50%, var(--muted) 50%) no-repeat right 11px center / 6px 6px, #fff;
+  /* The caret is a gradient: the page's CSP allows no data: images. */
+  background: conic-gradient(from 135deg at 50% 0, var(--muted) 0 90deg, transparent 0) no-repeat right 14px center / 10px 5px, #fff;
 }
 .picker:focus-visible { outline: 3px solid var(--canary); outline-offset: 2px; }
 .app-head .stamp { margin-left: auto; color: var(--faint); font: 400 12px var(--mono); }

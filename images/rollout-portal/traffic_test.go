@@ -474,3 +474,21 @@ func TestConfigValidatesTheTrafficSectionAndDuplicateApps(t *testing.T) {
 		}
 	}
 }
+
+// A first analysis measurement that found no metric data comes back as Error.
+// It must not draw a red cross: only the later verdict is a check.
+// Shape read from a live rollout-demo AnalysisRun.
+func TestCheckMarksIgnoreMeasurementsWithoutData(t *testing.T) {
+	var run AnalysisRun
+	body := `{"status":{"metricResults":[
+	  {"name":"success-rate","measurements":[
+	    {"phase":"Error","startedAt":"2026-12-26T21:12:50Z","finishedAt":"2026-12-26T21:12:50Z"},
+	    {"phase":"Successful","startedAt":"2026-12-26T21:13:00Z","finishedAt":"2026-12-26T21:13:00Z"}]}]}}`
+	if err := json.Unmarshal([]byte(body), &run); err != nil {
+		t.Fatal(err)
+	}
+	marks := checkMarks(&run)
+	if len(marks) != 1 || !marks[0].Pass {
+		t.Fatalf("marks = %+v, want one passing check", marks)
+	}
+}

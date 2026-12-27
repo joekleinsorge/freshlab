@@ -197,6 +197,9 @@ func bandWindow(ro *Rollout, run *AnalysisRun, now time.Time) (time.Time, time.T
 	if ended := rolloutEnded(ro); ended != nil && ended.Add(time.Minute).Before(now) {
 		end = ended.Add(time.Minute)
 	}
+	if !end.After(start) {
+		start = end.Add(-10 * time.Minute)
+	}
 	return start, end
 }
 
@@ -315,7 +318,9 @@ func checkMarks(run *AnalysisRun) []CheckMark {
 				continue
 			}
 			m := mr.Measurements[i]
-			if m.Phase == "Running" || m.Phase == "" {
+			// An Error measurement means the metric had no data yet, which
+			// says nothing about the canary; only a verdict makes a mark.
+			if m.Phase == "Running" || m.Phase == "" || m.Phase == "Error" || m.Phase == "Pending" {
 				continue
 			}
 			seen = true

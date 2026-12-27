@@ -84,7 +84,7 @@
         el('tspan', { 'font-weight': 600, 'font-size': 16 }, `${pct(side.share)} of requests`),
         info.set != null && SETTINGS.setWeight ? el('tspan', { fill: MUTED }, ` · set ${info.set}%`) : null);
       const ok = side.success == null ? 'no requests' : pct(side.success) + ' ok';
-      const p95 = side.p95Ms == null ? 'p95 –' : `p95 ${Math.round(side.p95Ms)} ms`;
+      const p95 = side.p95Ms == null ? 'p95 –' : `p95 ${side.p95Ms < 10 ? side.p95Ms.toFixed(1) : Math.round(side.p95Ms)} ms`;
       g.append(line2, el('text', { x: x + 26, y: y + 29, 'font-size': 12.5, class: 'm', fill: MUTED }, `${rateText(side.rate)} · ${ok} · ${p95}`));
       return g;
     }
@@ -153,7 +153,7 @@
         g.append(el('text', { x: W.x0 - 8, y: Y(f) + 4, 'text-anchor': 'end', 'font-size': 11, class: 'm', fill: FAINT }, f * 100 + '%'));
       }
       if (d) {
-        const tickEvery = [30, 60, 120, 300].find((s) => (to - from) / 1000 / s <= 8) * 1000 || 300000;
+        const tickEvery = [60, 120, 300].find((s) => (to - from) / 1000 / s <= 8) * 1000 || 300000;
         for (let t = Math.ceil(from / tickEvery) * tickEvery; t <= to; t += tickEvery) {
           g.append(el('text', { x: X(t), y: W.check + 20, 'text-anchor': 'middle', 'font-size': 11, class: 'm', fill: FAINT }, minuteFmt.format(new Date(t))));
         }
@@ -212,7 +212,7 @@
         html('span', { class: 'v' }, html('i', { class: r.role }), r.role === 'canary' ? b.canary : b.stable))));
       const none = !rows.length ? html('p', { class: 'sub' }, d ? 'No requests in the last few minutes.' : 'Waiting for the gateway…') : null;
       recentBox.replaceChildren(html('div', { class: 'section-head' }, html('h4', {}, 'Recent requests'), html('span', { class: 'meta' }, 'from the gateway’s access log')),
-        list, none, ...(d ? d.errors.filter((e) => e.startsWith('Recent')).map((e) => html('p', { class: 'sub' }, e)) : []));
+        list, ...(none ? [none] : []), ...(d ? d.errors.filter((e) => e.startsWith('Recent')).map((e) => html('p', { class: 'sub' }, e)) : []));
     }
 
     self.update = (env, traffic) => {
