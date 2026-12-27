@@ -159,7 +159,11 @@ def job_manifest(mode, source, target, retain_days):
     labels = {'app.kubernetes.io/name': JOBS[mode]}
     return {
         'apiVersion': 'batch/v1', 'kind': 'Job',
-        'metadata': {'name': JOBS[mode], 'namespace': NAMESPACE, 'labels': labels},
+        'metadata': {'name': JOBS[mode], 'namespace': NAMESPACE, 'labels': labels,
+                     # Reloader (autoReloadAll) reloads a Job on a ConfigMap
+                     # change by deleting and recreating it, which raced the
+                     # watcher's resume on 2026-12-27.
+                     'annotations': {'reloader.stakater.com/auto': 'false'}},
         'spec': {
             # A suspend may end a pod in failure; the watcher gives up after
             # five stops, so stops alone never exhaust this.
@@ -526,7 +530,7 @@ def cmd_copy(args):
     if not raw:
         manifest = job_manifest('copy', args.source, args.target, args.retain_days)
         manifest['spec']['suspend'] = True
-        manifest['metadata']['annotations'] = {CHECKPOINT: json.dumps(watch.checkpoint)}
+        manifest['metadata']['annotations'][CHECKPOINT] = json.dumps(watch.checkpoint)
         kubectl(['create', '-f', '-'], data=json.dumps(manifest))
 
     def interrupted(signum, _frame):
