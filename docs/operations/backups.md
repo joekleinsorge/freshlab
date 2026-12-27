@@ -208,19 +208,43 @@ to a separate claim, and remove the exception before putting the preserved
 claim back into service. Frigate continues to use its separate interim media
 claim; its config backup is still required.
 
-The interim media claim, `frigate-media-interim-replicated`, has no backup: its
-recordings are short-lived and are discarded when Frigate returns to the
-restored claim. Its `replica_only_volumes` entry still requires two Longhorn
-copies on separate nodes, so losing one node does not stop recording.
-`scripts/check-cluster-state.py` checks the copies but not a backup, and
-`scripts/reconcile-storage-policy.py` raises the replica count like any other
-entry. The configuration test fails if the claim Frigate records to has no
-such entry. The earlier single-copy claim, `frigate-media-interim`, stays
-detached until its recordings age out, then a later change removes it.
-
 The chosen homelab recovery scope is the existing off-node NAS copy. No additional
 off-site destination or independent-copy infrastructure is required. Longhorn
 replicas are availability copies; the NAS repositories are the restore source.
+
+### Frigate recording backup policy
+
+Frigate records to `frigate-media-interim-replicated` without a recurring backup.
+A previous Direct media backup stalled a control-plane node, and a Snapshot
+backup would write another large copy. Keep the separate `frigate-config`
+backup enabled. The `replica_only_volumes` entry still requires two independent
+Longhorn copies, but losing all copies means losing the current recordings.
+Do not switch recording back to the detached archive on node recovery.
+
+The retired `frigate-media` source pointed at `frigate-media-restore-20261003`.
+Argo CD prunes only the source; Kubernetes garbage-collects its owned mover
+Job and disposable cache. Neither recording claim nor the historical NAS
+repository and its Secret are owned by the source. Removing it does not delete
+or refresh the archived snapshots.
+
+For footage in the historical repository, use the Argo restore workflow directly.
+`make restore` looks up a live ReplicationSource for mover identity and cannot be
+used for this retired source. Here `source-pvc` names the repository Secret
+prefix, not a claim to mount. For an authorized recovery, verify free capacity
+and a quiet cluster before restoring into a new claim, never the active one:
+
+```shell
+argo submit --namespace argocd \
+  --from clusterworkflowtemplate/freshlab-volsync-restore \
+  -p namespace=frigate -p source-pvc=frigate-media \
+  -p restore-pvc=frigate-media-archive-recovery -p capacity=150Gi \
+  -p storage-class=longhorn-volsync-clone --watch
+```
+
+This restores only the archived backup, not recent recordings. Check the
+restored data before any workload switch, and keep both original claims. Do not
+resume a recording backup by re-enabling the retired source; reconsider only
+with a validated plan for storage load and a separate repository.
 
 ## Isolated etcd recovery drill
 
