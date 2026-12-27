@@ -57,6 +57,18 @@ if [[ ! -s "$scratch/images" ]]; then
 fi
 sort -u -o "$scratch/images" "$scratch/images"
 
+# RENDERED_IMAGE_CACHE optionally names a file of tab-separated reference,
+# linux/amd64 digest and verification time (Unix seconds). The check reads it
+# and rewrites it with every image it verifies.
+cache="${RENDERED_IMAGE_CACHE:-}"
+now=$(date +%s)
+# ECR Public refuses anonymous requests from an address that has pulled 500 GB
+# in a month, and hosted runners share addresses, so retrying from the same
+# runner cannot succeed. A rate-limited image passes on a digest this check
+# resolved within the last week instead.
+oldest=$((now - 7 * 24 * 60 * 60))
+: > "$scratch/verified"
+
 failures=0
 while IFS= read -r reference; do
   if [[ "$reference" == *'{{'* || "$reference" == *'${'* ]]; then
@@ -64,10 +76,29 @@ while IFS= read -r reference; do
     failures=$((failures + 1))
     continue
   fi
-  if ! crane digest --platform linux/amd64 "$reference" >/dev/null; then
-    echo "Image unavailable for linux/amd64: $reference" >&2
-    failures=$((failures + 1))
+  if digest=$(crane digest --platform linux/amd64 "$reference" 2> "$scratch/registry-error"); then
+    printf '%s\t%s\t%s\n' "$reference" "$digest" "$now" >> "$scratch/verified"
+    continue
   fi
+  cat "$scratch/registry-error" >&2
+  if [[ -n "$cache" && -f "$cache" ]] && grep -Eqi 'toomanyrequests|429 too many requests' "$scratch/registry-error" &&
+    verified=$(awk -F '\t' -v reference="$reference" -v oldest="$oldest" \
+      '$1 == reference && $3 >= oldest { print; found = 1; exit } END { exit !found }' "$cache"); then
+    printf '%s\n' "$verified" >> "$scratch/verified"
+    IFS=$'\t' read -r _ digest verified_at <<< "$verified"
+    message="Registry rate limit for $reference; accepting its linux/amd64 digest $digest verified $(((now - verified_at) / 3600)) hours ago."
+    echo "$message" >&2
+    if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+      echo "::warning title=Rendered image verified from cache::$message"
+    fi
+    continue
+  fi
+  echo "Image unavailable for linux/amd64: $reference" >&2
+  failures=$((failures + 1))
 done < "$scratch/images"
+if [[ -n "$cache" ]]; then
+  mkdir -p "$(dirname "$cache")"
+  cp "$scratch/verified" "$cache"
+fi
 ((failures == 0)) || { echo "$failures rendered image(s) failed registry verification." >&2; exit 1; }
 echo "Every rendered workload and generated mover image is available for linux/amd64."

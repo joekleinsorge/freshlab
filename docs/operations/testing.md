@@ -9,8 +9,17 @@ resources and applies strict Kubernetes 1.36 schemas. Custom-resource schemas co
 from pinned chart CRDs; Argo Workflows schemas come from its chart-matched release.
 Missing schemas fail validation. Generated Argo resource manifests are expanded
 with validation parameter values and checked as Kubernetes objects too.
+Pinned schema downloads retry timeouts and HTTP 408, 429, 500, 502, 503 and 504
+answers five times with backoff.
 Supply-chain workflows add vulnerability, configuration, SBOM, and dependency
 checks.
+
+`make verify-images` records each linux/amd64 digest it resolves in the file
+named by `RENDERED_IMAGE_CACHE`, when that is set; the validation workflow keeps
+it in the Actions cache. When a registry rate-limits the runner, as ECR Public
+does once a shared runner address has pulled 500 GB in a month, an image whose
+digest was verified in the past week passes with a warning. Any other registry
+error, or a rate limit with no verification that recent, still fails.
 
 ## Live smoke test
 
