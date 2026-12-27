@@ -643,6 +643,17 @@ check(free_fraction && image_gc_high,
 check(Integer(image_gc_high) < (1 - Float(free_fraction)) * 100,
       "kubelet image-gc-high-threshold=#{image_gc_high} must sit below FreshlabNodeFilesystemLow's " \
       "#{((1 - Float(free_fraction)) * 100).round}% used line so unused images go before the alert fires")
+# On 2026-12-26 metal2's Longhorn replicas, ext4 reserve and in-use images sat
+# above the collection line, so every kubelet pass deleted all unused images and
+# the VolSync mover image was pulled again before nearly every backup slot.
+# Longhorn can fill a disk past any line below the alert, so only a minimum age
+# bounds that, to one pull of each image a day.
+image_ttl = kubelet_args.find { |arg| arg.start_with?("minimum-image-ttl-duration=") }&.split("=", 2)&.last.to_s
+duration_units = { "h" => 3600, "m" => 60, "s" => 1, "ms" => 0.001 }
+image_ttl_seconds = image_ttl.scan(/(\d+(?:\.\d+)?)(h|ms|m|s)/).sum { |n, unit| Float(n) * duration_units.fetch(unit) }
+check(image_ttl.match?(/\A(?:\d+(?:\.\d+)?(?:h|ms|m|s))+\z/) && image_ttl_seconds >= 24 * 3600,
+      "kubelet minimum-image-ttl-duration=#{image_ttl.inspect} must keep unused images at least 24h, so a node " \
+      "whose Longhorn data is over the collection line pulls a backup mover image at most once a day")
 
 longhorn_default_settings = YAML.safe_load(
   render("system/longhorn").find { |d| d["kind"] == "ConfigMap" && d.dig("metadata", "name") == "longhorn-default-setting" }

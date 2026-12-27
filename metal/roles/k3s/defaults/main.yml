@@ -67,8 +67,20 @@ k3s_kubelet_args:
   # unused images below FreshlabNodeFilesystemLow's 70% used line, so the alert
   # reports data that cannot be reclaimed.  At 75/60, metal1 kept 387 images
   # (141 GiB, 79 in use) and crossed the alert on 2026-12-24.
-  - image-gc-high-threshold=65
-  - image-gc-low-threshold=55
+  # kubelet measures the whole filesystem: where Longhorn replicas, the ext4
+  # reserve and in-use images already pass the low line, every 5-minute pass
+  # deletes all unused images.  At 65/55 metal2 sat at 66-67% and re-pulled the
+  # 208 MB VolSync mover image before nearly every backup slot (2026-12-26),
+  # writing to the drive etcd uses.  kubelet reads usage as
+  # 100 - floor(available %), so 69 collects above 68% used; stopping at 67
+  # removes least recently used images and keeps the ones in steady use.
+  - image-gc-high-threshold=69
+  - image-gc-low-threshold=67
+  # Longhorn schedules replicas until a disk has 25% free, past any line below
+  # the alert.  Keep each unused image a day after kubelet first sees it, so a
+  # node stuck over the line pulls an image at most once a day.  Disk-pressure
+  # eviction honours this age too, so it evicts pods rather than reclaim them.
+  - minimum-image-ttl-duration=24h
   - container-log-max-size=10Mi
   - container-log-max-files=3
 
