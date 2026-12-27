@@ -1123,3 +1123,52 @@ and regenerates GRUB.
   claim. There is no automatic resume when a node returns. Use the
   [archive restore procedure](backups.md#frigate-recording-backup-policy)
   instead of recreating the source to recover historical footage.
+
+### metal2 deleting every unused image, 2026-12-27 UTC
+
+- Impact: since k3s restarted on metal2 under the 65/55 image thresholds
+  (2026-12-26 00:50, again 2026-12-27 02:46), every 5-minute kubelet image
+  collection removed all unused images. containerd pulled the 208 MB VolSync
+  mover image 15 times from 01:08 to 05:33 on Dec 26 and at 03:03, 03:40 and
+  03:49 on Dec 27, and the 320 KB pause image before most new pods. The
+  minutes after the Dec 27 pulls show 182, 611-947 and 98-146 ms average
+  writes on the NVMe etcd shares. Sources: metal2's containerd log, its k3s
+  journal (`image_gc_manager`, `FreeDiskSpaceFailed`) and Prometheus.
+- Cause: kubelet measures the whole root filesystem. At 04:40 on Dec 27 it
+  read 66-67% used: Longhorn replicas 266 GB (53%), ext4 reserved blocks
+  21 GB (4%), containerd 32 GB (6%, every image in use) and about 12 GB of
+  system data. Deleting unused images could never reach 55%, so each pass
+  deleted all of them and freed at most 208 MB. metal3 read 53% and metal1
+  20%, below the line; metal1 still runs the 75/60 values from before
+  2026-12-24.
+- Git: the k3s role now sets `image-gc-high-threshold=69`,
+  `image-gc-low-threshold=67` and `minimum-image-ttl-duration=24h`. kubelet
+  reads usage as `100 - floor(available %)`, so it starts collecting above
+  68% used, under `FreshlabNodeFilesystemLow`'s 70%, and stops at 67%, which
+  removes the least recently used images and keeps those in steady use. An
+  unused image stays at least a day after kubelet first sees it (or since
+  the last k3s restart), so a node whose Longhorn data alone passes the line,
+  which Longhorn's 25% free scheduling floor allows, pulls each image at most
+  once a day. `test/health/config_test.rb` keeps the threshold under the
+  alert and the minimum age at a day or more.
+- Apply after merge, one voter per run, metal2 first:
+  `ansible-playbook -i inventories/prod.yml cluster.yml --limit metal2 --tags config`
+  from `metal/`. Only `/etc/rancher/k3s/config.yaml` changes, which restarts
+  k3s; the k3s version does not change. Start with all three voters Ready,
+  etcd healthy on every member and no Longhorn rebuild on metal2. Before the
+  next node, require metal2 Ready, no new slow WAL fsync and no
+  `Removing image` in its k3s journal. metal3 and metal1 follow in separate
+  runs with the same checks; until then they keep their old values.
+- Verify on metal2 for 24 hours after the restart: its containerd log
+  (`/var/lib/rancher/k3s/agent/containerd/containerd.log`) shows at most one
+  `stop pulling image quay.io/backube/volsync` per mover digest, and the
+  k3s journal shows no `Removing image` while kubelet reads 68% or less.
+- Remaining risk: once metal2's data passes 68% used, every pass again
+  deletes images unused for over a day, and the alert fires two points later.
+  Under disk pressure kubelet cannot reclaim images younger than a day, so it
+  evicts pods sooner. The pause image reads unpinned on metal2 and metal3,
+  although containerd's `pinned_images.sandbox` names it; that needs its own
+  fix. Separating Longhorn from the root disk (ADR 0001) gives kubelet an
+  image filesystem of its own.
+- Rollback: restore `65`/`55`, remove `minimum-image-ttl-duration` in the
+  k3s role and rerun the same tag one voter at a time.
