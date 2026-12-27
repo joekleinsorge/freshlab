@@ -165,8 +165,33 @@ rebuild of its copy onto metal1 brought back the stall (NODE-008).
 - Do not grow Frigate's volume in place. An expansion turns the volume head
   into a snapshot, and the next snapshot cleanup folds it into the snapshot
   below, rewriting the whole head on every copy: about 78 GB on 2026-12-27.
-  To change the size, create a new claim of this class and copy the
-  recordings in with a throttled rsync, as on 2026-12-27.
+  To change the size, create a new claim of this class, point Frigate at it,
+  and copy the old claim's media in with a throttled rsync, as on 2026-12-27:
+
+  ```sh
+  scripts/copy-frigate-media.py inventory --source <old claim>
+  scripts/copy-frigate-media.py copy --source <old claim> --target <new claim> --log copy.log
+  scripts/copy-frigate-media.py check
+  scripts/copy-frigate-media.py check --remove-expired-copies
+  kubectl -n frigate delete job/frigate-media-copy configmap/frigate-media-copy
+  ```
+
+  The copy Job runs on Frigate's node at 10,000 KiB/s. It mounts the old
+  claim read-only and never overwrites or deletes on the new one. It copies
+  clips first, then recordings newest hour first, so a stopped copy keeps
+  the newest footage. While it runs, the script reads the nodes and
+  Prometheus every 30 seconds and suspends the Job when a voter is NotReady,
+  or on a node holding either volume's copies when etcd logs slow WAL fsyncs
+  above that node's normal rate, its NVMe stays over 85% busy for two
+  minutes, or the drive reaches 72 °C. It resumes after ten quiet minutes,
+  halves the rate from the second stop on, and gives up after the fifth.
+  `check` compares the new claim with the old claim's listing and with
+  Frigate's database, and fails if a file Frigate lists is missing or
+  differs. Frigate's cleanup deletes recordings by database row, so a file it
+  expires before the copy reaches it would stay on the new claim for good;
+  `--remove-expired-copies` deletes those copies and any file rsync left
+  unfinished. `check` reads the old claim's listing from the copy Job's log,
+  so delete the Job only after the last check.
 
 - `storageOverProvisioningPercentage` is 120 so the 110 GiB claim fits on
   metal3, which had 56 GiB of scheduling room at 100. On 2026-12-27 the
