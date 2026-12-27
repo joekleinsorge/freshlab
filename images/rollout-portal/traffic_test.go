@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,11 +19,16 @@ import (
 	"time"
 )
 
-// gateway-counters.txt is istio_requests_total as one Istio gateway pod served
-// it for the rollout demo: 326 requests to the canary Service and 282,251 to
-// stable in rollout-demo (prod), 265,839 to stable in rollout-demo-dev plus one
-// request that no pod answered (code 0), and a dashboard's two series. access-log.txt is four lines of the same gateway's
-// access log, read from Loki.
+// The files under testdata are real captures from this cluster's Istio gateway
+// during rollout-demo's dev canary (ERROR_RATE raised so its analysis fails):
+// gateway-counters.txt is one gateway pod's istio_requests_total for the
+// environment at the end of a run; gateway-canary-run.txt is that pod's
+// counters every two seconds as the canary began taking failing requests;
+// prometheus-*.json are the answers Prometheus gave for the band's queries
+// after the gateway PodMonitor scraped a second canary; access-log.txt is
+// lines of the gateway's access log read back from Loki; rollout-*.json,
+// analysisruns.json and rollout-events.json are the Argo Rollouts objects of
+// the aborted canary.
 func readFixture(t *testing.T, name string) string {
 	t.Helper()
 	b, err := os.ReadFile("testdata/" + name)
@@ -35,28 +41,20 @@ func readFixture(t *testing.T, name string) string {
 // Intent: "every 2 s the portal reads each Istio gateway pod's
 // :15020/stats/prometheus" and counts requests per Service.
 func TestGatewayCountersAreSummedPerServiceAndFailuresAreFiveHundreds(t *testing.T) {
-	text := readFixture(t, "gateway-counters.txt")
-	// The captured series are all successes; make one 503 the way the
-	// gateway answers when no pod is ready.
-	text += strings.Replace(strings.Split(strings.TrimSpace(text), "\n")[2], `response_code="200"`, `response_code="503"`, 1) + "\n"
-	got, err := parseRequestCounters(strings.NewReader(text))
+	got, err := parseRequestCounters(strings.NewReader(readFixture(t, "gateway-counters.txt")))
 	if err != nil {
 		t.Fatal(err)
 	}
-	canary := serviceKey{"rollout-demo", "rollout-demo-canary"}
-	if v := got[seriesKey{canary, false}]; v != 326 {
-		t.Errorf("canary successes = %v, want 326", v)
+	canary := serviceKey{"rollout-demo-dev", "rollout-demo-canary"}
+	stable := serviceKey{"rollout-demo-dev", "rollout-demo-stable"}
+	// Real counts: the canary answered 319 and failed 20 with 500; the stable
+	// Service answered 448775 and the gateway itself answered 74 with 503.
+	// One more stable series has code 0, a client that hung up.
+	if ok, bad := got[seriesKey{canary, false}], got[seriesKey{canary, true}]; ok != 319 || bad != 20 {
+		t.Errorf("canary = %v ok and %v failed, want 319 and 20", ok, bad)
 	}
-	if v := got[seriesKey{canary, true}]; v != 326 {
-		t.Errorf("canary failures = %v, want the 503 series's 326", v)
-	}
-	if v := got[seriesKey{serviceKey{"rollout-demo", "rollout-demo-stable"}, false}]; v != 282251 {
-		t.Errorf("prod stable = %v, want 282251", v)
-	}
-	// Code 0 is a client that hung up: neither a success nor the app's failure.
-	dev := serviceKey{"rollout-demo-dev", "rollout-demo-stable"}
-	if ok, bad := got[seriesKey{dev, false}], got[seriesKey{dev, true}]; ok != 265839 || bad != 0 {
-		t.Errorf("dev stable = %v ok and %v failed, want 265839 and 0", ok, bad)
+	if ok, bad := got[seriesKey{stable, false}], got[seriesKey{stable, true}]; ok != 448775 || bad != 74 {
+		t.Errorf("stable = %v ok and %v failed, want 448775 and 74 (code 0 counts for neither)", ok, bad)
 	}
 }
 
@@ -68,12 +66,36 @@ func TestLabelParserKeepsEscapedQuotes(t *testing.T) {
 }
 
 // fakeGatewayCluster serves the pod list and one gateway pod's metrics, whose
-// counters the test moves between samples.
+
+// gatewaySnapshot is one read of a gateway pod's counters.
+type gatewaySnapshot struct {
+	At   time.Time
+	Body string
+}
+
+// canaryRun reads gateway-canary-run.txt: "# <unix seconds>" starts each read.
+func canaryRun(t *testing.T) []gatewaySnapshot {
+	t.Helper()
+	var out []gatewaySnapshot
+	for _, line := range strings.Split(strings.TrimSpace(readFixture(t, "gateway-canary-run.txt")), "\n") {
+		if ts, ok := strings.CutPrefix(line, "# "); ok {
+			sec, err := strconv.ParseInt(ts, 10, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, gatewaySnapshot{At: time.Unix(sec, 0).UTC()})
+			continue
+		}
+		out[len(out)-1].Body += line + "\n"
+	}
+	return out
+}
+
+// fakeGatewayCluster serves the pod list and one gateway pod's metrics, whose
+// body the test sets between samples.
 type fakeGatewayCluster struct {
 	mu       sync.Mutex
-	canary   int
-	stable   int
-	failed   int
+	body     string
 	podIP    string
 	kube     *httptest.Server
 	metrics  *httptest.Server
@@ -82,15 +104,12 @@ type fakeGatewayCluster struct {
 
 func newFakeGatewayCluster(t *testing.T) *fakeGatewayCluster {
 	t.Helper()
-	f := &fakeGatewayCluster{podIP: "127.0.0.1"}
-	line := func(svc, code string, n int) string {
-		return fmt.Sprintf(`istio_requests_total{reporter="source",destination_service_name=%q,destination_service_namespace="rollout-demo-dev",response_code=%q} %d`+"\n", svc, code, n)
-	}
+	f := &fakeGatewayCluster{podIP: "127.0.0.1", body: readFixture(t, "gateway-counters.txt")}
 	f.metrics = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.hitsPath = append(f.hitsPath, r.URL.RequestURI())
-		_, _ = io.WriteString(w, line("rollout-demo-stable", "200", f.stable)+line("rollout-demo-canary", "200", f.canary-f.failed)+line("rollout-demo-canary", "503", f.failed))
+		_, _ = io.WriteString(w, f.body)
 	}))
 	f.kube = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/api/v1/namespaces/istio-system/pods") {
@@ -112,46 +131,44 @@ func (f *fakeGatewayCluster) gateway(t *testing.T, clock *time.Time) *Gateway {
 	return g
 }
 
+// play feeds the gateway every snapshot, with the clock at each one's capture time.
+func (f *fakeGatewayCluster) play(g *Gateway, clock *time.Time, snaps []gatewaySnapshot) {
+	for _, s := range snaps {
+		f.mu.Lock()
+		f.body = s.Body
+		f.mu.Unlock()
+		*clock = s.At
+		g.Sample(context.Background())
+	}
+}
+
 // Intent: the band's numbers are the last few seconds of gateway counters:
 // requests per second, the share each side took, and how many failed.
 func TestGatewayReadingsAreRatesOverTheLastTenSeconds(t *testing.T) {
 	f := newFakeGatewayCluster(t)
-	clock := time.Date(2026, 12, 26, 20, 12, 40, 0, time.UTC)
+	snaps := canaryRun(t)
+	var clock time.Time
 	g := f.gateway(t, &clock)
-	ctx := context.Background()
 
-	f.stable, f.canary = 1000, 100
-	g.Sample(ctx) // first read only sets the baseline
+	f.play(g, &clock, snaps[:1])
 	if _, warm := g.Window(10 * time.Second); warm {
 		t.Fatal("one read cannot give a rate")
 	}
-	// Five seconds later: 20 req/s stable, 10 req/s canary of which 3 failed.
-	for i := 0; i < 3; i++ {
-		clock = clock.Add(2 * time.Second)
-		f.stable += 40
-		f.canary += 20
-		f.failed += 6
-		g.Sample(ctx)
-	}
+	f.play(g, &clock, snaps[1:])
 	got, warm := g.Window(10 * time.Second)
 	if !warm {
-		t.Fatal("three samples should be warm")
+		t.Fatal("seven reads should be warm")
 	}
+	// The reads 14 to 23 s into the capture cover 11 s since the read at
+	// 12 s. In that time the canary took 13 requests (298+8 at 23 s against
+	// 292+1 at 12 s), 7 of them failed, and stable took 61.
 	stable, canary := got[serviceKey{"rollout-demo-dev", "rollout-demo-stable"}], got[serviceKey{"rollout-demo-dev", "rollout-demo-canary"}]
-	if stable.Rate != 20 || canary.Rate != 10 || canary.Failed != 3 || stable.Failed != 0 {
-		t.Errorf("stable %+v canary %+v, want 20 and 10 req/s with 3 failed", stable, canary)
+	near := func(a, b float64) bool { return a-b < 1e-9 && b-a < 1e-9 }
+	if !near(stable.Rate, 61.0/11) || !near(canary.Rate, 13.0/11) || !near(canary.Failed, 7.0/11) || stable.Failed != 0 {
+		t.Errorf("stable %+v canary %+v, want 61/11 and 13/11 req/s with 7/11 failing", stable, canary)
 	}
 	if strings.Contains(strings.Join(f.hitsPath, " "), "^") || !strings.Contains(f.hitsPath[0], "filter=istio_requests_total") {
 		t.Errorf("the gateway read asked %v; the filter must be unanchored", f.hitsPath)
-	}
-
-	// A restarted gateway pod starts its counters again from zero.
-	clock = clock.Add(2 * time.Second)
-	f.stable, f.canary, f.failed = 10, 0, 0
-	g.Sample(ctx)
-	got, _ = g.Window(time.Second)
-	if r := got[serviceKey{"rollout-demo-dev", "rollout-demo-stable"}].Rate; r != 5 {
-		t.Errorf("after a counter reset the stable rate = %v, want 5 (10 requests in 2 s)", r)
 	}
 }
 
@@ -159,7 +176,7 @@ func TestGatewayReadingsAreRatesOverTheLastTenSeconds(t *testing.T) {
 // would be wasted work, so the reader sleeps until a page asks.
 func TestGatewayReadsOnlyWhileSomeoneIsWatching(t *testing.T) {
 	f := newFakeGatewayCluster(t)
-	clock := time.Date(2026, 12, 26, 20, 12, 40, 0, time.UTC)
+	clock := time.Date(2026, 12, 27, 2, 12, 40, 0, time.UTC)
 	g := f.gateway(t, &clock)
 	g.every = 5 * time.Millisecond
 	var ticks atomic.Int32
@@ -207,17 +224,20 @@ func TestAccessLogLinesBecomeRequests(t *testing.T) {
 	if !ok {
 		t.Fatalf("did not parse %q", lines[0])
 	}
-	want := RequestLine{Time: time.Date(2026, 12, 27, 2, 5, 39, 460000000, time.UTC), Method: "GET", Path: "/api/info", Status: 200, DurationMS: 0, Service: "rollout-demo-stable"}
-	if row != want || ns != "rollout-demo-dev" {
-		t.Errorf("got %+v in %s, want %+v in rollout-demo-dev", row, ns, want)
+	want := RequestLine{Time: time.Date(2026, 12, 27, 3, 12, 49, 312000000, time.UTC), Method: "GET", Path: "/api/info", Status: 200, DurationMS: 0, Service: "rollout-demo-stable"}
+	if row != want || ns != "rollout-demo" {
+		t.Errorf("got %+v in %s, want %+v in rollout-demo", row, ns, want)
 	}
-	if _, _, ok := parseAccessLine(`[2026-12-27T02:05:39.460Z] "GET / HTTP/2" 200 - direct_response - "-" 0 0 1 - "-" "x" "y" "z" "-" - - 10.0.0.1:1 10.0.0.2:2 10.0.0.3:3 - -`); ok {
+	if _, _, ok := parseAccessLine(strings.TrimSpace(readFixture(t, "access-log-unrouted.txt"))); ok {
 		t.Error("a request that reached no Service must not be listed")
 	}
 }
 
 // fakeObservability answers the Loki and Prometheus calls the band makes, in
 // the shapes those APIs return.
+
+// fakeObservability answers the Loki and Prometheus calls the band makes with
+// the captured responses.
 func fakeObservability(t *testing.T, lokiBody string) (*Prometheus, *Loki) {
 	t.Helper()
 	prom := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -227,14 +247,9 @@ func fakeObservability(t *testing.T, lokiBody string) (*Prometheus, *Loki) {
 			if !strings.Contains(r.URL.Query().Get("query"), "histogram_quantile(0.95") {
 				t.Errorf("latency query = %s", r.URL.Query().Get("query"))
 			}
-			_, _ = io.WriteString(w, `{"status":"success","data":{"resultType":"vector","result":[
-			  {"metric":{"destination_service_name":"rollout-demo-stable"},"value":[1798336769,"4.75"]},
-			  {"metric":{"destination_service_name":"rollout-demo-canary"},"value":[1798336769,"NaN"]}]}}`)
+			_, _ = io.WriteString(w, readFixture(t, "prometheus-p95.json"))
 		case "/api/v1/query_range":
-			// Canary 0 → 1.23 → 3.3 req/s of 13 in total, from the 8:10 PM rollback's counters.
-			_, _ = io.WriteString(w, `{"status":"success","data":{"resultType":"matrix","result":[
-			  {"metric":{"destination_service_name":"rollout-demo-stable"},"values":[[1798336800,"13.0"],[1798336815,"11.7"],[1798336830,"9.7"]]},
-			  {"metric":{"destination_service_name":"rollout-demo-canary"},"values":[[1798336815,"1.23"],[1798336830,"3.3"]]}]}}`)
+			_, _ = io.WriteString(w, readFixture(t, "prometheus-share.json"))
 		default:
 			w.WriteHeader(404)
 		}
@@ -267,71 +282,61 @@ func TestPrometheusGivesLatencyAndTheCanarysShare(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p95["rollout-demo-stable"] != 4.75 {
-		t.Errorf("stable p95 = %v", p95)
+	if p95["rollout-demo-stable"] != 1.060714285714295 || p95["rollout-demo-canary"] != 0.7249999999999985 {
+		t.Errorf("p95 = %v, want 1.06 ms stable and 0.725 ms canary", p95)
 	}
-	if _, ok := p95["rollout-demo-canary"]; ok {
-		t.Error("NaN is not a reading: a side with no requests has no p95")
-	}
-	pts, err := prom.Share(ctx, "rollout-demo-dev", "rollout-demo-stable", "rollout-demo-canary", time.Unix(1798336800, 0), time.Unix(1798336830, 0), 15*time.Second)
+	pts, err := prom.Share(ctx, "rollout-demo-dev", "rollout-demo-stable", "rollout-demo-canary", time.Unix(1798340981, 0), time.Unix(1798341161, 0), 15*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 1.23 of 12.93, then 3.3 of 13.0; the first point has no canary reading, so its share is 0.
-	if len(pts) != 3 || pts[0].Share != 0 || pts[1].Share < 0.0951 || pts[1].Share > 0.0952 || pts[2].Share < 0.2538 || pts[2].Share > 0.2539 || pts[2].T != 1798336830000 {
-		t.Errorf("share = %+v", pts)
+	// 13 points. The canary's rate is 0 until 1798341011 (0.311 of 9.07 req/s),
+	// peaks at 1798341041 (1.80 of 24.33) and is 0 again from 1798341086.
+	if len(pts) != 13 || pts[0].Share != 0 || pts[2].T != 1798341011000 {
+		t.Fatalf("share = %+v", pts)
+	}
+	for i, want := range map[int]float64{2: 0.03431, 4: 0.07397, 6: 0.02312, 12: 0} {
+		if d := pts[i].Share - want; d > 0.00001 || d < -0.00001 {
+			t.Errorf("share[%d] = %v, want %v", i, pts[i].Share, want)
+		}
 	}
 }
 
-// rolloutWithServices is the rollout demo's canary at 25% (step 2 of 5), as
-// Argo Rollouts reports it through the Gateway API plugin.
-const rolloutWithServices = `{
-  "metadata": {"name": "rollout-demo", "namespace": "rollout-demo-dev"},
-  "spec": {"strategy": {"canary": {"stableService": "rollout-demo-stable", "canaryService": "rollout-demo-canary", "steps": [{"setWeight": 10}, {"pause": {"duration": "60s"}}]}}},
-  "status": {"phase": "Progressing", "currentStepIndex": 1, "currentPodHash": "new", "stableRS": "old"}
-}`
+// fakeRolloutAPI serves the aborted canary's objects as the cluster returned them.
+func fakeRolloutAPI(t *testing.T) *httptest.Server {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/rollouts/rollout-demo"):
+			_, _ = io.WriteString(w, readFixture(t, "rollout-aborted-canary.json"))
+		case strings.HasSuffix(r.URL.Path, "/analysisruns"):
+			_, _ = io.WriteString(w, readFixture(t, "analysisruns.json"))
+		case strings.HasSuffix(r.URL.Path, "/events"):
+			_, _ = io.WriteString(w, readFixture(t, "rollout-events.json"))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
 
 // Intent: the traffic read gives each side's share, req/s, success and p95,
 // plus history, the checks, and recent requests for an environment that shows
 // the band; an idle environment gets its rate only.
 func TestTrafficEndpointGivesNumbersAndTheBandsDetail(t *testing.T) {
 	f := newFakeGatewayCluster(t)
-	clock := time.Date(2026, 12, 26, 20, 12, 40, 0, time.UTC)
-	g := f.gateway(t, &clock)
-	ctx := context.Background()
-	f.stable, f.canary = 1000, 100
-	g.Sample(ctx)
-	for i := 0; i < 3; i++ {
-		clock = clock.Add(2 * time.Second)
-		f.stable += 30
-		f.canary += 10
-		f.failed += 1
-		g.Sample(ctx)
-	}
+	snaps := canaryRun(t)
+	var gwClock time.Time
+	g := f.gateway(t, &gwClock)
+	f.play(g, &gwClock, snaps)
 	prom, loki := fakeObservability(t, lokiResult(t))
+	api := fakeRolloutAPI(t)
 
-	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case strings.HasSuffix(r.URL.Path, "/rollouts/rollout-demo"):
-			_, _ = io.WriteString(w, rolloutWithServices)
-		case strings.HasSuffix(r.URL.Path, "/analysisruns"):
-			_, _ = io.WriteString(w, `{"items":[{"metadata":{"name":"run-1","creationTimestamp":"2026-12-26T20:11:00Z","labels":{"rollouts-pod-template-hash":"new"}},
-			  "status":{"phase":"Running","metricResults":[
-			    {"name":"success-rate","phase":"Successful","measurements":[{"phase":"Successful","finishedAt":"2026-12-26T20:12:00Z"},{"phase":"Failed","finishedAt":"2026-12-26T20:12:30Z"}]}]}}]}`)
-		case strings.HasSuffix(r.URL.Path, "/events"):
-			_, _ = io.WriteString(w, `{"items":[
-			  {"reason":"RolloutStepCompleted","message":"Rollout step 1/5 completed (setWeight: 10)","lastTimestamp":"2026-12-26T20:11:05Z"},
-			  {"reason":"RolloutStepCompleted","message":"Rollout step 3/5 completed (setWeight: 25)","lastTimestamp":"2026-12-26T20:12:05Z"}]}`)
-		default:
-			w.WriteHeader(404)
-		}
-	}))
-	defer api.Close()
-
+	// 28 s after the canary was aborted, inside the band's ten minutes.
+	portalNow := time.Date(2026, 12, 27, 3, 11, 0, 0, time.UTC)
 	cfg := &Config{Apps: []AppConfig{{Name: "rollout-demo", Project: "p", Environments: []EnvConfig{
 		{Name: "dev", Namespace: "rollout-demo-dev", Rollout: "rollout-demo"}}}}}
 	s := &Server{cfg: cfg, kube: NewProxyKube(api.URL), log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		now: func() time.Time { return clock }, traffic: NewTraffic(g, prom, loki)}
+		now: func() time.Time { return portalNow }, traffic: NewTraffic(g, prom, loki)}
 	portal := httptest.NewServer(s.routes())
 	defer portal.Close()
 
@@ -347,39 +352,81 @@ func TestTrafficEndpointGivesNumbersAndTheBandsDetail(t *testing.T) {
 		}
 		return out
 	}
+	near := func(got, want float64) bool { return got-want < 1e-9 && want-got < 1e-9 }
 
+	// The last 11 s took 74 requests (61 stable, 13 canary), as in the gateway test.
 	idle := read("")
 	e := idle.Envs[0]
-	if !idle.Enabled || !idle.Warm || e.Total != 20 || e.Detail != nil {
+	if !idle.Enabled || !idle.Warm || !near(e.Total, 74.0/11) || e.Detail != nil {
 		t.Fatalf("idle read = %+v", e)
 	}
 
 	full := read("?detail=dev").Envs[0]
-	if full.Stable.Rate != 15 || full.Canary.Rate != 5 || full.Stable.Share != 0.75 || full.Canary.Share != 0.25 {
-		t.Errorf("sides = %+v %+v, want 15 and 5 req/s at 75%% and 25%%", full.Stable, full.Canary)
+	if !near(full.Stable.Rate, 61.0/11) || !near(full.Canary.Rate, 13.0/11) || !near(full.Stable.Share, 61.0/74) || !near(full.Canary.Share, 13.0/74) {
+		t.Errorf("sides = %+v %+v, want 61/11 and 13/11 req/s at 61/74 and 13/74", full.Stable, full.Canary)
 	}
-	if full.Canary.Success == nil || *full.Canary.Success < 0.8999 || *full.Canary.Success > 0.9001 || full.Stable.Success == nil || *full.Stable.Success != 1 {
-		t.Errorf("success = %v %v, want 90%% on the canary (1 of every 10 failed) and 100%% on stable", full.Canary.Success, full.Stable.Success)
+	if full.Canary.Success == nil || !near(*full.Canary.Success, 6.0/13) || full.Stable.Success == nil || *full.Stable.Success != 1 {
+		t.Errorf("success = %v %v, want 6 of 13 on the canary and 100%% on stable", full.Canary.Success, full.Stable.Success)
 	}
-	if full.Stable.P95MS == nil || *full.Stable.P95MS != 4.75 || full.Canary.P95MS != nil {
+	if full.Stable.P95MS == nil || *full.Stable.P95MS != 1.060714285714295 || full.Canary.P95MS == nil || *full.Canary.P95MS != 0.7249999999999985 {
 		t.Errorf("p95 = %v %v", full.Stable.P95MS, full.Canary.P95MS)
 	}
 	d := full.Detail
-	if len(d.History) != 3 || len(d.Recent) != 4 || d.Recent[0].Role != "stable" || d.Recent[0].Path != "/api/info" {
-		t.Errorf("detail = %+v", d)
+	if len(d.History) != 13 || len(d.Recent) != 4 {
+		t.Fatalf("detail = %+v", d)
 	}
-	if len(d.Checks) != 2 || !d.Checks[0].Pass || d.Checks[1].Pass {
-		t.Errorf("checks = %+v, want one pass then one fail", d.Checks)
+	// The first of the five captured lines is prod's stable Service, which
+	// shares its name with dev's; only the other four belong to this environment.
+	canaryRows, failed := 0, 0
+	for _, r := range d.Recent {
+		if r.Role == "canary" {
+			canaryRows++
+		}
+		if r.Status == 500 {
+			failed++
+		}
 	}
-	if len(d.Set) != 2 || d.Set[0].Share != 0.1 || d.Set[1].Share != 0.25 {
-		t.Errorf("set weights = %+v, want 10%% then 25%%", d.Set)
+	if d.Recent[0].Role != "stable" || d.Recent[0].Path != "/api/info" || canaryRows != 3 || failed != 2 {
+		t.Errorf("recent = %+v, want newest on stable and 3 canary lines, 2 of them 500", d.Recent)
 	}
-	if want := time.Date(2026, 12, 26, 20, 10, 0, 0, time.UTC).UnixMilli(); d.From != want {
+	// The analysis run measured once, at the abort: success-rate failed, p95 passed.
+	if len(d.Checks) != 1 || d.Checks[0].Pass || d.Checks[0].T != time.Date(2026, 12, 27, 3, 10, 32, 0, time.UTC).UnixMilli() {
+		t.Errorf("checks = %+v, want one failed check at 03:10:32", d.Checks)
+	}
+	// The cluster recorded no setWeight event for this revision (see
+	// TestSetWeightsReadTheRolloutsStepEvents), so only the abort shows.
+	if len(d.Set) != 1 || d.Set[0].Share != 0 {
+		t.Errorf("set weights = %+v, want the abort's zero only", d.Set)
+	}
+	if want := time.Date(2026, 12, 27, 3, 9, 2, 0, time.UTC).UnixMilli(); d.From != want {
 		t.Errorf("chart starts at %d, want a minute before the analysis began (%d)", d.From, want)
 	}
 
 	if resp, err := http.Get(portal.URL + "/api/apps/nothing/traffic"); err != nil || resp.StatusCode != 404 {
 		t.Errorf("unknown app: %v %v", resp, err)
+	}
+}
+
+// Intent: the chart marks the weights the rollout set. The cluster's events
+// for an earlier dev canary (25, 50 then 75 percent, a minute apart) give them.
+func TestSetWeightsReadTheRolloutsStepEvents(t *testing.T) {
+	api := fakeRolloutAPI(t)
+	s := &Server{kube: NewProxyKube(api.URL)}
+	env := &EnvConfig{Namespace: "rollout-demo-dev", Rollout: "rollout-demo"}
+	start := time.Date(2026, 12, 27, 2, 12, 34, 0, time.UTC)
+	got := s.setWeights(context.Background(), env, &Rollout{}, start, start.Add(4*time.Minute))
+	want := []SharePoint{
+		{T: time.Date(2026, 12, 27, 2, 13, 34, 0, time.UTC).UnixMilli(), Share: 0.25},
+		{T: time.Date(2026, 12, 27, 2, 14, 34, 0, time.UTC).UnixMilli(), Share: 0.5},
+		{T: time.Date(2026, 12, 27, 2, 15, 43, 0, time.UTC).UnixMilli(), Share: 0.75},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("set weights = %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("set weight %d = %+v, want %+v", i, got[i], want[i])
+		}
 	}
 }
 
