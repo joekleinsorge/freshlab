@@ -714,6 +714,25 @@ copy_nodes = longhorn.select { |d| d["kind"] == "Node" && (clone_selector - d.di
 check(!clone_selector.empty? && copy_nodes == %w[metal2 metal3],
       "longhorn-volsync-clone must select Longhorn node tags carried by metal2 and metal3 only, " \
       "found selector #{clone_selector} on #{copy_nodes}")
+# These two sources' Restic caches last as long as the source. Both were made
+# on the default two-replica class before the copy class existed and each kept
+# a replica on metal1; with metal0 gone, nothing kept their movers off metal1
+# either (2026-12-27).
+{"immich" => "immich-postgres-data-v18", "paperless" => "paperless-data"}.each do |namespace, pvc|
+  source = backup_sources.find { |s| s.dig("metadata", "namespace") == namespace && s.dig("metadata", "name") == pvc }
+  restic = source&.dig("spec", "restic").to_h
+  check(source&.dig("spec", "sourcePVC") == pvc && restic["repository"] == "#{pvc}-volsync-restic" &&
+        restic["copyMethod"] == "Snapshot",
+        "#{namespace}/#{pvc} must keep backing up a point-in-time copy of its claim into its existing repository")
+  check(restic["cacheStorageClassName"] == "longhorn-volsync-clone",
+        "#{namespace}/#{pvc} must keep its Restic cache on longhorn-volsync-clone, found #{restic["cacheStorageClassName"].inspect}")
+  terms = restic.dig("moverAffinity", "nodeAffinity", "requiredDuringSchedulingIgnoredDuringExecution", "nodeSelectorTerms").to_a
+  term_hosts = terms.map do |term|
+    term["matchExpressions"].to_a.find { |e| e["key"] == "kubernetes.io/hostname" && e["operator"] == "In" }&.fetch("values", nil).to_a
+  end
+  check(!term_hosts.empty? && term_hosts.all? { |hosts| !hosts.empty? && (hosts - copy_nodes).empty? },
+        "#{namespace}/#{pvc} mover must require one of #{copy_nodes}, found #{terms.inspect}")
+end
 # Frigate writes most of the cluster's Longhorn data, and one rebuild of its
 # copy onto metal1 stalled etcd (NODE-008). Its claim's class must keep two
 # copies on metal2 and metal3 only. Argo CD applies a node's tag list whole, so

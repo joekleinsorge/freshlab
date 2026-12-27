@@ -24,6 +24,19 @@ limit on metal2 or metal3: `storageMaximum` minus `storageReserved`, times the
 from `kubectl -n longhorn get nodes.longhorn.io -o yaml`. A copy that fits
 neither stays unscheduled and its backup waits, rather than writing to metal1.
 
+Each source also keeps a Restic cache, `volsync-src-<source>-cache` (1 GiB
+unless `cacheCapacity` says otherwise), for as long as the `ReplicationSource`
+exists. VolSync v0.17.0 makes it on `cacheStorageClassName`, or else on the
+source's `storageClassName`, and sets the class only when it creates the claim.
+A cache made before 2026-12-24 therefore stays on the default two-replica
+`longhorn` class. Immich's database and Paperless name `longhorn-volsync-clone`
+for their caches, and their movers require metal2 or metal3. Their old caches,
+each with a replica on metal1, were replaced on 2026-12-27. A one-replica cache
+is unavailable while its node is down, and that source's backups wait. To
+replace a cache, delete its claim and any mover pod still waiting on it.
+VolSync makes an empty cache before the next run, and the next backup refills
+it from the repository; the repository and its snapshots do not change.
+
 Plex (`pms-config-plex-0`) and Jellyfin (`jellyfin-config`) configuration use
 `copyMethod: Direct`: the mover runs on the app's node and reads the live claim,
 so no copy is written. A Direct backup is not point-in-time, and a SQLite

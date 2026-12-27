@@ -37,6 +37,9 @@ spec:
     {{- with .cacheCapacity }}
     cacheCapacity: {{ . | quote }}
     {{- end }}
+    {{- with .cacheStorageClassName }}
+    cacheStorageClassName: {{ . }}
+    {{- end }}
     {{- with (default $.Values.backups.moverAffinity .moverAffinity) }}
     moverAffinity:
 {{ toYaml . | indent 6 }}
