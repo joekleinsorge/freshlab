@@ -1297,13 +1297,18 @@ and regenerates GRUB.
   returned HTTP 200, with three production replicas, two development replicas,
   and one load generator per stage, all on metal2 or metal3. The VIP passed
   readiness afterward and Longhorn reported no active rebuilds.
-- Monitoring restoration: return both Grafana deployments to one replica.
-  The standalone deployment does not mount a persistent claim. The monitoring
-  deployment keeps its bound claim, with existing replicas on metal2 and
-  metal3. Check that both `/api/health` routes return HTTP 200 and that the
-  monitoring volume is healthy with both replicas in `RW` mode off metal1.
-  Stop if API reads time out, an eligible node runs low on memory or disk,
-  or the volume cannot attach without metal1.
+- Monitoring restoration: both Grafana deployments returned one Ready replica
+  on metal2 and HTTP 200 from `/api/health`. The monitoring Grafana kept its
+  claim, mounted it on metal2, and had healthy `RW` replicas on both eligible
+  nodes. The VIP and etcd passed readiness afterward.
+- Long Table restoration: start only the web deployment with a 1 GiB request
+  and the original 4 GiB limit. Its web container peaked at 326 MiB in the
+  available history, and the existing claim has a recent Snapshot backup and
+  copies on metal2 and metal3. Leave speech at zero and disable automatic
+  daily sessions so startup does not spend Claude allowance. Verify read-only
+  voice and journal routes, claim identity, `RW` placement, and API readiness.
+  Stop if the API reads time out, an eligible node runs low on memory or disk,
+  or the claim cannot attach without metal1.
 - Remaining risk: fresh workloads must stay off metal1's NVMe. Its return
   restored a third vote, but it is not dependable capacity. Freshlab has
   frozen two voters together twice in 15 days. Remove the Plex and Tautulli
