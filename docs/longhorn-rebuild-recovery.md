@@ -154,13 +154,8 @@ rebuild of its copy onto metal1 brought back the stall (NODE-008).
   and two copies, so Longhorn creates the volume with both copies empty on
   metal2 and metal3. Creating the claim copies nothing.
 - Frigate's previous claim, `frigate-media-interim-replicated`, ran on one
-  copy, on metal2, from 2026-12-25, because its second copy stalled metal3
-  (below). Its volume carries the same selector, set by hand with:
-
-  ```sh
-  kubectl -n longhorn patch volumes.longhorn.io <volume> --type merge \
-    -p '{"spec":{"nodeSelector":["frigate-copy"]}}'
-  ```
+  copy on metal2 from 2026-12-25, because its second copy stalled metal3
+  (below). Its volume had the same selector, set manually.
 
 - Do not grow Frigate's volume in place. An expansion turns the volume head
   into a snapshot, and the next snapshot cleanup folds it into the snapshot
@@ -213,10 +208,20 @@ rebuild of its copy onto metal1 brought back the stall (NODE-008).
   2026-12-24, its median write rising from 4-5 ms to 7-14 ms, and its etcd
   also logged slow fsyncs with no copy running: from about 23:00 to 04:00 UTC
   most days, and around 02:50, 08:50, 14:50 and 20:50 UTC, when backups run.
-  It stayed quiet from 09:00 to 13:00 UTC. The copy was ended there, with
-  every clip and 10.6 GiB of recordings copied. The other 36 GiB of
-  recordings from before the switch, which Frigate keeps for five days at
-  most, were left on the old claim.
+  It stayed quiet from 09:00 to 13:00 UTC. The copy was stopped rather than
+  risk another stall. The final check matched all 6,240 clips Frigate still
+  listed and the newest 1,634 recordings (10.6 GiB), with no mismatches or
+  partial files. A copied alert from before the switch played; copied previews
+  loaded even for some alerts with no playable video. The check still reported
+  10,565 listed recordings (35.7 GiB) missing from the replacement. The copy
+  Job and ConfigMap were removed.
+
+  [Retire the detached claim](operations/sre-handoff.md#retire-the-110-gib-frigate-recordings-claim)
+  only after checking the copy and confirming that the source is unused.
+  Frigate's five-day retention remains unchanged. The old volume has no
+  backup, so pruning permanently deletes the footage left only on it. See
+  [ADR 0003](adr/0003-retire-frigate-interim-recordings.md) for the decision to
+  accept that loss.
 
 - `storageOverProvisioningPercentage` is 120 so the 110 GiB claim fits on
   metal3, which had 56 GiB of scheduling room at 100. On 2026-12-27 the
