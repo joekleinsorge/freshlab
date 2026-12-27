@@ -71,34 +71,9 @@ spec:
             MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEtHIu27IkdE1JO0WZqvZ+RadT4f0r
             4cEbwccZwEtiXDid1DKFMfWizSJP19AbL/yRxjs+GAOT15ZPRA7HOAiRow==
             -----END PUBLIC KEY-----
-    # The rollout portal is built, signed and pushed from a Mac while GitHub Actions minutes are used up, so this one-time local key is trusted only for the digest-pinned portal reference.
-    - name: rolloutportal
-      cosign:
-        key:
-          data: |
-            -----BEGIN PUBLIC KEY-----
-            MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbdZj/k61kwGPO2GvgcUNHJbKmTXX
-            Oc/o2Lji4H5hfCETRoaoCrOstLFfbaiP9ZREBC2dOWMyIQSTMlE05zwxQg==
-            -----END PUBLIC KEY-----
-    # Rollout portal 0.3.0 was built, signed and pushed from a Mac for the same reason; its one-time key's private half is discarded after the release, and a later local publish adds a new key.
-    - name: rolloutportal030
-      cosign:
-        key:
-          data: |
-            -----BEGIN PUBLIC KEY-----
-            MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEdq+KbtSv4XmOJaE490tVRAPzdlK8
-            j/zdE04sJXOMzDcZnie9MMdkAylBdOgDESDTBXSs2Pz56ca1cObdQll2eg==
-            -----END PUBLIC KEY-----
-    # Rollout portal 0.3.1 was built, signed and pushed from a Mac for the same reason; its one-time key's private half was discarded after the release.
-    - name: rolloutportal031
-      cosign:
-        key:
-          data: |
-            -----BEGIN PUBLIC KEY-----
-            MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE9Bd2uvuyXK3ZUKvoIILofwZM9csC
-            f0/DMoSQ0kP26kDEWyIS6KiQXoPDg6Ag15na/baPV3sbeAKl8wIxpGWexg==
-            -----END PUBLIC KEY-----
-    # Rollout portal 0.3.2 was built, signed and pushed from a Mac for the same reason; its one-time key's private half was discarded after the release.
+    # Rollout portal releases are built, signed and pushed from a Mac while GitHub Actions minutes are used up, each with a one-time local key whose private half is discarded after the release, so these keys are trusted only for portal images.
+    # Only the pinned release's key and the previous release's, which a revert of the pin restores, are kept: every key a portal image fails costs about 2 s of the webhook's 10 s fail-closed timeout.
+    # Rollout portal 0.3.2.
     - name: rolloutportal032
       cosign:
         key:
@@ -107,7 +82,7 @@ spec:
             MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExuIHwgOZiXNQpL/9Bz9G+p1IuFOm
             Idt2oy9CJx025LhqB+q3r68MYrDhxMwCZfgxT5+FGIDPAqtf/Da9SbnfGA==
             -----END PUBLIC KEY-----
-    # Rollout portal 0.3.3 was built, signed and pushed from a Mac for the same reason; its one-time key's private half was discarded after the release.
+    # Rollout portal 0.3.3.
     - name: rolloutportal033
       cosign:
         key:
@@ -126,7 +101,8 @@ spec:
             yzxZpR4FJIHoR7zq799Yjo/sLDZTYgv3SRyuk21TUnGzbuPF/YqBQhplLg==
             -----END PUBLIC KEY-----
   validations:
-    - message: Freshlab images must carry a GitHub Actions keyless signature, except OpenFI's and the rollout portal's pinned images, which carry their signatures from their own keys, and rollout demo images, which may carry either.
+    # A verifyImageSignatures call checks every key it is given, and Kyverno caches its pass only when all of them verified, so the portal's keys go one per call, newest first, and the check stops at the first that verifies.
+    - message: Freshlab images must carry a GitHub Actions keyless signature, except OpenFI's image and the rollout portal's pinned and previous releases, which carry their signatures from their own keys, and rollout demo images, which may carry either.
       expression: >-
         images.containers.map(image,
           image.startsWith('ghcr.io/joekleinsorge/openfi@')
@@ -134,6 +110,6 @@ spec:
             : image.startsWith('ghcr.io/joekleinsorge/rollout-demo@')
               ? verifyImageSignatures(image, [attestors.github, attestors.rolloutdemo])
             : image.startsWith('ghcr.io/joekleinsorge/rollout-portal:')
-              ? verifyImageSignatures(image, [attestors.rolloutportal, attestors.rolloutportal030, attestors.rolloutportal031, attestors.rolloutportal032, attestors.rolloutportal033])
+              ? ([attestors.rolloutportal033, attestors.rolloutportal032].exists(a, verifyImageSignatures(image, [a]) > 0) ? 1 : 0)
               : verifyImageSignatures(image, [attestors.github])
         ).all(e, e > 0)
