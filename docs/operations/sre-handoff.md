@@ -1227,3 +1227,49 @@ and regenerates GRUB.
 - Rollback: remove `cacheStorageClassName` and `moverAffinity` from both
   sources. The movers return to the default preference; the caches stay where
   they are unless their claims are deleted.
+
+### metal1 and metal2 frozen, etcd reset to metal3, 2026-12-27 UTC
+
+- Impact: from 13:41:44 the API at the VIP stopped answering and the VIP
+  stopped answering ping. metal1's kubelet last renewed its lease at 13:41:37
+  and metal2's at 13:41:42. metal3, the etcd leader at term 261, stepped down
+  at 13:41:50 because neither peer answered. kube-vip renews its lease through
+  the API, so the VIP went with it. The LAN path was not involved: metal3
+  answered ping, SSH and 6443 from a LAN client over both the client's wired
+  and Wi-Fi links throughout.
+- Evidence: the independent monitor read all three nodes at 13:41:13, with
+  drive temperatures 54, 53 and 50 °C and no new unsafe shutdowns, then nothing
+  from metal1 or metal2. metal3's etcd logged no lost TCP stream, so neither
+  peer closed its connections. At 14:20 metal2 answered ARP and ping (6-16 ms)
+  but no TCP port at all, not even a reset on a closed port, and sent no
+  packets of its own; metal1 answered no ARP. Wake-on-LAN from the LAN changed
+  nothing and the 180 s hardware watchdog did not reset either node. This is
+  the NODE-006 signature of 2026-12-12, when metal2 also kept answering ARP
+  while frozen. The cause is unknown until their previous-boot journals can be
+  read.
+- Live, 14:17-14:19, on metal3 only: stopped k3s, copied
+  `/var/lib/rancher/k3s/server/db` (1.5 GB) to
+  `db.pre-reset-20261227T141724Z` beside it, checked the 12:17 snapshot zip,
+  set the `server:` line aside (k3s refuses a reset while it is set), ran
+  `k3s server --cluster-reset`, restored the Ansible-written config and started
+  k3s. readyz passed at 14:18:26 with etcd ready, the VIP answered from the
+  LAN, and `post-reset-metal3-1798381146.zip` was saved. metal1 and metal2 are
+  removed etcd members. No claim, volume or replica was deleted.
+- State at 14:31: metal1 and metal2 NotReady; 51 Longhorn volumes have a copy
+  on metal3. Only Frigate's two older interim recording claims live on metal2
+  alone; Frigate itself runs on metal3 from `frigate-media-replicated`. Home,
+  photos, Frigate, Authelia, Dex and Argo CD answered 200 through `.228`.
+  Plex, Paperless, Jellyfin and Kindle Weather answered 503: metal3 held
+  9.3 GiB of 10.2 GiB allocatable memory in requests, and 43 pods were Pending
+  for memory.
+- Next bounded action: power-cycle metal2 by hand, then rejoin it as in
+  [Rejoin a removed voter](../../metal/README.md#rejoin-a-removed-voter) and
+  read its previous-boot journal for the freeze. metal1 stays out to keep
+  everything off its NVMe (ADR 0001); no volume needs it. A returning node's
+  k3s fails as a removed member until it rejoins, so it runs no pods.
+- Remaining risk: the API now depends on metal3 alone. Two voters would not
+  help, since either freezing stops the API. Freshlab has frozen two voters
+  together twice in 15 days.
+- Rollback: none is needed for the data. Stop k3s on metal3 and restore
+  `db.pre-reset-20261227T141724Z` only if the reset itself proves damaged;
+  that brings back the three-member membership and the lost quorum with it.
