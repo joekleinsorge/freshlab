@@ -1286,13 +1286,20 @@ and regenerates GRUB.
   the VIP. The live etcd member list showed metal2 and metal3 as voters and
   no metal1. metal1 did not renew its lease and its runtime listed zero
   running containers. Leave it out to keep workloads off its NVMe (ADR 0001).
-- Next bounded action: restore the Argo CD application controller after this
-  change merges. Restore the paused workloads in batches once scheduling,
-  storage placement and headroom have been checked, removing the Plex and
-  Tautulli overrides when restoring their normal replica counts.
-- Remaining risk: two voters restore capacity but tolerate no failure.
-  Either voter freezing stops the API. Freshlab has frozen two voters
-  together twice in 15 days.
+- Post-merge: metal1's k3s restarted and independently joined the current etcd
+  cluster. The return made it eligible for scheduling, so cordon blocked new
+  ordinary pods and Longhorn placements without evicting anything. This did
+  not remove its vote or move existing replicas. The Argo CD application
+  controller returned to one replica on metal2 and observed the merged
+  revision. Its rollout completed and the API passed readiness.
+- Restoration: Kindle Weather and Kube Ops View are the first batch. They
+  use no persistent claims; each returns to one replica. Confirm both routes,
+  check where the pods landed, and stop before the next batch if API reads
+  time out or either remaining node runs low on memory or disk.
+- Remaining risk: fresh workloads must stay off metal1's NVMe. Its return
+  restored a third vote, but it is not dependable capacity. Freshlab has
+  frozen two voters together twice in 15 days. Remove the Plex and Tautulli
+  overrides when restoring those apps, after checking their claim placement.
 - Rollback: none is needed for the data. Stop k3s on metal3 and restore
   `db.pre-reset-20261227T141724Z` only if the reset itself proves damaged;
   that brings back the three-member membership and the lost quorum with it.
