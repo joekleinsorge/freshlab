@@ -149,6 +149,7 @@ type LinkView struct {
 	From    string       `json:"from"` // the environment the change flows from
 	To      string       `json:"to"`
 	Same    bool         `json:"same"`
+	Note    string       `json:"note,omitempty"` // with Same, which version both run; during a canary, the canary's
 	Changes *ChangesView `json:"changes,omitempty"`
 	Promote *PromoteView `json:"promote,omitempty"`
 	Hint    string       `json:"hint,omitempty"` // why Promote is not offered, when it will be
@@ -928,8 +929,12 @@ func linkView(from, to *EnvView, newest, oldest string, changes *ChangesView, fr
 	l := LinkView{From: from.Name, To: to.Name, Changes: changes, Same: newest == oldest}
 	fromSettled := from.Canary == nil && from.Status == "healthy"
 	switch {
+	case l.Same && from.Canary != nil:
+		l.Changes = nil
+		l.Note = from.Name + "'s canary is " + newest + ", which " + to.Name + " already runs."
 	case l.Same:
 		l.Changes = nil
+		l.Note = from.Name + " and " + to.Name + " both run " + newest + "."
 	case from.Canary != nil && !from.Canary.Failed:
 		l.Hint = "Promote appears after " + from.Name + " passes its checks."
 	case fromSettled && to.Canary == nil && !toBusy && freight != nil:

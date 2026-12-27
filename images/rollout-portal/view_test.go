@@ -416,6 +416,20 @@ func TestPromoteOnlyWhenItActs(t *testing.T) {
 	}
 }
 
+// Intent: a bug fix. While dev rolled back from 1.1.0 to 1.0.0, the version
+// prod ran, What changed said "dev and prod both run 1.1.0."
+func TestSameLinkNamesTheVersionBothRun(t *testing.T) {
+	prod := EnvView{Name: "prod", Version: "1.0.0", Status: "healthy"}
+	rollback := EnvView{Name: "dev", Version: "1.1.0", Status: "canary", Canary: &CanaryView{From: "1.1.0", To: "1.0.0", Weight: 10}}
+	if l := linkView(&rollback, &prod, "1.0.0", "1.0.0", nil, nil, false); l.Note != "dev's canary is 1.0.0, which prod already runs." {
+		t.Errorf("dev rolling back to prod's version: %q", l.Note)
+	}
+	settled := EnvView{Name: "dev", Version: "1.0.0", Status: "healthy"}
+	if l := linkView(&settled, &prod, "1.0.0", "1.0.0", nil, nil, false); l.Note != "dev and prod both run 1.0.0." {
+		t.Errorf("dev settled on prod's version: %q", l.Note)
+	}
+}
+
 func TestActivityIsPlainAndNewestFirst(t *testing.T) {
 	t1 := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 	t2 := t1.Add(time.Minute)
