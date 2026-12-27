@@ -1227,3 +1227,72 @@ and regenerates GRUB.
 - Rollback: remove `cacheStorageClassName` and `moverAffinity` from both
   sources. The movers return to the default preference; the caches stay where
   they are unless their claims are deleted.
+
+### metal1 and metal2 frozen, etcd reset to metal3, 2026-12-27 UTC
+
+- Impact: from 13:41:44 the API at the VIP stopped answering and the VIP
+  stopped answering ping. metal1's kubelet last renewed its lease at 13:41:37
+  and metal2's at 13:41:42. metal3, the etcd leader at term 261, stepped down
+  at 13:41:50 because neither peer answered. kube-vip renews its lease through
+  the API, so the VIP went with it. The LAN path was not involved: metal3
+  answered ping, SSH and 6443 from a LAN client over both the client's wired
+  and Wi-Fi links throughout.
+- Evidence: the independent monitor read all three nodes at 13:41:13, with
+  drive temperatures 54, 53 and 50 °C and no new unsafe shutdowns, then nothing
+  from metal1 or metal2. metal3's etcd logged no lost TCP stream, so neither
+  peer closed its connections. At 14:20 metal2 answered ARP and ping (6-16 ms)
+  but no TCP port at all, not even a reset on a closed port, and sent no
+  packets of its own; metal1 answered no ARP. Wake-on-LAN from the LAN changed
+  nothing and the 180 s hardware watchdog did not reset either node. This is
+  the NODE-006 signature of 2026-12-12, when metal2 also kept answering ARP
+  while frozen. The cause is unknown until their previous-boot journals can be
+  read.
+- Live, 14:17-14:19, on metal3 only: stopped k3s, copied
+  `/var/lib/rancher/k3s/server/db` (1.5 GB) to
+  `db.pre-reset-20261227T141724Z` beside it, checked the 12:17 snapshot zip,
+  set the `server:` line aside (k3s refuses a reset while it is set), ran
+  `k3s server --cluster-reset`, restored the Ansible-written config and started
+  k3s. readyz passed at 14:18:26 with etcd ready, the VIP answered from the
+  LAN, and `post-reset-metal3-1798381146.zip` was saved. metal1 and metal2 are
+  removed etcd members. No claim, volume or replica was deleted.
+- State at 14:31: metal1 and metal2 NotReady; 51 Longhorn volumes have a copy
+  on metal3. Only Frigate's two older interim recording claims live on metal2
+  alone; Frigate itself runs on metal3 from `frigate-media-replicated`. Home,
+  photos, Frigate, Authelia, Dex and Argo CD answered 200 through `.228`.
+  Plex, Paperless, Jellyfin and Kindle Weather answered 503: metal3 held
+  9.3 GiB of 10.2 GiB allocatable memory in requests, and 43 pods were Pending
+  for memory.
+- 14:32-18:03: metal3 alone ran out of memory. Page-cache thrashing pushed
+  its NVMe to 100 MB/s of reads at 79 °C, etcd reads took over 20 s, and k3s
+  exited on `leaderelection lost` six times. At 18:04 the kubelet evicted
+  Authelia, Immich and Grafana, which set no memory request, and the
+  memory-pressure taint kept them off the node.
+- Load shed at 18:12: both rollout-demo stages (Rollout and load generator),
+  Kindle Weather, Jellyfin, Plex, Grafana and Kube Ops View are at 0 replicas
+  in Git and live. Disney alerts was paused too and restarted at 18:22, by
+  the operator's choice to keep its alerts despite the memory cost. At 18:16 Long Table and its speech
+  service, which had just scheduled onto metal3, and Tautulli followed, and at
+  18:18 RomM and its database and the kube-prometheus-stack Grafana. Their normal counts are 1, except the
+  rollout-demo Rollout at 3 in prod and 2 in dev. No claim or volume was
+  touched. The Argo CD application controller was held at 0 live from 18:12
+  so it would not restore them before the Git change merged. Plex and Tautulli
+  use app-local Kustomize replica overrides; their workload definitions and
+  storage stay unchanged.
+- At 18:22 both hosts booted. Neither previous-boot kernel journal captured
+  an error during the final ten minutes before logs stopped; the physical
+  freeze trigger remains unknown. After verifying the 18:17 compressed etcd
+  snapshot and the surviving member, metal2 rejoined with its old database
+  moved aside. Both nodes became Ready and served `readyz`, including through
+  the VIP. The live etcd member list showed metal2 and metal3 as voters and
+  no metal1. metal1 did not renew its lease and its runtime listed zero
+  running containers. Leave it out to keep workloads off its NVMe (ADR 0001).
+- Next bounded action: restore the Argo CD application controller after this
+  change merges. Restore the paused workloads in batches once scheduling,
+  storage placement and headroom have been checked, removing the Plex and
+  Tautulli overrides when restoring their normal replica counts.
+- Remaining risk: two voters restore capacity but tolerate no failure.
+  Either voter freezing stops the API. Freshlab has frozen two voters
+  together twice in 15 days.
+- Rollback: none is needed for the data. Stop k3s on metal3 and restore
+  `db.pre-reset-20261227T141724Z` only if the reset itself proves damaged;
+  that brings back the three-member membership and the lost quorum with it.

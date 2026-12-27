@@ -83,8 +83,53 @@ make wake HOSTS=metal1
 make wake HOSTS=metal0,metal1 WAKE_FROM=metal3
 ```
 
-This only starts a node that is powered off. A hung node is reset by the
-hardware watchdog (`iTCO_wdt`, loaded by `freshlab-watchdog-module.service`).
+This only starts a node that is powered off. The hardware watchdog (`iTCO_wdt`,
+loaded by `freshlab-watchdog-module.service`) depends on systemd missing a
+watchdog keepalive to trigger a reset. On 2026-12-27 metal2 answered ping but
+no TCP port, metal1 answered nothing, and neither reset in over an hour.
+When the watchdog does not recover an unreachable node, power-cycle it locally.
+
+## Recover the API after losing two voters
+
+etcd needs two of the three voters. When two stay unreachable, the survivor's
+etcd steps down, the API stops answering and kube-vip drops the VIP. If the
+lost voters cannot be restarted, make the survivor a one-member etcd:
+
+1. Check from the survivor that the other two do not answer
+   (`ping`, port 2380) and that its own etcd logs `quorum is not active`.
+   Confirm the survivor's last known term and commit index against the
+   available evidence before using its local etcd state.
+2. Stop k3s and copy the whole `/var/lib/rancher/k3s/server/db` to a dated
+   folder beside it. Keep the newest snapshot in `db/snapshots` as well.
+3. k3s refuses `--cluster-reset` while `server:` is set, so set that line in
+   `/etc/rancher/k3s/config.yaml` aside, run `sudo k3s server --cluster-reset`
+   until it exits saying membership has been reset, then restore the file
+   exactly as Ansible wrote it.
+4. Start k3s. Check `kubectl get --raw='/readyz?verbose'` on the node, then
+   the VIP from a LAN client, and save a snapshot with
+   `sudo k3s etcd-snapshot save --name post-reset`.
+
+The reset records the other voters as removed members. When one boots, the
+survivor answers its etcd with `removed member` and that etcd stops, so the two
+returning voters cannot form a second cluster from their old data. That holds
+only while they can reach the survivor: two returning voters cut off from it but
+not from each other would elect a leader from their old data. k3s on a removed
+voter fails until it rejoins.
+
+## Rejoin a removed voter
+
+On the returning node, with the API answering on the VIP:
+
+```shell
+sudo systemctl stop k3s
+sudo mv /var/lib/rancher/k3s/server/db /var/lib/rancher/k3s/server/db.removed-$(date -u +%Y%m%dT%H%M%SZ)
+sudo systemctl start k3s
+```
+
+k3s joins through `server:` as a new etcd member. Rejoin one node at a time and
+wait for Ready and `readyz` passing before the next. Two members tolerate no
+failure: the API stops if either one does. Retain the moved folder until the
+node has run for a day and a new snapshot has been verified.
 
 ## Upgrade k3s
 

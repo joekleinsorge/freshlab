@@ -12,7 +12,9 @@ metadata:
   labels:
     app.kubernetes.io/name: rollout-demo
 spec:
-  replicas: 3
+  # 0 while metal3 runs the cluster alone after metal1 and metal2 froze on
+  # 2026-12-27; it has no memory to spare. The normal count is 3 in prod and 2 in dev.
+  replicas: 0
   revisionHistoryLimit: 3
   progressDeadlineSeconds: 600
   progressDeadlineAbort: true
