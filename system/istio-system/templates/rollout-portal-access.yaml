@@ -1,0 +1,27 @@
+# Lets the rollout portal (platform/rollout-portal) find the shared Gateway's
+# pods so it can read their request counters for the Live traffic band. It
+# may list pods here and nothing else; the counters themselves are served on
+# the pods' own metrics port, which needs no Kubernetes permission.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: rollout-portal
+  namespace: istio-system
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rollout-portal
+  namespace: istio-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: rollout-portal
+subjects:
+  - kind: ServiceAccount
+    name: rollout-portal
+    namespace: rollout-portal

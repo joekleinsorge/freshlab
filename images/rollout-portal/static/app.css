@@ -34,7 +34,14 @@ main { padding: 28px var(--pad) 64px; }
 .app + .app { margin-top: 72px; padding-top: 40px; border-top: 1px solid var(--rule); }
 .app-head { display: flex; align-items: baseline; gap: 14px; margin-bottom: 36px; }
 .app-head h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
-.app-head .app-name { color: var(--muted); font-size: 15px; }
+.picker {
+  appearance: none; font: 500 15px var(--sans); color: var(--ink); border: 1.5px solid var(--ink); border-radius: 999px;
+  padding: 4px 34px 4px 14px; cursor: pointer;
+  /* The caret is two gradients: the page's CSP allows no data: images. */
+  background: linear-gradient(45deg, transparent 50%, var(--muted) 50%) no-repeat right 17px center / 6px 6px,
+              linear-gradient(-45deg, transparent 50%, var(--muted) 50%) no-repeat right 11px center / 6px 6px, #fff;
+}
+.picker:focus-visible { outline: 3px solid var(--canary); outline-offset: 2px; }
 .app-head .stamp { margin-left: auto; color: var(--faint); font: 400 12px var(--mono); }
 
 /* The line: one row of nodes joined by a rule, with a pill on it between
@@ -154,6 +161,32 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px soli
 .activity { margin: 0; padding: 0; list-style: none; font-size: 13px; }
 .activity li { display: grid; grid-template-columns: 72px 1fr; gap: 10px; padding: 3px 0; }
 .activity .when { color: var(--faint); font: 400 12px var(--mono); }
+.sub.idle .rate { font-family: var(--mono); font-size: 13px; }
+
+/* The Live traffic band sits under the line, across the page's full width. */
+.band { margin: 44px 0 0; padding-top: 18px; border-top: 1px solid var(--rule); }
+.band-head { display: flex; align-items: baseline; gap: 12px; padding: 0 0 8px; border-bottom: 1px solid var(--rule); margin: 0 0 18px; }
+.band-head h3 { margin: 0; font-size: 15px; font-weight: 700; }
+.band-head .band-app { font-weight: 500; color: var(--muted); }
+.band-head .when { margin-left: auto; color: var(--muted); font: 400 13px var(--mono); }
+.band svg { display: block; overflow: visible; max-width: 960px; }
+.band svg text { font-family: var(--sans); }
+.band svg .m { font-family: var(--mono); }
+.band .chart-box, .band .section { max-width: 960px; }
+.band .keys { display: flex; gap: 14px; color: var(--muted); font-size: 12.5px; }
+.band .key { display: inline-flex; align-items: center; gap: 6px; }
+.band .swatch { display: inline-block; width: 14px; height: 9px; border-radius: 2px; background: var(--canary); opacity: .8; }
+.band .dash { display: inline-block; width: 16px; border-top: 1.5px dashed var(--ink); }
+.requests { list-style: none; margin: 8px 0 0; padding: 0; font: 400 12.5px/1.5 var(--mono); }
+.requests li { display: grid; grid-template-columns: 110px minmax(0, 1fr) 48px 64px 96px; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--rule); }
+.requests li > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.requests .t, .requests .ms { color: var(--faint); }
+.requests .code { color: var(--green); font-weight: 600; }
+.requests .code.bad { color: var(--red); }
+.requests .v { display: inline-flex; align-items: center; gap: 7px; }
+.requests .v i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--green); }
+.requests .v i.canary { background: var(--canary); }
+.band [hidden] { display: none; }
 .links { margin-top: 24px; display: flex; gap: 18px; font-size: 14px; }
 
 #toast { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 5; max-width: 640px; }

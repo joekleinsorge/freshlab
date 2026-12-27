@@ -43,8 +43,9 @@ var staticFiles embed.FS
 // Config lists the apps the portal may show and act on. Nothing outside it is
 // reachable, whatever the ServiceAccount could otherwise read.
 type Config struct {
-	ArgoCDURL string      `json:"argocdURL"`
-	Apps      []AppConfig `json:"apps"`
+	ArgoCDURL string         `json:"argocdURL"`
+	Traffic   *TrafficConfig `json:"traffic,omitempty"`
+	Apps      []AppConfig    `json:"apps"`
 }
 
 type AppConfig struct {
@@ -90,7 +91,22 @@ func loadConfig(path string) (*Config, error) {
 	if len(cfg.Apps) == 0 {
 		return nil, errors.New("config lists no apps")
 	}
+	if t := cfg.Traffic; t != nil {
+		for _, u := range []string{t.PrometheusURL, t.LokiURL} {
+			if parsed, err := url.Parse(u); u != "" && (err != nil || parsed.Scheme != "http" && parsed.Scheme != "https" || parsed.Host == "") {
+				return nil, fmt.Errorf("traffic: %q is not an http(s) address", u)
+			}
+		}
+		if !validName(t.GatewayNamespace) || t.GatewaySelector == "" {
+			return nil, errors.New("traffic needs the gateway's namespace and a label selector for its pods")
+		}
+	}
+	seen := map[string]bool{}
 	for _, app := range cfg.Apps {
+		if seen[app.Name] {
+			return nil, fmt.Errorf("app %q is listed twice", app.Name)
+		}
+		seen[app.Name] = true
 		if !validName(app.Name) || !validName(app.Project) || len(app.Environments) == 0 {
 			return nil, fmt.Errorf("app %q needs a name, a pipeline project and at least one environment", app.Name)
 		}
@@ -112,6 +128,15 @@ func loadConfig(path string) (*Config, error) {
 		}
 	}
 	return &cfg, nil
+}
+
+func (c *Config) findApp(name string) *AppConfig {
+	for i := range c.Apps {
+		if c.Apps[i].Name == name {
+			return &c.Apps[i]
+		}
+	}
+	return nil
 }
 
 func (c *Config) find(app, env string) (*AppConfig, *EnvConfig) {
@@ -228,9 +253,11 @@ type Server struct {
 	kube *Kube
 	reg  *Registry
 	gh   *GitHub
-	log  *slog.Logger
-	pod  string
-	now  func() time.Time
+	// traffic is nil when the config has no traffic section.
+	traffic *Traffic
+	log     *slog.Logger
+	pod     string
+	now     func() time.Time
 }
 
 func (s *Server) routes() http.Handler {
@@ -243,6 +270,7 @@ func (s *Server) routes() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"user": userFrom(r.Context()).Name, "version": buildVersion})
 	})
 	mux.HandleFunc("GET /api/apps", s.handleApps)
+	mux.HandleFunc("GET /api/apps/{app}/traffic", s.handleTraffic)
 	mux.HandleFunc("POST /api/apps/{app}/envs/{env}/rollout/{action}", s.handleRolloutAction)
 	mux.HandleFunc("POST /api/apps/{app}/envs/{env}/deploy", s.handleDeploy)
 	return securityHeaders(mux)
@@ -268,17 +296,28 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	apps := make([]AppView, len(s.cfg.Apps))
+	// The page shows one app (?app=); the picker still needs every name. An
+	// unknown or missing name falls back to the first app rather than an
+	// empty page.
+	chosen := s.cfg.Apps[:1]
+	names := make([]string, len(s.cfg.Apps))
+	for i, a := range s.cfg.Apps {
+		names[i] = a.Name
+	}
+	if a := s.cfg.findApp(r.URL.Query().Get("app")); a != nil {
+		chosen = []AppConfig{*a}
+	}
+	apps := make([]AppView, len(chosen))
 	var wg sync.WaitGroup
-	for i := range s.cfg.Apps {
+	for i := range chosen {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			apps[i] = s.collectApp(ctx, &s.cfg.Apps[i])
+			apps[i] = s.collectApp(ctx, &chosen[i])
 		}()
 	}
 	wg.Wait()
-	writeJSON(w, http.StatusOK, map[string]any{"apps": apps, "time": s.now()})
+	writeJSON(w, http.StatusOK, map[string]any{"apps": apps, "names": names, "time": s.now()})
 }
 
 // envData is what one environment's live objects say, before it is drawn.
@@ -346,7 +385,7 @@ func (s *Server) envView(app *AppConfig, d *envData, freight []Freight, freightE
 		}
 	}
 	in := envInput{Config: d.cfg, Rollout: d.ro, Versions: versions, Run: d.run, Events: d.events,
-		Metrics: app.Metrics, Argo: argo}
+		Metrics: app.Metrics, Argo: argo, Now: s.now(), Previous: previousVersion(d.ro, d.sets, versions)}
 	if d.stage != nil {
 		in.DeployFailed = failedDeploy(d.stage, freight)
 		if rb := rollbackVersion(d.ro, d.sets, versions); rb != "" && deployableFreight(freight, d.stage, rb) != nil {
@@ -715,6 +754,18 @@ func main() {
 	}
 
 	s := &Server{cfg: cfg, kube: kube, reg: NewRegistry("https://ghcr.io"), gh: NewGitHub("https://api.github.com", "https://github.com"), log: log, pod: os.Getenv("POD_NAME"), now: time.Now}
+	if t := cfg.Traffic; t != nil {
+		var prom *Prometheus
+		var loki *Loki
+		if t.PrometheusURL != "" {
+			prom = NewPrometheus(t.PrometheusURL)
+		}
+		if t.LokiURL != "" {
+			loki = NewLoki(t.LokiURL)
+		}
+		gw := NewGateway(kube, t.GatewayNamespace, t.GatewaySelector)
+		s.traffic = NewTraffic(gw, prom, loki)
+	}
 	srv := &http.Server{
 		Addr:              *listen,
 		Handler:           Auth{Mode: *authMode, RequiredGroup: *group}.wrap(s.routes()),
@@ -722,6 +773,9 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	if s.traffic != nil {
+		go s.traffic.gateway.Run(ctx)
+	}
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
