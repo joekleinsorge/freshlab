@@ -1,14 +1,8 @@
-# Interim recordings volume.  The real media volume,
-# frigate-media-restore-20261003, has its only Longhorn copy on metal0, which
-# is dark.  Frigate records here meanwhile.  When metal0 is back, point
-# media.existingClaim at the restore volume again and delete this file (its
-# interim recordings are then discarded).
-#
-# Copies: the recordings have no backup, so reliability-policy.json requires two
-# Longhorn copies on separate nodes, and losing one node does not stop
-# recording.  The longhorn class creates both copies empty, so no bulk rebuild
-# runs; on 2026-12-22 rebuilding the previous claim's 112 GiB onto metal1 was
-# followed by that node going NotReady.
+# Removing this template lets Argo CD prune the active recording claim. Its
+# Delete reclaim policy would then delete recordings with no backup to restore.
+# The storage policy requires two Longhorn copies on separate nodes for
+# availability. This claim was provisioned with two empty copies to avoid the
+# bulk rebuild that had stalled a control-plane node on the previous claim.
 #
 # Size: the back camera reports motion in every segment, so one day of motion
 # retention is close to continuous recording of both cameras.  Measured on

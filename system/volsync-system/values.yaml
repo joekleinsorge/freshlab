@@ -93,42 +93,6 @@ backups:
         runAsGroup: 0
         seccompProfile:
           type: RuntimeDefault
-    - namespace: frigate
-      pvc: frigate-media
-      # The original claim is faulted while metal0 is offline. Keep the
-      # established ReplicationSource and repository names, but back up the
-      # independently restored claim now used by Frigate.
-      sourcePVC: frigate-media-restore-20261003
-      schedule: "22 1,7,13,19 * * *"
-      # Paused 2026-11-27: this 150 GiB Direct copy runs beside Frigate on metal2,
-      # where the volume's only replica and etcd share one NVMe. It held metal2's
-      # I/O pressure near 70%, etcd requests took over a minute and k3s lost etcd
-      # leadership while metal1 was down. Resume once the volume has a replica off
-      # the etcd nodes (or Frigate runs on metal0) and all three etcd members are up.
-      # Resumed 2026-12-07: the only replica is on metal0 (a worker) and all three
-      # etcd members are healthy.  This copy is needed before metal0's root
-      # filesystem (675 ext4 errors since the 2026-11-27 power-cycle) is checked.
-      # Paused 2026-12-14 (NODE-006): metal0 is dark, so the source's only replica
-      # is unreachable and the mover hung in ContainerCreating beside Frigate.
-      # Frigate records to frigate-media-interim meanwhile (not backed up; 1-day
-      # retention).  Resume after metal0 is back and Frigate uses this claim again.
-      paused: true
-      # Initial snapshot export is complete. Direct Restic copies make recurring
-      # media backups incremental without another Longhorn snapshot export.
-      copyMethod: Direct
-      # A direct RWO copy must run beside the app using the source PVC.
-      moverAffinity:
-        podAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            - labelSelector:
-                matchLabels:
-                  app.kubernetes.io/instance: frigate
-                  app.kubernetes.io/name: frigate
-              topologyKey: kubernetes.io/hostname
-      # The recovery mover left a stale repository lock; remove it once before
-      # resuming recurring backups from the restored media claim.
-      unlock: frigate-restic-lock-20261004
-      moverSecurityContext: *uid0
     # Plex configuration is backed up to the established encrypted repository.
     - namespace: plex
       pvc: pms-config-plex-0

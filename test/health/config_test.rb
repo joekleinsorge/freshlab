@@ -639,6 +639,19 @@ puts "Longhorn replica placement checks passed."
 volsync = render("system/volsync-system")
 volsync_classes = volsync.select { |d| d["kind"] == "StorageClass" }.to_h { |d| [d.dig("metadata", "name"), d] }
 backup_sources = volsync.select { |d| d["kind"] == "ReplicationSource" }
+frigate_sources = backup_sources.select { |source| source.dig("metadata", "namespace") == "frigate" }
+archived_claims = reliability_policy.fetch("preserved_offline_claims")
+                                    .select { |item| item["namespace"] == "frigate" }
+                                    .map { |item| item.fetch("pvc") }
+recording_claims = [frigate_media_claim_name, *archived_claims]
+check(frigate_sources.none? do |source|
+        source.dig("metadata", "name") == "frigate-media" || recording_claims.include?(source.dig("spec", "sourcePVC"))
+      end, "Frigate recording claims must not have a VolSync source")
+frigate_config_source = frigate_sources.find { |source| source.dig("metadata", "name") == "frigate-config" }
+check(frigate_config_source&.dig("spec", "paused") == false &&
+      frigate_config_source.dig("spec", "sourcePVC") == "frigate-config" &&
+      !frigate_config_source.dig("spec", "trigger", "schedule").to_s.empty?,
+      "Frigate settings must still have an active scheduled backup")
 backup_sources.reject { |s| s.dig("spec", "restic", "copyMethod") == "Direct" }.each do |source|
   copy_class = volsync_classes[source.dig("spec", "restic", "storageClassName")]
   check(copy_class&.dig("parameters", "numberOfReplicas") == "1" && copy_class["reclaimPolicy"] == "Delete",

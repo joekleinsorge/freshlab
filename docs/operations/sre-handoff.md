@@ -112,11 +112,10 @@ Correlate with Git, node boot times and [hardware history](../hardware-and-clust
 1. Keep metal0 out of service. Preserve both stranded volumes. If hardware
    recovery resumes, check POST, root media, kernel, previous boot and
    memory integrity before allowing the node to rejoin.
-2. Keep Frigate on interim storage until its current data and the previous
-   recording set have verified recovery paths. The interim volume,
-   frigate-media-interim-replicated, keeps two RW replicas on separate nodes
-   and has no direct VolSync source. The original backup is intentionally paused. Do not
-   redirect its backup repository.
+2. Keep Frigate on `frigate-media-interim-replicated` and retain the detached
+   archive. The media claim has no recurring backup by policy; restore its two
+   independent Longhorn copies after storage recovery. Keep the historical NAS
+   repository for [archive restores](backups.md#frigate-recording-backup-policy).
 3. Authelia and Frigate config each had two RW copies out of three. metal2
    remains excluded for storage. Recheck the exclusion, link errors, thermal
    trends, free capacity and WAL stalls before changing it. Follow
@@ -1093,9 +1092,8 @@ and regenerates GRUB.
   - Keep Frigate's copies off metal1 with the `frigate-copy` tag and selector.
     Frigate's recordings are nearly all Longhorn write traffic; in every
     3-minute sample from 22:30 to 23:36 the sum over all volumes matched
-    Frigate's to within 0.1 MB/s. Its current claim has no backup: the
-    `frigate-media` source stays paused on the retired restore claim, last run
-    2026-12-13 02:43 UTC.
+    Frigate's to within 0.1 MB/s. At incident close the current claim had no
+    backup and the `frigate-media` source remained paused on the retired claim.
   - Do not make metal1's Longhorn node unschedulable. Longhorn reuses a failed
     copy only on a disk that allows scheduling, so all 48 metal1 copies (323
     GiB scheduled) would rebuild in full onto metal2 and metal3, which have 90
@@ -1111,3 +1109,17 @@ and regenerates GRUB.
   remove the selector, the tags and the 120% limit, then give Frigate and
   Prometheus their second copies on the new drive. None of these moves or
   deletes data.
+
+### Retire the stalled Frigate recording backup
+
+- The live deployment used one healthy RW copy of the current claim. The
+  retired source had a podless mover Job targeting the detached, faulted claim.
+  It owned that Job and its disposable cache, but not either recording claim.
+- Remove the source from Git rather than restarting it on a slow or unavailable
+  disk. The current recordings stay unbacked, the config backup remains
+  scheduled, and the historical repository stays available for archive recovery.
+- After reconciliation, confirm that the source, Job and cache are gone, both
+  recording claims remain bound, and the deployment still mounts the current
+  claim. There is no automatic resume when a node returns. Use the
+  [archive restore procedure](backups.md#frigate-recording-backup-policy)
+  instead of recreating the source to recover historical footage.
