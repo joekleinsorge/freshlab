@@ -170,10 +170,10 @@ rebuild of its copy onto metal1 brought back the stall (NODE-008).
 
 - `storageOverProvisioningPercentage` is 120 so the 110 GiB claim fits on
   metal3, which had 56 GiB of scheduling room at 100. On 2026-12-27 the
-  130 GiB claim's copy left metal3 about 14 GiB of room at 120, until the
-  retired claim was deleted. VolSync backup copies,
-  which also stay on metal2 and metal3, need that room too. Git and the live
-  setting must agree: a longhorn-manager restart writes the Git value back.
+  130 GiB claim's copy left metal3 about 14 GiB of room at 120. VolSync
+  backup copies, which also stay on metal2 and metal3, need that room too.
+  Git and the live setting must agree: a longhorn-manager restart writes the
+  Git value back.
 
 The selector matters because of how Longhorn 1.13.1 chooses between nodes.
 It first keeps the disks that pass the over-provisioning and free-space
