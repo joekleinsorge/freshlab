@@ -1,7 +1,5 @@
 grafana:
-  # 0 while metal3 runs the cluster alone after metal1 and metal2 froze on
-  # 2026-12-27; Prometheus has no room there either. The normal count is 1.
-  replicas: 0
+  replicas: 1
   ingress:
     enabled: false
     ingressClassName: istio

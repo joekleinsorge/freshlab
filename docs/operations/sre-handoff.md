@@ -1293,11 +1293,17 @@ and regenerates GRUB.
   controller returned to one replica on metal2 and observed the merged
   revision. Its rollout completed and the API passed readiness.
 - Restoration: Kindle Weather and Kube Ops View each returned with one
-  Ready replica on metal2 and HTTP 200 responses. The second batch restores
-  the stateless rollout demo at three replicas in production and two in
-  development, plus one load generator in each stage. Check both routes,
-  pod placement and API readiness before restoring stateful apps. Stop
-  if API reads time out or either eligible node runs low on memory or disk.
+  Ready replica on metal2 and HTTP 200 responses. Both rollout demo stages
+  returned HTTP 200, with three production replicas, two development replicas,
+  and one load generator per stage, all on metal2 or metal3. The VIP passed
+  readiness afterward and Longhorn reported no active rebuilds.
+- Monitoring restoration: return both Grafana deployments to one replica.
+  The standalone deployment does not mount a persistent claim. The monitoring
+  deployment keeps its bound claim, with existing replicas on metal2 and
+  metal3. Check that both `/api/health` routes return HTTP 200 and that the
+  monitoring volume is healthy with both replicas in `RW` mode off metal1.
+  Stop if API reads time out, an eligible node runs low on memory or disk,
+  or the volume cannot attach without metal1.
 - Remaining risk: fresh workloads must stay off metal1's NVMe. Its return
   restored a third vote, but it is not dependable capacity. Freshlab has
   frozen two voters together twice in 15 days. Remove the Plex and Tautulli
