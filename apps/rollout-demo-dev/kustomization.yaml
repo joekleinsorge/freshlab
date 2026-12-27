@@ -10,7 +10,7 @@ resources:
 images:
   - name: argoproj/rollouts-demo
     newName: ghcr.io/joekleinsorge/rollout-demo
-    digest: sha256:12986da1e1ba8f5a8538a0f9c379cf6b70772570f220a38b6358e98daf1afd33
+    digest: sha256:5db99ee80a22c7bc747a348d06dd8e87da33e78e6edbb43ab33dcc3a8a063d91
 patches:
   - target:
       kind: Rollout
