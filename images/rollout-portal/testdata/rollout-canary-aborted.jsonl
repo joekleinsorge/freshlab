@@ -1,0 +1,48 @@
+{"at":"2026-12-27T12:35:33.150Z","rollout":{"metadata":{"creationTimestamp":"2026-12-27T12:28:04Z","name":"rollout-demo","namespace":"rollout-demo-dev","uid":"d848fbd4-f9a0-4c94-91d8-1291e6b6684d"},"spec":{"replicas":2,"strategy":{"canary":{"canaryService":"rollout-demo-canary","stableService":"rollout-demo-stable","steps":[{"setWeight":10},{"pause":{"duration":"60s"}},{"setWeight":25},{"pause":{"duration":"60s"}},{"setWeight":50},{"pause":{"duration":"60s"}},{"setWeight":75},{"pause":{"duration":"60s"}},{"setWeight":100}]}}},"status":{"availableReplicas":2,"canary":{},"conditions":[{"lastTransitionTime":"2026-12-27T12:28:05Z","lastUpdateTime":"2026-12-27T12:28:05Z","message":"Rollout has minimum availability","reason":"AvailableReason","status":"True","type":"Available"},{"lastTransitionTime":"2026-12-27T12:32:56Z","lastUpdateTime":"2026-12-27T12:32:56Z","message":"Rollout is paused","reason":"RolloutPaused","status":"False","type":"Paused"},{"lastTransitionTime":"2026-12-27T12:32:56Z","lastUpdateTime":"2026-12-27T12:32:56Z","message":"Rollout is healthy","reason":"RolloutHealthy","status":"True","type":"Healthy"},{"lastTransitionTime":"2026-12-27T12:32:56Z","lastUpdateTime":"2026-12-27T12:32:56Z","message":"ReplicaSet \"rollout-demo-6c976ff4f8\" has successfully progressed.","reason":"NewReplicaSetAvailable","status":"True","type":"Progressing"},{"lastTransitionTime":"2026-12-27T12:32:56Z","lastUpdateTime":"2026-12-27T12:32:56Z","message":"RolloutCompleted","reason":"RolloutCompleted","status":"True","type":"Completed"}],"currentPodHash":"6c976ff4f8","currentStepIndex":9,"phase":"Healthy","readyReplicas":2,"replicas":2,"stableRS":"6c976ff4f8","updatedReplicas":2}}}
+{"at":"2026-12-27T12:35:35.140Z"}
+{"at":"2026-12-27T12:35:37.141Z"}
+{"at":"2026-12-27T12:35:39.151Z","rollout":{"metadata":{"creationTimestamp":"2026-12-27T12:28:04Z","name":"rollout-demo","namespace":"rollout-demo-dev","uid":"d848fbd4-f9a0-4c94-91d8-1291e6b6684d"},"spec":{"replicas":2,"strategy":{"canary":{"canaryService":"rollout-demo-canary","stableService":"rollout-demo-stable","steps":[{"setWeight":10},{"pause":{"duration":"60s"}},{"setWeight":25},{"pause":{"duration":"60s"}},{"setWeight":50},{"pause":{"duration":"60s"}},{"setWeight":75},{"pause":{"duration":"60s"}},{"setWeight":100}]}}},"status":{"availableReplicas":3,"canary":{},"conditions":[{"lastTransitionTime":"2026-12-27T12:28:05Z","lastUpdateTime":"2026-12-27T12:28:05Z","message":"Rollout has minimum availability","reason":"AvailableReason","status":"True","type":"Available"},{"lastTransitionTime":"2026-12-27T12:35:37Z","lastUpdateTime":"2026-12-27T12:35:37Z","message":"Rollout is not healthy","reason":"RolloutHealthy","status":"False","type":"Healthy"},{"lastTransitionTime":"2026-12-27T12:35:37Z","lastUpdateTime":"2026-12-27T12:35:37Z","message":"RolloutCompleted","reason":"RolloutCompleted","status":"False","type":"Completed"},{"lastTransitionTime":"2026-12-27T12:35:37Z","lastUpdateTime":"2026-12-27T12:35:37Z","message":"Rollout is paused","reason":"RolloutPaused","status":"Unknown","type":"Progressing"},{"lastTransitionTime":"2026-12-27T12:35:37Z","lastUpdateTime":"2026-12-27T12:35:37Z","message":"Rollout is paused","reason":"RolloutPaused","status":"True","type":"Paused"}],"currentPodHash":"84fc54d777","currentStepIndex":1,"message":"CanaryPauseStep","pauseConditions":[{"reason":"CanaryPauseStep","startTime":"2026-12-27T12:35:37Z"}],"phase":"Paused","readyReplicas":3,"replicas":3,"stableRS":"6c976ff4f8","updatedReplicas":1}}}
+{"at":"2026-12-27T12:35:41.156Z"}
+{"at":"2026-12-27T12:35:43.162Z"}
+{"at":"2026-12-27T12:35:45.174Z"}
+{"at":"2026-12-27T12:35:47.187Z"}
+{"at":"2026-12-27T12:35:49.193Z"}
+{"at":"2026-12-27T12:35:51.200Z"}
+{"at":"2026-12-27T12:35:53.202Z"}
+{"at":"2026-12-27T12:35:55.214Z"}
+{"at":"2026-12-27T12:35:57.212Z"}
+{"at":"2026-12-27T12:35:59.220Z"}
+{"at":"2026-12-27T12:36:01.234Z"}
+{"at":"2026-12-27T12:36:03.238Z"}
+{"at":"2026-12-27T12:36:05.251Z"}
+{"at":"2026-12-27T12:36:07.245Z"}
+{"at":"2026-12-27T12:36:09.262Z"}
+{"at":"2026-12-27T12:36:11.263Z"}
+{"at":"2026-12-27T12:36:13.262Z"}
+{"at":"2026-12-27T12:36:15.267Z"}
+{"at":"2026-12-27T12:36:17.273Z"}
+{"at":"2026-12-27T12:36:19.272Z"}
+{"at":"2026-12-27T12:36:21.276Z"}
+{"at":"2026-12-27T12:36:23.281Z"}
+{"at":"2026-12-27T12:36:25.290Z"}
+{"at":"2026-12-27T12:36:27.297Z"}
+{"at":"2026-12-27T12:36:29.299Z"}
+{"at":"2026-12-27T12:36:31.314Z"}
+{"at":"2026-12-27T12:36:33.316Z"}
+{"at":"2026-12-27T12:36:35.322Z"}
+{"at":"2026-12-27T12:36:37.334Z","rollout":{"metadata":{"creationTimestamp":"2026-12-27T12:28:04Z","name":"rollout-demo","namespace":"rollout-demo-dev","uid":"d848fbd4-f9a0-4c94-91d8-1291e6b6684d"},"spec":{"replicas":2,"strategy":{"canary":{"canaryService":"rollout-demo-canary","stableService":"rollout-demo-stable","steps":[{"setWeight":10},{"pause":{"duration":"60s"}},{"setWeight":25},{"pause":{"duration":"60s"}},{"setWeight":50},{"pause":{"duration":"60s"}},{"setWeight":75},{"pause":{"duration":"60s"}},{"setWeight":100}]}}},"status":{"availableReplicas":3,"canary":{},"conditions":[{"lastTransitionTime":"2026-12-27T12:28:05Z","lastUpdateTime":"2026-12-27T12:28:05Z","message":"Rollout has minimum availability","reason":"AvailableReason","status":"True","type":"Available"},{"lastTransitionTime":"2026-12-27T12:35:37Z","lastUpdateTime":"2026-12-27T12:35:37Z","message":"Rollout is not healthy","reason":"RolloutHealthy","status":"False","type":"Healthy"},{"lastTransitionTime":"2026-12-27T12:35:37Z","lastUpdateTime":"2026-12-27T12:35:37Z","message":"RolloutCompleted","reason":"RolloutCompleted","status":"False","type":"Completed"},{"lastTransitionTime":"2026-12-27T12:36:37Z","lastUpdateTime":"2026-12-27T12:36:37Z","message":"Rollout is paused","reason":"RolloutPaused","status":"Unknown","type":"Progressing"},{"lastTransitionTime":"2026-12-27T12:36:37Z","lastUpdateTime":"2026-12-27T12:36:37Z","message":"Rollout is paused","reason":"RolloutPaused","status":"True","type":"Paused"}],"currentPodHash":"84fc54d777","currentStepIndex":3,"message":"CanaryPauseStep","pauseConditions":[{"reason":"CanaryPauseStep","startTime":"2026-12-27T12:36:37Z"}],"phase":"Paused","readyReplicas":3,"replicas":3,"stableRS":"6c976ff4f8","updatedReplicas":1}}}
+{"at":"2026-12-27T12:36:39.343Z"}
+{"at":"2026-12-27T12:36:41.344Z"}
+{"at":"2026-12-27T12:36:43.354Z"}
+{"at":"2026-12-27T12:36:45.353Z"}
+{"at":"2026-12-27T12:36:47.368Z"}
+{"at":"2026-12-27T12:36:49.369Z","rollout":{"metadata":{"creationTimestamp":"2026-12-27T12:28:04Z","name":"rollout-demo","namespace":"rollout-demo-dev","uid":"d848fbd4-f9a0-4c94-91d8-1291e6b6684d"},"spec":{"replicas":2,"strategy":{"canary":{"canaryService":"rollout-demo-canary","stableService":"rollout-demo-stable","steps":[{"setWeight":10},{"pause":{"duration":"60s"}},{"setWeight":25},{"pause":{"duration":"60s"}},{"setWeight":50},{"pause":{"duration":"60s"}},{"setWeight":75},{"pause":{"duration":"60s"}},{"setWeight":100}]}}},"status":{"abort":true,"abortedAt":"2026-12-27T12:36:47Z","availableReplicas":2,"canary":{},"conditions":[{"lastTransitionTime":"2026-12-27T12:28:05Z","lastUpdateTime":"2026-12-27T12:28:05Z","message":"Rollout has minimum availability","reason":"AvailableReason","status":"True","type":"Available"},{"lastTransitionTime":"2026-12-27T12:35:37Z","lastUpdateTime":"2026-12-27T12:35:37Z","message":"Rollout is not healthy","reason":"RolloutHealthy","status":"False","type":"Healthy"},{"lastTransitionTime":"2026-12-27T12:35:37Z","lastUpdateTime":"2026-12-27T12:35:37Z","message":"RolloutCompleted","reason":"RolloutCompleted","status":"False","type":"Completed"},{"lastTransitionTime":"2026-12-27T12:36:37Z","lastUpdateTime":"2026-12-27T12:36:37Z","message":"Rollout is paused","reason":"RolloutPaused","status":"True","type":"Paused"},{"lastTransitionTime":"2026-12-27T12:36:47Z","lastUpdateTime":"2026-12-27T12:36:47Z","message":"Rollout aborted update to revision 3","reason":"RolloutAborted","status":"False","type":"Progressing"}],"currentPodHash":"84fc54d777","currentStepIndex":0,"message":"RolloutAborted: Rollout aborted update to revision 3","phase":"Degraded","readyReplicas":2,"replicas":2,"stableRS":"6c976ff4f8"}}}
+{"at":"2026-12-27T12:36:51.380Z"}
+{"at":"2026-12-27T12:36:53.387Z"}
+{"at":"2026-12-27T12:36:55.394Z"}
+{"at":"2026-12-27T12:36:57.394Z"}
+{"at":"2026-12-27T12:36:59.403Z"}
+{"at":"2026-12-27T12:37:01.417Z"}
+{"at":"2026-12-27T12:37:03.426Z"}
+{"at":"2026-12-27T12:37:05.432Z"}
+{"at":"2026-12-27T12:37:07.441Z"}

@@ -77,7 +77,10 @@ type Rollout struct {
 		ReadyReplicas     int32              `json:"readyReplicas"`
 		AvailableReplicas int32              `json:"availableReplicas"`
 		Conditions        []RolloutCondition `json:"conditions"`
-		Canary            struct {
+		Duration          *struct {
+			CompletionStatus string `json:"completionStatus"`
+		} `json:"duration"`
+		Canary struct {
 			Weights *struct {
 				Canary WeightDestination `json:"canary"`
 				Stable WeightDestination `json:"stable"`

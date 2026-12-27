@@ -255,6 +255,7 @@ type Server struct {
 	gh   *GitHub
 	// traffic is nil when the config has no traffic section.
 	traffic *Traffic
+	steps   *StepLog
 	log     *slog.Logger
 	pod     string
 	now     func() time.Time
@@ -565,7 +566,7 @@ func (s *Server) collectRollout(ctx context.Context, app *AppConfig, d *envData)
 			}
 		}
 	}
-	d.ro, d.run, d.events = &ro, run, events.Items
+	d.ro, d.run, d.events = &ro, run, s.steps.Merge(sc.Namespace, sc.Rollout, events.Items)
 	d.sets = replicaSetsOf(sc.Rollout, sets.Items)
 	d.info = map[string]ImageInfo{}
 	for _, ps := range d.sets {
@@ -753,7 +754,8 @@ func main() {
 		os.Exit(2)
 	}
 
-	s := &Server{cfg: cfg, kube: kube, reg: NewRegistry("https://ghcr.io"), gh: NewGitHub("https://api.github.com", "https://github.com"), log: log, pod: os.Getenv("POD_NAME"), now: time.Now}
+	s := &Server{cfg: cfg, kube: kube, reg: NewRegistry("https://ghcr.io"), gh: NewGitHub("https://api.github.com", "https://github.com"),
+		steps: NewStepLog(kube, cfg), log: log, pod: os.Getenv("POD_NAME"), now: time.Now}
 	if t := cfg.Traffic; t != nil {
 		var prom *Prometheus
 		var loki *Loki
@@ -773,6 +775,7 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	go s.steps.Run(ctx)
 	if s.traffic != nil {
 		go s.traffic.gateway.Run(ctx)
 	}

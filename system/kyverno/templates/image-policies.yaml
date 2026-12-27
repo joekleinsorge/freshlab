@@ -107,6 +107,15 @@ spec:
             MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExuIHwgOZiXNQpL/9Bz9G+p1IuFOm
             Idt2oy9CJx025LhqB+q3r68MYrDhxMwCZfgxT5+FGIDPAqtf/Da9SbnfGA==
             -----END PUBLIC KEY-----
+    # Rollout portal 0.3.3 was built, signed and pushed from a Mac for the same reason; its one-time key's private half was discarded after the release.
+    - name: rolloutportal033
+      cosign:
+        key:
+          data: |
+            -----BEGIN PUBLIC KEY-----
+            MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZfcJFFy+mIoY0ENTyeHi2LTPQaHt
+            eV/sfU0Xhrr+tkDJ0In3dm+jypHCVgbSVTdasAdeZu8ho0oNn2S6EFTR1Q==
+            -----END PUBLIC KEY-----
     # Rollout demo releases published from a Mac while GitHub Actions minutes are used up carry this one-time local key's signature; its private half is discarded after those releases, and a later local publish adds a new key. Actions-built releases keep their keyless one.
     - name: rolloutdemo
       cosign:
@@ -125,6 +134,6 @@ spec:
             : image.startsWith('ghcr.io/joekleinsorge/rollout-demo@')
               ? verifyImageSignatures(image, [attestors.github, attestors.rolloutdemo])
             : image.startsWith('ghcr.io/joekleinsorge/rollout-portal:')
-              ? verifyImageSignatures(image, [attestors.rolloutportal, attestors.rolloutportal030, attestors.rolloutportal031, attestors.rolloutportal032])
+              ? verifyImageSignatures(image, [attestors.rolloutportal, attestors.rolloutportal030, attestors.rolloutportal031, attestors.rolloutportal032, attestors.rolloutportal033])
               : verifyImageSignatures(image, [attestors.github])
         ).all(e, e > 0)
