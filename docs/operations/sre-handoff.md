@@ -615,12 +615,17 @@ and regenerates GRUB.
   section.
 - From 14:45 to 15:53, metal1 stayed Ready, as it has been since 10:17:52.
   No voter logged a slow etcd fdatasync, and metal1's NVMe peaked at 58 °C.
-- After 2026-12-27: delete `apps/frigate/templates/media-interim-pvc.yaml`.
-  Argo CD then prunes the old claim, and its reclaim policy deletes the data.
-- Rollback: point `persistence.media.existingClaim` and the policy entry
-  back at frigate-media-interim; Frigate restarts once more on the single
-  copy. Keep the new claim's template unless its recordings are no longer
-  needed, because removing it deletes them.
+- Removed on 2026-12-27, after the five-day retention:
+  `apps/frigate/templates/media-interim-pvc.yaml` is deleted, so Argo CD
+  prunes frigate-media-interim and its Delete reclaim policy deletes volume
+  `pvc-1ba6512b-e8a3-4304-83c0-964304fced53` and its 113.5 GiB copy on
+  metal2. Before the removal no pod, Job, attachment or VolSync source named
+  the claim; a Frigate pod last used it at 14:49:05 on 2026-12-22.
+- frigate-media-interim-replicated is a different claim and volume
+  (`pvc-3dfbae99-ec8c-4800-94b2-49147bd51c1a`). It stays until its
+  recordings are copied to frigate-media-replicated and checked.
+- Rollback: none. The old claim's recordings had no backup and are deleted
+  with it.
 
 ### Host health timer refresh for the two-copy check, 2026-12-22 UTC
 
