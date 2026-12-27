@@ -62,6 +62,17 @@ alloy:
             endpoint = "0.0.0.0:4318"
           }
           output {
+            traces = [otelcol.processor.memory_limiter.default.input]
+          }
+        }
+
+        // Alloy also ships every pod log: refuse spans before the 384Mi limit
+        // can OOM-kill it, for example while Tempo is down.
+        otelcol.processor.memory_limiter "default" {
+          check_interval = "1s"
+          limit          = "256MiB"
+          spike_limit    = "64MiB"
+          output {
             traces = [otelcol.processor.batch.default.input]
           }
         }
@@ -78,6 +89,12 @@ alloy:
             tls {
               insecure = true
             }
+          }
+          sending_queue {
+            queue_size = 500
+          }
+          retry_on_failure {
+            max_elapsed_time = "30s"
           }
         }
 

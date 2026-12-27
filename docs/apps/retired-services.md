@@ -25,7 +25,8 @@ NAS (`/volume1/kube`) are not removed automatically.
 ## Removed 2026-12-01
 
 FreshRSS and Uptime Kuma (including their retained PVCs, VolSync sources, and
-SOPS secrets), Tetragon, Tempo, the OpenTelemetry operator/collectors, and Kiali
-were removed to simplify the platform. Istio no longer exports traces, and
-Grafana no longer has a Tempo datasource. The same manual namespace deletion
-applies after Argo CD drops their Applications.
+SOPS secrets), Tetragon, the OpenTelemetry operator/collectors, and Kiali were
+removed to simplify the platform. Istio no longer exports traces. The same
+manual namespace deletion applies after Argo CD drops their Applications.
+Tempo was removed then and restored on 2026-12-26 as a single, disposable trace
+store behind Alloy; see [Tracing](../gitops-operations.md#tracing).

@@ -40,12 +40,9 @@ data:
           httpMethod: GET
           tracesToLogsV2:
             datasourceUid: Loki
-            filterByTraceID: true
-            filterBySpanID: false
             spanStartTimeShift: -1m
             spanEndTimeShift: 1m
-            tags:
-              - key: k8s.namespace.name
-                value: namespace
-              - key: k8s.pod.name
-                value: pod
+            # Ordinary OTLP spans carry no Kubernetes attributes, so match the
+            # trace ID across all pod logs instead of mapping span tags.
+            customQuery: true
+            query: '{job="kubernetes-pods"} |= "$${__trace.traceId}"'
