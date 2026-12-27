@@ -1,11 +1,12 @@
 # Retired interim recordings volume (NODE-006, 2026-12-14).  It held a single
 # Longhorn copy, and adding a second meant rebuilding about 112 GiB onto metal1;
 # on 2026-12-22 two such rebuilds were each followed by metal1 going NotReady.
-# Frigate records to frigate-media-interim-replicated instead
-# (media-interim-replicated-pvc.yaml).  This claim stays detached so recordings
-# and snapshots from before the switch stay on disk until the five-day alert
-# and detection retention has passed.  Delete this file after 2026-12-27; with
-# Argo CD's prune that deletes the claim and its data (reclaim policy Delete).
+# Frigate recorded to frigate-media-interim-replicated instead, and now to
+# frigate-media-replicated (media-replicated-pvc.yaml).  This claim stays
+# detached so recordings and snapshots from before the switch stay on disk
+# until the five-day alert and detection retention has passed.  Delete this
+# file after 2026-12-27; with Argo CD's prune that deletes the claim and its
+# data (reclaim policy Delete).
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

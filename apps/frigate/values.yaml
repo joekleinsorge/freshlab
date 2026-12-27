@@ -361,7 +361,7 @@ frigate:
       ## the existingClaim variable
       # Keep the detached archive intact. Returning to it would split the
       # recording history; retire neither claim as part of backup maintenance.
-      existingClaim: frigate-media-interim-replicated
+      existingClaim: frigate-media-replicated
       # subPath: some-subpath
 
       # -- [access mode](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#access-modes) to use for the PVC

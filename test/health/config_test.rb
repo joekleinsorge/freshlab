@@ -692,10 +692,18 @@ copy_nodes = longhorn.select { |d| d["kind"] == "Node" && (clone_selector - d.di
 check(!clone_selector.empty? && copy_nodes == %w[metal2 metal3],
       "longhorn-volsync-clone must select Longhorn node tags carried by metal2 and metal3 only, " \
       "found selector #{clone_selector} on #{copy_nodes}")
-# Frigate's recordings volume selects frigate-copy on the live Longhorn volume.
-# Argo CD applies a node's tag list whole, so the tag must stay in Git.
-frigate_copy_nodes = longhorn.select { |d| d["kind"] == "Node" && d.dig("spec", "tags").to_a.include?("frigate-copy") }
+# Frigate writes most of the cluster's Longhorn data, and one rebuild of its
+# copy onto metal1 stalled etcd (NODE-008). Its claim's class must keep two
+# copies on metal2 and metal3 only. Argo CD applies a node's tag list whole, so
+# the tag must stay in Git.
+frigate_media_class = longhorn.find do |d|
+  d["kind"] == "StorageClass" && d.dig("metadata", "name") == frigate_media_claim&.dig("spec", "storageClassName")
+end
+frigate_class_selector = frigate_media_class&.dig("parameters", "nodeSelector").to_s.split(",")
+frigate_copy_nodes = longhorn.select { |d| d["kind"] == "Node" && (frigate_class_selector - d.dig("spec", "tags").to_a).empty? }
                              .map { |d| d.dig("metadata", "name") }.sort
-check(frigate_copy_nodes == %w[metal2 metal3],
-      "metal2 and metal3 must keep the frigate-copy Longhorn tag, found it on #{frigate_copy_nodes}")
+check(frigate_media_class&.dig("parameters", "numberOfReplicas") == "2" &&
+      !frigate_class_selector.empty? && frigate_copy_nodes == %w[metal2 metal3],
+      "Frigate media claim #{frigate_media_claim_name.inspect} must use a two-copy Longhorn class selecting " \
+      "node tags carried by metal2 and metal3 only, found selector #{frigate_class_selector} on #{frigate_copy_nodes}")
 puts "VolSync backup copy checks passed."
