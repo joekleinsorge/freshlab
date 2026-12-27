@@ -25,9 +25,14 @@ record = frigate_config.fetch("record")
 check((record.keys & %w[events retain]).empty?,
       "Frigate must use the 0.18 recording schema; legacy events and retain can misstate effective retention")
 
-# Rates measured on 2026-12-19: the back camera reports motion in every segment,
-# so motion retention stores about 60 GiB a day, and alert and detection clips
-# kept past that add about 5 GiB a day. A smaller claim leaves Frigate on its
+# Rates measured on frigate-media-interim-replicated, 2026-12-22 to 12-24. The
+# back camera reports motion in every segment, so motion retention is close to
+# continuous recording. The alert compares peak use, not the daily average:
+# Frigate expires recordings hourly, so just before a cleanup the motion tier
+# held 64 GiB (67.9 GiB used in all). Recordings kept past it for review items
+# took 27 MiB per review-minute, 7 GiB a day over the busiest four days
+# (Dec 20-23). Snapshots, previews and thumbnails grew 0.35 GiB a day. ext4
+# leaves 97.9% of the claim for files. A smaller claim leaves Frigate on its
 # emergency cleanup, which stalled once and filled the disk. Only a claim this
 # chart renders has its size in Git; the restore claim was created outside it.
 frigate_deployment = frigate_resources.find { |d| d["kind"] == "Deployment" }
@@ -40,7 +45,11 @@ end
 if frigate_media_claim
   motion_days = %w[motion continuous].map { |tier| Float(record.fetch(tier).fetch("days")) }.max
   clip_days = %w[alerts detections].map { |tier| Float(record.fetch(tier).fetch("retain").fetch("days")) }.max
-  needed_gib = (motion_days * 60 + [clip_days - motion_days, 0].max * 5) / 0.75
+  snapshot_retain = frigate_config.fetch("snapshots").fetch("retain")
+  snapshot_days = ([snapshot_retain.fetch("default")] + snapshot_retain.fetch("objects", {}).values)
+                  .map { |days| Float(days) }.max
+  peak_used_gib = motion_days * 64 + [clip_days - motion_days, 0].max * 7 + snapshot_days * 0.35
+  needed_gib = peak_used_gib / 0.75 / 0.979
   requested = frigate_media_claim.dig("spec", "resources", "requests", "storage").to_s
   check(requested.match?(/\A\d+Gi\z/), "Frigate media claim size must be in Gi, got #{requested.inspect}")
   check(requested.to_i >= needed_gib,
@@ -683,10 +692,18 @@ copy_nodes = longhorn.select { |d| d["kind"] == "Node" && (clone_selector - d.di
 check(!clone_selector.empty? && copy_nodes == %w[metal2 metal3],
       "longhorn-volsync-clone must select Longhorn node tags carried by metal2 and metal3 only, " \
       "found selector #{clone_selector} on #{copy_nodes}")
-# Frigate's recordings volume selects frigate-copy on the live Longhorn volume.
-# Argo CD applies a node's tag list whole, so the tag must stay in Git.
-frigate_copy_nodes = longhorn.select { |d| d["kind"] == "Node" && d.dig("spec", "tags").to_a.include?("frigate-copy") }
+# Frigate writes most of the cluster's Longhorn data, and one rebuild of its
+# copy onto metal1 stalled etcd (NODE-008). Its claim's class must keep two
+# copies on metal2 and metal3 only. Argo CD applies a node's tag list whole, so
+# the tag must stay in Git.
+frigate_media_class = longhorn.find do |d|
+  d["kind"] == "StorageClass" && d.dig("metadata", "name") == frigate_media_claim&.dig("spec", "storageClassName")
+end
+frigate_class_selector = frigate_media_class&.dig("parameters", "nodeSelector").to_s.split(",")
+frigate_copy_nodes = longhorn.select { |d| d["kind"] == "Node" && (frigate_class_selector - d.dig("spec", "tags").to_a).empty? }
                              .map { |d| d.dig("metadata", "name") }.sort
-check(frigate_copy_nodes == %w[metal2 metal3],
-      "metal2 and metal3 must keep the frigate-copy Longhorn tag, found it on #{frigate_copy_nodes}")
+check(frigate_media_class&.dig("parameters", "numberOfReplicas") == "2" &&
+      !frigate_class_selector.empty? && frigate_copy_nodes == %w[metal2 metal3],
+      "Frigate media claim #{frigate_media_claim_name.inspect} must use a two-copy Longhorn class selecting " \
+      "node tags carried by metal2 and metal3 only, found selector #{frigate_class_selector} on #{frigate_copy_nodes}")
 puts "VolSync backup copy checks passed."

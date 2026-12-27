@@ -144,27 +144,36 @@ every failed copy on that disk rebuilds in full on the other nodes.
 ## Frigate's copies stay off metal1
 
 Until metal1's NVMe is replaced (ADR 0001), Frigate's recordings volume
-`frigate-media-interim-replicated` may keep copies only on metal2 and metal3.
+`frigate-media-replicated` may keep copies only on metal2 and metal3.
 Frigate writes nearly all of the cluster's Longhorn data, and a single
-rebuild of its copy onto metal1 brought back the stall (NODE-008). Since
-2026-12-25 it runs on one copy, on metal2, with `numberOfReplicas: 1`,
-because its second copy also stalled metal3 (below).
+rebuild of its copy onto metal1 brought back the stall (NODE-008).
 
 - Git tags the metal2 and metal3 Longhorn nodes `frigate-copy` through
   `storageNodes` in `system/longhorn/values.yaml`.
-- The Longhorn volume carries `spec.nodeSelector: [frigate-copy]`. Longhorn
-  creates volumes from claims, so Git cannot render this field. A volume
-  recreated from the claim loses it; set it again with:
+- The claim's `longhorn-frigate-copy` class sets `nodeSelector: frigate-copy`
+  and two copies, so Longhorn creates the volume with both copies empty on
+  metal2 and metal3. Creating the claim copies nothing.
+- Frigate's previous claim, `frigate-media-interim-replicated`, ran on one
+  copy, on metal2, from 2026-12-25, because its second copy stalled metal3
+  (below). Its volume carries the same selector, set by hand with:
 
   ```sh
   kubectl -n longhorn patch volumes.longhorn.io <volume> --type merge \
     -p '{"spec":{"nodeSelector":["frigate-copy"]}}'
   ```
 
+- Do not grow Frigate's volume in place. An expansion turns the volume head
+  into a snapshot, and the next snapshot cleanup folds it into the snapshot
+  below, rewriting the whole head on every copy: about 78 GB on 2026-12-27.
+  To change the size, create a new claim of this class and copy the
+  recordings in with a throttled rsync, as on 2026-12-27.
+
 - `storageOverProvisioningPercentage` is 120 so the 110 GiB claim fits on
-  metal3, which had 56 GiB of scheduling room at 100. VolSync backup copies,
-  which also stay on metal2 and metal3, need that room too. Git and the live
-  setting must agree: a longhorn-manager restart writes the Git value back.
+  metal3, which had 56 GiB of scheduling room at 100. On 2026-12-27 the
+  130 GiB claim's copy left metal3 about 14 GiB of room at 120. VolSync
+  backup copies, which also stay on metal2 and metal3, need that room too.
+  Git and the live setting must agree: a longhorn-manager restart writes the
+  Git value back.
 
 The selector matters because of how Longhorn 1.13.1 chooses between nodes.
 It first keeps the disks that pass the over-provisioning and free-space
@@ -189,11 +198,13 @@ requests a minute until the copy was deleted at 43%. Longhorn 1.13.1's
 rebuild cannot be slowed. Keep rebuilds of tens of GiB off every P300 voter
 until Longhorn has its own drives.
 
-After the drive swap, remove Frigate's selector first
-(`-p '{"spec":{"nodeSelector":[]}}'`), then the `frigate-copy` tag. Drop
+After the drive swap, remove Frigate's selector from its live volume first
+(`-p '{"spec":{"nodeSelector":[]}}'`), then the `frigate-copy` tag. A later
+claim of the class would then find no node, so move it to a class without
+the selector at its next migration. Drop
 the `volsync-copy` requirement from the clone class and then that tag, so
 backup copies, drill claims and restore caches may use metal1 again, before
 returning the percentage to 100.
-Then set `numberOfReplicas` back to 2 on Frigate's and Prometheus's volumes,
-one at a time, so each second copy builds on the new drive. None of these steps moves or deletes a copy; they only change where
+Then set `numberOfReplicas` back to 2 on Prometheus's volume, so its second
+copy builds on the new drive. None of these steps moves or deletes a copy; they only change where
 Longhorn may place the next one and how many it keeps.

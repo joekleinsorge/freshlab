@@ -17,7 +17,7 @@
   "replica_only_volumes": [
     {
       "namespace": "frigate",
-      "pvc": "frigate-media-interim-replicated",
+      "pvc": "frigate-media-replicated",
       "min_replicas": 2
     }
   ],

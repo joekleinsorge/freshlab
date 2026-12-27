@@ -1,0 +1,29 @@
+# Frigate's recordings, which have no backup and need two copies.  A copy may
+# go only on a node tagged frigate-copy (metal2 and metal3, storageNodes in
+# values.yaml): every P300 voter stalls under a rebuild of tens of GiB, and
+# Longhorn 1.13.1 cannot slow a V1 rebuild (NODE-008).  A claim of this class
+# starts with both copies empty, so creating one copies nothing.  Adding a
+# copy to an existing recordings volume, or expanding it, does copy: a rebuild
+# writes the whole volume, and an expansion makes the next snapshot cleanup
+# fold the old volume head, tens of GiB, on every copy.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: longhorn-frigate-copy
+  annotations:
+    # StorageClass parameters are immutable; let Argo recreate the class when
+    # they change. Existing volumes keep their own settings.
+    argocd.argoproj.io/sync-options: Force=true,Replace=true
+provisioner: driver.longhorn.io
+parameters:
+  numberOfReplicas: "2"
+  staleReplicaTimeout: "30"
+  # best-effort would add a copy on Frigate's node, which may be metal1, and
+  # would rebuild it there in full.
+  dataLocality: disabled
+  nodeSelector: frigate-copy
+  fromBackup: ""
+# The recordings exist in no other copy; a pruned claim must not delete them.
+reclaimPolicy: Retain
+allowVolumeExpansion: true
+volumeBindingMode: Immediate

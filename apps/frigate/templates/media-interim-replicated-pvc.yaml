@@ -1,17 +1,13 @@
-# Removing this template lets Argo CD prune the active recording claim. Its
-# Delete reclaim policy would then delete recordings with no backup to restore.
-# The storage policy requires two Longhorn copies on separate nodes for
-# availability. This claim was provisioned with two empty copies to avoid the
-# bulk rebuild that had stalled a control-plane node on the previous claim.
+# Retired recordings claim.  Frigate records to frigate-media-replicated
+# (media-replicated-pvc.yaml) instead.  This claim stays, detached, until its
+# recordings and clips have been copied there and checked; then delete this
+# file.  Removing it lets Argo CD prune the claim, and its Delete reclaim
+# policy then deletes the recordings, which have no backup.
 #
-# Size: the back camera reports motion in every segment, so one day of motion
-# retention is close to continuous recording of both cameras.  Measured on
-# 2026-12-19: about 60 GiB per day of recordings, plus about 5 GiB per day of
-# alert and detection clips kept for their longer retention.  At 40Gi Frigate
-# lived on its emergency "less than 1 hour left" cleanup, which stopped
-# freeing space and let the disk fill.  110Gi holds the configured retention
-# with the 25% free the PVC alerts expect (test/health/config_test.rb).
-# Longhorn volumes can grow but not shrink.
+# It holds one Longhorn copy, on metal2.  Do not expand it or add a copy: an
+# expansion makes the next snapshot cleanup fold its 78 GB volume head on
+# metal2, and a second copy rebuilds about 99 GB onto metal3; both stall a P300
+# voter (NODE-008).
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

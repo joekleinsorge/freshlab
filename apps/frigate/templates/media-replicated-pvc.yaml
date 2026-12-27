@@ -1,0 +1,29 @@
+# Frigate's recordings claim.  Removing this template lets Argo CD prune the
+# claim; its class retains the Longhorn volume, but Frigate then records
+# nowhere.  The longhorn-frigate-copy class keeps two copies on metal2 and
+# metal3 and creates both empty, so no rebuild ran when this claim replaced
+# frigate-media-interim-replicated; its recordings were copied in by a
+# throttled rsync instead.
+#
+# Size: the back camera reports motion in every segment, so one day of motion
+# retention is close to continuous recording of both cameras.  Measured on
+# frigate-media-interim-replicated, 2026-12-22 to 12-24: the motion tier peaks
+# at 64 GiB just before Frigate's hourly cleanup, recordings kept for alert and
+# detection review items add about 7 GiB per day over the busiest four days,
+# and snapshots about 0.35 GiB per day.  At 110Gi the five-day retention would
+# peak at about 12% free in such a week.  At 40Gi Frigate lived on its
+# emergency "less than 1 hour left" cleanup, which stopped freeing space and
+# let the disk fill.  130Gi holds the configured retention with the 25% free
+# the PVC alerts expect (test/health/config_test.rb).  Do not expand it while
+# the copies are on P300 voters: the snapshot cleanup after an expansion folds
+# the whole volume head on every copy.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: frigate-media-replicated
+spec:
+  storageClassName: longhorn-frigate-copy
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 130Gi

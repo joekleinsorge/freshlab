@@ -6,11 +6,12 @@ storageNodes:
   # stalled it under copy and rebuild writes (2026-12-24), until that drive is
   # replaced.  volsync-copy: the longhorn-volsync-clone class requires it, so
   # VolSync backup copies and restore-drill claims land on metal2 or metal3.
-  # frigate-copy: Frigate's recordings volume selects it on the live Longhorn
-  # volume.  Argo CD applies each node's tag list whole, so a tag missing here
-  # is removed from the node.  Removing frigate-copy from a node that holds
-  # Frigate's copy leaves the copy in place, but a replacement then has
-  # nowhere to go.  Drop both tags once metal1's NVMe is replaced; see
+  # frigate-copy: the longhorn-frigate-copy class requires it, so both copies
+  # of Frigate's recordings land on metal2 and metal3; the retired claim's
+  # live volume selects it too.  Argo CD applies each node's tag list whole,
+  # so a tag missing here is removed from the node.  Removing frigate-copy
+  # from a node that holds Frigate's copy leaves the copy in place, but a
+  # replacement then has nowhere to go.  Drop both tags once metal1's NVMe is replaced; see
   # docs/longhorn-rebuild-recovery.md.
   metal2:
     allowScheduling: true
