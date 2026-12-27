@@ -379,7 +379,7 @@ end
 check(rollout_app_ignore&.dig("jqPathExpressions") == [".spec.rules[]?.backendRefs[]?.weight"],
       "Only the Rollout demo route weights should be ignored by Argo CD")
 
-kargo = YAML.load_stream(File.read("apps/rollout-demo/kargo.yaml")).compact
+kargo = YAML.load_stream(File.read("apps/rollout-demo/kargo.yaml")).compact + YAML.load_stream(File.read("apps/shop/kargo.yaml")).compact
 kargo_find = ->(kind, name) { kargo.find { |r| r["kind"] == kind && r.dig("metadata", "name") == name } }
 check(kargo_find.call("ProjectConfig", "kargo-rollout-demo")&.dig("spec", "promotionPolicies") ==
         [{"stageSelector" => {"name" => "dev"}, "autoPromotionEnabled" => true}],
@@ -397,6 +397,147 @@ check(bootstrap_namespaces.any? { |n| n["kind"] == "Namespace" && n.dig("metadat
       "freshlab-secrets must own the kargo-rollout-demo namespace")
 puts "Rollout demo canary and Kargo pipeline checks passed."
 
+# The demo shop is two Rollouts (shop-web and shop-api) in each of two Argo CD
+# Applications, shop-dev and shop, built from one Kustomize base. Each app has
+# its own HTTPRoute hostname, canary and Kargo project.
+portal_config = JSON.parse(File.read("platform/rollout-portal/config.json"))
+shop_envs = {
+  "shop-dev" => {"shop-web" => "shop-dev.kleinsorge.dev", "shop-api" => "shop-api-dev.kleinsorge.dev", "stage" => "dev"},
+  "shop" => {"shop-web" => "shop.kleinsorge.dev", "shop-api" => "shop-api.kleinsorge.dev", "stage" => "prod"}
+}
+shop_envs.each do |namespace, hosts|
+  output, status = Open3.capture2("kubectl", "kustomize", "apps/#{namespace}")
+  check(status.success?, "Shop environment #{namespace} must render")
+  env = YAML.load_stream(output).compact
+  find = ->(kind, name) { env.find { |r| r["kind"] == kind && r.dig("metadata", "name") == name && [nil, namespace].include?(r.dig("metadata", "namespace")) } }
+  %w[shop-web shop-api].each do |app|
+    rollout = find.call("Rollout", app)
+    route = find.call("HTTPRoute", app)
+    canary = rollout&.dig("spec", "strategy", "canary")
+    check(canary&.dig("trafficRouting", "plugins", "argoproj-labs/gatewayAPI") == {"httpRoute" => app, "namespace" => namespace},
+          "#{namespace} #{app} must delegate its own HTTPRoute weighting to the Gateway API traffic router")
+    check(canary["stableService"] == "#{app}-stable" && canary["canaryService"] == "#{app}-canary",
+          "#{namespace} #{app} must name its stable and canary Services")
+    check(route&.dig("spec", "parentRefs", 0, "name") == "freshlab" &&
+          route.dig("spec", "parentRefs", 0, "namespace") == "istio-system" &&
+          route.dig("spec", "hostnames") == [hosts[app]],
+          "#{namespace} #{app} must use Freshlab's Istio Gateway and #{hosts[app]}")
+    check(route.dig("metadata", "annotations", "external-dns.kubernetes.io/hostname") == hosts[app],
+          "#{namespace} #{app} hostname must be discoverable by ExternalDNS")
+    weights = route.dig("spec", "rules", 0, "backendRefs").to_h { |ref| [ref["name"], ref["weight"]] }
+    check(weights == {"#{app}-stable" => 100, "#{app}-canary" => 0},
+          "#{namespace} #{app} route must start with all traffic on stable")
+    steps = canary.fetch("steps")
+    check(steps.filter_map { |step| step["setWeight"] } == [10, 25, 50, 75, 100] &&
+          steps.filter_map { |step| step.dig("pause", "duration") } == %w[60s 60s 60s 60s],
+          "#{namespace} #{app} must use the rollout demo's canary steps with 60 second pauses")
+    check(canary.dig("analysis", "startingStep") == 1,
+          "#{namespace} #{app} analysis must run from the first pause (step 1)")
+    check(canary.fetch("analysis", {}).fetch("args", []).any? { |a| a["name"] == "canary-hash" && a.dig("valueFrom", "podTemplateHashValue") == "Latest" },
+          "#{namespace} #{app} analysis must measure only the canary ReplicaSet")
+    template = find.call("AnalysisTemplate", canary.dig("analysis", "templates", 0, "templateName"))
+    check(template, "#{namespace} #{app} background analysis must reference a rendered AnalysisTemplate")
+    metrics = template.dig("spec", "metrics").to_h { |m| [m["name"], m] }
+    check(metrics.keys.sort == %w[p95-latency success-rate] && metrics.values.all? { |m| m["failureLimit"] == 0 },
+          "#{namespace} #{app} analysis must fail on the first bad success-rate or p95 measurement")
+    check(metrics.values.all? { |m| m.dig("provider", "prometheus", "query").include?("rollouts_pod_template_hash=") },
+          "#{namespace} #{app} analysis must select by rollouts_pod_template_hash")
+    check(metrics["success-rate"]["successCondition"] == "result[0] >= 0.95" && metrics["p95-latency"]["successCondition"] == "result[0] < 0.5",
+          "#{namespace} #{app} analysis must require 95% success and a p95 under 500 ms")
+    check(rollout.dig("spec", "progressDeadlineAbort") == true, "#{namespace} #{app} must abort automatically if a revision stalls")
+    container = rollout.dig("spec", "template", "spec", "containers", 0)
+    check(container["image"].match?(%r{\Aghcr\.io/joekleinsorge/#{app}@sha256:\h{64}\z}), "#{namespace} #{app} image must be the public #{app} image pinned by digest")
+    check(container.values_at("readinessProbe", "livenessProbe").none?(&:nil?) && container.dig("resources", "requests") && container.dig("resources", "limits"),
+          "#{namespace} #{app} needs probes, requests and limits")
+    check(rollout.dig("spec", "template", "spec", "imagePullSecrets").nil?, "#{namespace} #{app} images are public and need no pull secret")
+    check(container["env"].any? { |e| e == {"name" => "OTEL_EXPORTER_OTLP_ENDPOINT", "value" => "http://alloy.alloy.svc.cluster.local:4318"} },
+          "#{namespace} #{app} must send traces to Alloy's OTLP/HTTP Service")
+    check(find.call("Service", "#{app}-stable") && find.call("Service", "#{app}-canary"), "#{namespace} #{app} needs stable and canary Services")
+  end
+  check(find.call("Rollout", "shop-web").dig("spec", "template", "spec", "containers", 0, "env", 0) == {"name" => "API_URL", "value" => "https://#{hosts["shop-api"]}"},
+        "#{namespace} storefront must call the API through the gateway under #{hosts["shop-api"]}, so the API's split applies")
+  check(find.call("Rollout", "shop-api").dig("spec", "template", "spec", "containers", 0, "env", 0, "value") == "postgres://shop@shop-postgres:5432/shop?sslmode=disable",
+        "#{namespace} API must use its own namespace's Postgres")
+  check(find.call("PodMonitor", "shop")&.dig("spec", "podTargetLabels")&.include?("rollouts-pod-template-hash"),
+        "#{namespace} metrics must carry the pod template hash used by canary analysis")
+  postgres = find.call("StatefulSet", "shop-postgres")
+  check(postgres&.dig("spec", "replicas") == 1 && postgres.dig("spec", "template", "spec", "containers", 0, "image").match?(/@sha256:\h{64}\z/) &&
+        postgres.dig("spec", "template", "spec", "volumes").any? { |v| v["name"] == "data" && v.key?("emptyDir") } && postgres.dig("spec", "volumeClaimTemplates").nil?,
+        "#{namespace} needs one pinned Postgres on emptyDir (demo data, no PVC and no backup)")
+  loadgen = find.call("Deployment", "shop-loadgen")&.dig("spec", "template", "spec", "containers", 0)
+  check(loadgen&.dig("env", 0) == {"name" => "HOST", "value" => hosts["shop-web"]} && loadgen["image"].include?("@sha256:"),
+        "#{namespace} load generator must shop at its own storefront through the Gateway")
+  policies = env.select { |r| r["kind"] == "NetworkPolicy" }
+  check(policies.any? { |p| p["spec"]["podSelector"] == {} && p["spec"]["policyTypes"] == ["Ingress"] && !p["spec"].key?("ingress") },
+        "#{namespace} must deny ingress by default")
+  postgres_policy = policies.find { |p| p.dig("spec", "podSelector", "matchLabels") == {"app" => "shop-postgres"} }
+  check(postgres_policy&.dig("spec", "ingress")&.flat_map { |i| i["from"] } == [{"podSelector" => {"matchLabels" => {"app" => "shop-api"}}}],
+        "#{namespace} Postgres must admit only shop-api")
+  role = find.call("Role", "shop-traffic-router")
+  check(role&.dig("rules")&.any? { |rule| rule["apiGroups"] == ["gateway.networking.k8s.io"] && rule["resources"] == ["httproutes"] && rule["resourceNames"].sort == %w[shop-api shop-web] },
+        "#{namespace} traffic router RBAC must be limited to the shop's two HTTPRoutes")
+  check(find.call("Role", "rollout-portal")&.dig("rules")&.any? { |rule| rule["resources"] == ["rollouts"] && rule["resourceNames"].sort == %w[shop-api shop-web] },
+        "#{namespace} must let the rollout portal steer both Rollouts")
+  # Kargo's yaml-update step edits these exact keys: images[0] is shop-web, images[1] is shop-api.
+  images = YAML.load_file("apps/#{namespace}/kustomization.yaml").fetch("images")
+  check(images.map { |i| i["name"] } == %w[ghcr.io/joekleinsorge/shop-web ghcr.io/joekleinsorge/shop-api] && images.all? { |i| i["digest"].to_s.match?(/\Asha256:\h{64}\z/) },
+        "#{namespace} kustomization must keep shop-web at images[0] and shop-api at images[1], each pinned by digest")
+  route_config = values.fetch("appRoutes").find { |r| r["namespace"] == namespace }
+  check(route_config&.dig("customRoute") == true,
+        "Istio app route configuration must create the #{namespace} namespace and leave the HTTPRoutes to the app")
+  check(routes.none? { |r| r["kind"] == "HTTPRoute" && r.dig("metadata", "namespace") == namespace },
+        "Istio route chart must leave the #{namespace} HTTPRoutes under application ownership")
+  check(bootstrap_namespaces.none? { |n| n.dig("metadata", "name") == namespace }, "#{namespace} is owned by the Istio route chart, not freshlab-secrets")
+  check(root_applicationset.dig("spec", "templatePatch").to_s.include?(%(eq .path.basename "#{namespace}")) &&
+        root_applicationset.dig("spec", "templatePatch").to_s.include?("kargo.akuity.io/authorized-stage: kargo-shop-web:#{hosts["stage"]},kargo-shop-api:#{hosts["stage"]}"),
+        "#{namespace} Application must authorize both shop Kargo Stages")
+  portal_config.fetch("apps").select { |a| a["name"].start_with?("shop-") }.each do |a|
+    portal_env = a.fetch("environments").find { |e| e["name"] == hosts["stage"] }
+    check(portal_env == {"name" => hosts["stage"], "namespace" => namespace, "rollout" => a["name"], "argocdApp" => namespace, "url" => portal_env["url"]} &&
+          portal_env["url"].include?(hosts[a["name"]]),
+          "The rollout portal must list #{a["name"]} in #{namespace} with its Rollout, Application and URL")
+  end
+end
+shop_ignored = root_applicationset.dig("spec", "template", "spec", "ignoreDifferences").select do |rule|
+  rule["group"] == "gateway.networking.k8s.io" && rule["kind"] == "HTTPRoute"
+end.map { |rule| rule["name"] }
+check(shop_ignored.sort == %w[rollout-demo shop-api shop-web],
+      "Argo CD must ignore only the HTTPRoute weights Rollouts owns (rollout-demo, shop-web, shop-api), found #{shop_ignored}")
+%w[shop-web shop-api].each do |app|
+  portal_app = portal_config.fetch("apps").find { |a| a["name"] == app }
+  check(portal_app && portal_app["project"] == "kargo-#{app}" && portal_app["image"] == "ghcr.io/joekleinsorge/#{app}" &&
+        portal_app["metrics"].keys.sort == %w[p95-latency success-rate],
+        "The rollout portal config must list #{app} with its own Kargo project, image and the analysis' two metrics")
+end
+shop_kargo = YAML.load_stream(File.read("apps/shop/kargo.yaml")).compact
+%w[shop-web shop-api].each_with_index do |app, index|
+  project = "kargo-#{app}"
+  of = ->(kind, name) { shop_kargo.find { |r| r["kind"] == kind && r.dig("metadata", "name") == name && [nil, project].include?(r.dig("metadata", "namespace")) } }
+  check(of.call("Project", project), "#{app} needs its own Kargo project")
+  check(of.call("ProjectConfig", project)&.dig("spec", "promotionPolicies") == [{"stageSelector" => {"name" => "dev"}, "autoPromotionEnabled" => true}],
+        "Only #{app}'s dev Stage may promote on its own; prod waits for the portal's Deploy")
+  warehouse = of.call("Warehouse", app)
+  sub = warehouse&.dig("spec", "subscriptions", 0, "image")
+  check(sub && sub["repoURL"] == "ghcr.io/joekleinsorge/#{app}" && sub["imageSelectionStrategy"] == "SemVer",
+        "#{app} needs a SemVer Warehouse on its public image")
+  prod = of.call("Stage", "prod")
+  check(shop_kargo.find { |r| r["kind"] == "Stage" && r.dig("metadata", "namespace") == project && r.dig("metadata", "name") == "prod" }
+          .dig("spec", "requestedFreight", 0, "sources", "stages") == ["dev"],
+        "#{app} prod must only accept Freight verified in dev")
+  check(shop_kargo.select { |r| r["kind"] == "Stage" && r.dig("metadata", "namespace") == project }.map { |r| r.dig("metadata", "name") }.sort == %w[dev prod],
+        "#{app} must have dev and prod Stages, the names the portal looks up")
+  task = shop_kargo.find { |r| r["kind"] == "PromotionTask" && r.dig("metadata", "namespace") == project }
+  update = task.dig("spec", "steps").find { |s| s["uses"] == "yaml-update" }
+  check(update.dig("config", "updates").map { |u| u["key"] } == ["images.#{index}.digest"],
+        "#{app} promotions must update only images[#{index}] of the overlay's kustomization")
+  check(task.dig("spec", "steps").none? { |s| s["uses"] == "argocd-update" && s.to_s.include?("desiredRevision") }, "#{app} must not pin desiredRevision")
+  check(shop_kargo.any? { |r| r["kind"] == "AnalysisTemplate" && r.dig("metadata", "namespace") == project && r.dig("metadata", "name") == "#{app}-stage-health" },
+        "#{app} Stages must verify with their own stage-health analysis")
+  check(bootstrap_namespaces.any? { |n| n.dig("metadata", "name") == project && n.dig("metadata", "labels", "kargo.akuity.io/project") == "true" },
+        "freshlab-secrets must own the #{project} namespace")
+end
+puts "Demo shop rollout, route, Kargo and portal checks passed."
+
 # Without a labelled Git credential, a Kargo project's promotions stop at
 # git-push with "could not read Username", and Kargo never retries an errored
 # Promotion of the same Freight on its own. One credential in Kargo's shared
@@ -408,16 +549,18 @@ end
 kargo_pipelines = Dir.glob("apps/*/kargo.yaml").to_h do |path|
   [File.basename(File.dirname(path)), YAML.load_stream(File.read(path)).compact]
 end
-expected_kargo_apps = %w[disney-alerts excalidraw immich kindle-weather long-table openfi paperless remind rollout-demo romm]
+expected_kargo_apps = %w[disney-alerts excalidraw immich kindle-weather long-table openfi paperless remind rollout-demo romm shop]
+# The shop is two apps with one pipeline project each (the portal reads one Warehouse per project).
+expected_kargo_projects = expected_kargo_apps.flat_map { |a| a == "shop" ? %w[kargo-shop-web kargo-shop-api] : ["kargo-#{a}"] }
 check(kargo_pipelines.keys.sort == expected_kargo_apps,
       "Expected Kargo pipelines for #{expected_kargo_apps}, found #{kargo_pipelines.keys.sort}")
 pushing_kargo_projects = kargo_pipelines.filter_map do |_app, resources|
   pushes = resources.any? do |r|
     (r.dig("spec", "steps") || r.dig("spec", "promotionTemplate", "spec", "steps") || []).any? { |s| s["uses"] == "git-push" }
   end
-  resources.find { |r| r["kind"] == "Project" }&.dig("metadata", "name") if pushes
-end
-check(pushing_kargo_projects.sort == expected_kargo_apps.map { |a| "kargo-#{a}" }.sort,
+  resources.select { |r| r["kind"] == "Project" }.map { |r| r.dig("metadata", "name") } if pushes
+end.flatten
+check(pushing_kargo_projects.sort == expected_kargo_projects.sort,
       "Every Kargo pipeline must push its promotions, found projects #{pushing_kargo_projects.sort}")
 # Every Application tracks main. A desiredRevision ties Stage health to the
 # promotion's own commit, so the next commit on main marks the Stage Unhealthy
@@ -459,11 +602,11 @@ check((pushing_kargo_projects - kargo_namespaces).empty?,
 auto_apps = kargo_pipelines.select do |_app, resources|
   resources.any? { |r| r["kind"] == "ProjectConfig" && r.dig("spec", "promotionPolicies").to_a.any? { |p| p["autoPromotionEnabled"] } }
 end.keys.sort
-check(auto_apps == %w[disney-alerts remind rollout-demo],
+check(auto_apps == %w[disney-alerts remind rollout-demo shop],
       "Only first-party builds that publish from main may auto-promote, found #{auto_apps}")
 # The Argo CD Application must name the Stage that may update it.
 applicationset_patch = root_applicationset.dig("spec", "templatePatch").to_s
-(expected_kargo_apps - %w[rollout-demo]).each do |app|
+(expected_kargo_apps - %w[rollout-demo shop]).each do |app|
   check(applicationset_patch.include?(%(eq .path.basename "#{app}")) && applicationset_patch.include?("kargo.akuity.io/authorized-stage: kargo-#{app}:production"),
         "#{app} Application must authorize its Kargo Stage")
   next if %w[kindle-weather].include?(app)
@@ -490,10 +633,10 @@ expected_kargo_apps.each do |app|
   check((%w[Project Warehouse Stage] - kinds).empty?,
         "#{app} must render its Kargo Project, Warehouse and Stage, or Argo CD never applies the pipeline")
   next if %w[kindle-weather rollout-demo].include?(app)
-  warehouse = kargo_pipelines.fetch(app).find { |r| r["kind"] == "Warehouse" }
+  warehouses = kargo_pipelines.fetch(app).select { |r| r["kind"] == "Warehouse" }
   # Without these, Kargo fetches every tag's manifest on each poll and exhausts
   # shared registry pull limits, and SemVer without a constraint admits prereleases.
-  image_subs = warehouse.dig("spec", "subscriptions").map { |sub| sub["image"] }
+  image_subs = warehouses.flat_map { |w| w.dig("spec", "subscriptions").map { |sub| sub["image"] } }
   image_subs.select { |i| %w[SemVer NewestBuild].include?(i["imageSelectionStrategy"]) }.each do |i|
     check(i["cacheByTag"] == true, "#{app} #{i["repoURL"]} must cache tag manifests between polls")
   end
@@ -595,15 +738,15 @@ check(platform_project&.dig("spec", "destinations")&.any? { |d| d["namespace"] =
 portal_config = JSON.parse(portal_find.call("ConfigMap", "rollout-portal-config").dig("data", "config.json"))
 portal_config.fetch("apps").each do |app|
   app.fetch("environments").each do |stage|
-    dir = demo_stages.key?(stage["namespace"]) ? "apps/#{stage['namespace']}" : nil
+    dir = (demo_stages.key?(stage["namespace"]) || shop_envs.key?(stage["namespace"])) ? "apps/#{stage['namespace']}" : nil
     check(dir, "Rollout portal environment #{stage['namespace']} has no known manifests to grant access")
     rendered = YAML.load_stream(Open3.capture2("kubectl", "kustomize", dir).first).compact
     # Argo CD places namespace-less objects in the stage's namespace; the prod
     # render also holds the Kargo project's Role of the same name.
     local = ->(r) { [nil, stage["namespace"]].include?(r.dig("metadata", "namespace")) }
     role = rendered.find { |r| r["kind"] == "Role" && r.dig("metadata", "name") == "rollout-portal" && local.call(r) }
-    check(role && role["rules"].any? { |rule| rule["resources"] == ["rollouts/status"] && rule["resourceNames"] == [stage["rollout"]] },
-          "#{stage['namespace']} must grant the rollout portal its Rollout #{stage['rollout']} only")
+    check(role && role["rules"].any? { |rule| rule["resources"] == ["rollouts/status"] && rule["resourceNames"].include?(stage["rollout"]) && (rule["resourceNames"] - [stage["rollout"], "shop-web", "shop-api"]).empty? },
+          "#{stage['namespace']} must grant the rollout portal its Rollout #{stage['rollout']} (the shop grants both shop Rollouts, nothing else)")
     binding = rendered.find { |r| r["kind"] == "RoleBinding" && r.dig("metadata", "name") == "rollout-portal" && local.call(r) }
     check(binding&.dig("subjects") == [{"kind" => "ServiceAccount", "name" => "rollout-portal", "namespace" => "rollout-portal"}],
           "#{stage['namespace']} must bind the rollout portal ServiceAccount")

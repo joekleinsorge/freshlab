@@ -76,6 +76,12 @@ hajimari:
           - name: Rollout Demo Dev
             url: https://rollout-demo-dev.kleinsorge.dev
             icon: mdi:flask
+          - name: Shop
+            url: https://shop.kleinsorge.dev
+            icon: mdi:store
+          - name: Shop Dev
+            url: https://shop-dev.kleinsorge.dev
+            icon: mdi:store-outline
       - group: Media
         apps:
           - name: Plex

@@ -161,18 +161,32 @@ traffic 10% → 25% → 50% → 75% → 100%, and Prometheus analysis aborts a b
 canary back to stable. The setup checklist and demo scripts are in
 `apps/rollout-demo/README.md`.
 
-Argo CD ignores only the `rollout-demo` HTTPRoute backend weights, because the
-Rollouts controller owns them during a canary.
+Argo CD ignores only the HTTPRoute backend weights of `rollout-demo`, `shop-web`
+and `shop-api`, because the Rollouts controller owns them during a canary.
+
+### Demo shop
+
+`apps/shop` is a storefront (`shop-web`) and a cart API (`shop-api`) over a
+disposable Postgres, deployed as two Argo CD applications built from one base:
+`shop-dev` (https://shop-dev.kleinsorge.dev and https://shop-api-dev.kleinsorge.dev)
+and `shop` (https://shop.kleinsorge.dev and https://shop-api.kleinsorge.dev).
+Each app is its own Kargo project, `kargo-shop-web` and `kargo-shop-api`, with
+a SemVer Warehouse, an automatic dev Stage and a prod Stage that waits for the
+rollout portal's Deploy. Their code is in the private `joekleinsorge/demo-shop`
+repository; the images are public, so no pull secret exists. The setup, the
+canary checks and the known-bad 1.2.0 demo are in `apps/shop/README.md`.
 
 ### Kargo promotions
 
-Ten apps have a Kargo pipeline, each a project `kargo-<app>` defined in
+Eleven apps have a Kargo pipeline, each a project `kargo-<app>` defined in
 `apps/<app>/kargo.yaml`: Disney alerts, Excalidraw, Immich, Kindle Weather, The
-Long Table, OpenFI, Paperless-ngx, Remind, RomM and the rollout demo. Each has a
+Long Table, OpenFI, Paperless-ngx, Remind, RomM and the rollout demo, plus the
+demo shop, whose one file defines two projects, `kargo-shop-web` and
+`kargo-shop-api`. Each has a
 Warehouse that turns new images into Freight and a `production` Stage (the
 rollout demo has dev and prod). Promoting Freight commits the image to the
 app's manifest on `main` and syncs the Argo CD application. All but Kindle
-Weather and the rollout demo then run the shared `web-check`
+Weather, the rollout demo and the shop (which checks its own metrics) then run the shared `web-check`
 ClusterAnalysisTemplate (`system/kargo/templates/web-check.yaml`), a job that
 fetches the app's URL; The Long Table's is the in-cluster Service, because its
 gateway policy admits only the home network, and its NetworkPolicy admits the
@@ -183,8 +197,8 @@ Argo CD project is widened to the `kargo-openfi` namespace and the Kargo
 `Project` kind for this.
 
 - **Deploy:** open the app's project in Kargo and promote its newest Freight to
-  `production`. Disney alerts, Remind and the rollout demo's dev Stage promote
-  themselves when a new build arrives; every other app waits for a click. The
+  `production`. Disney alerts, Remind and the dev Stages of the rollout demo and the
+  shop promote themselves when a new build arrives; every other app waits for a click. The
   Long Table and Kindle Weather stay manual by design, and so does OpenFI,
   because its publish workflow also pushes from a non-`main` branch.
 - **Which card to click:** every promote action in a Stage card's truck menu
