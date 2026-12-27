@@ -25,6 +25,10 @@ REVIEW = 'clips/review/thumb-front-1797951056.29008-iw4im5.webp'
 OLD_REVIEW = 'clips/review/thumb-front-1797951146.276164-kdfta2.webp'
 PREVIEW = 'clips/previews/front/1797951600.06715-1797955200.111451.mp4'
 RESTART_FRAME = 'clips/preview_restart_cache/preview_back-1798333200.112661.webp'
+# Event b14m0r still has its clip, but Frigate deleted its snapshot on the new
+# claim by 2026-12-27 and cleared has_snapshot.
+UNSNAPPED = 'clips/front-1798101969.804928-b14m0r-clean.webp'
+UNSNAPPED_THUMB = 'clips/thumbs/front/1798101969.804928-b14m0r.webp'
 
 SOURCE = {
     LISTED: (3960193, 1798322603),
@@ -37,12 +41,15 @@ SOURCE = {
     OLD_REVIEW: (6014, 1797951146),
     PREVIEW: (3593489, 1797955204),
     RESTART_FRAME: (3238, 1798333200),
+    UNSNAPPED: (30838, 1798101973),
+    UNSNAPPED_THUMB: (324, 1798101972),
 }
 # Frigate's rows after the copy: the 05.08 segment, event gnng4r and review
 # kdfta2 expired while it ran.
 DATABASE = {
     'recordings': {LISTED: 1798322588.0, 'recordings/2026-12-27/02/front/02.31.mp4': 1798338151.0},
-    'event_ids': {'1797951056.088446-7ljjr3'},
+    'event_ids': {'1797951056.088446-7ljjr3', '1798101969.804928-b14m0r'},
+    'snapshot_ids': {'1797951056.088446-7ljjr3'},
     'paths': {REVIEW, PREVIEW},
 }
 
@@ -54,7 +61,8 @@ class FrigateMediaCopyCheckTest(unittest.TestCase):
         result = module.compare(SOURCE, target, DATABASE)
         self.assertEqual(result['missing'], [])
         self.assertEqual(result['differs'], [])
-        self.assertEqual(result['expired'], sorted([EXPIRED, OLD_SNAPSHOT, OLD_THUMB, OLD_REVIEW]))
+        self.assertEqual(result['expired'],
+                         sorted([EXPIRED, OLD_SNAPSHOT, OLD_THUMB, OLD_REVIEW, UNSNAPPED]))
 
     def test_listed_file_absent_or_changed_on_target_fails_the_check(self):
         target = dict(SOURCE)
@@ -64,6 +72,11 @@ class FrigateMediaCopyCheckTest(unittest.TestCase):
         self.assertEqual(result['missing'], [SNAPSHOT])
         self.assertEqual(result['differs'], [LISTED])
         self.assertNotIn(LISTED, result['expired'])
+
+    def test_snapshot_frigate_deleted_is_not_missing_but_its_thumbnail_is(self):
+        target = {p: v for p, v in SOURCE.items() if p not in (UNSNAPPED, UNSNAPPED_THUMB)}
+        result = module.compare(SOURCE, target, DATABASE)
+        self.assertEqual(result['missing'], [UNSNAPPED_THUMB])
 
     def test_restart_frames_are_neither_required_nor_deleted(self):
         result = module.compare(SOURCE, dict(SOURCE), DATABASE)

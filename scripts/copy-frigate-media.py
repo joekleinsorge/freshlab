@@ -111,7 +111,7 @@ db = sqlite3.connect("file:/config/frigate.db?mode=ro", uri=True, timeout=30)
 q = lambda sql: [list(r) for r in db.execute(sql)]
 print(json.dumps({
     "recordings": q("select path, start_time from recordings"),
-    "events": q("select id, camera from event"),
+    "events": q("select id, has_snapshot from event"),
     "review": q("select thumb_path from reviewsegment where thumb_path is not null"),
     "previews": q("select path from previews"),
     "exports": q("select video_path from export") + q("select thumb_path from export"),
@@ -273,6 +273,9 @@ def database():
     return {
         'recordings': {rel(p): start for p, start in data['recordings'] if rel(p)},
         'event_ids': {i for i, _ in data['events']},
+        # Frigate deletes an event's snapshot before the event when snapshot
+        # retention is the shorter one, and clears has_snapshot.
+        'snapshot_ids': {i for i, has_snapshot in data['events'] if has_snapshot},
         'paths': {rel(r[0]) for key in ('review', 'previews', 'exports') for r in data[key] if rel(r[0])},
     }
 
@@ -284,7 +287,8 @@ def clip_kind(path):
         return 'path'
     if re.fullmatch(r'clips/[^/]+-\d+\.\d+-[a-z0-9]+(-clean)?\.(jpg|png|webp)', path) or \
             re.fullmatch(r'clips/thumbs/[^/]+/\d+\.\d+-[a-z0-9]+\.webp', path):
-        return 'event', re.search(r'\d+\.\d+-[a-z0-9]+', name).group(0)
+        kind = 'thumb' if path.startswith('clips/thumbs/') else 'snapshot'
+        return kind, re.search(r'\d+\.\d+-[a-z0-9]+', name).group(0)
     return None
 
 
@@ -301,7 +305,9 @@ def wanted(path, db):
     kind = clip_kind(path)
     if kind is None:
         return True
-    return kind != 'path' and kind[1] in db['event_ids']
+    if kind == 'path':
+        return False
+    return kind[1] in db['snapshot_ids' if kind[0] == 'snapshot' else 'event_ids']
 
 
 def removable(path):

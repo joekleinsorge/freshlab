@@ -196,7 +196,9 @@ rebuild of its copy onto metal1 brought back the stall (NODE-008).
   `--recover-quiet-node` with the stop count and quiet nodes from its log.
   `check` compares the new claim with the old claim's listing and with
   Frigate's database, and fails if a file Frigate lists is missing or
-  differs. Frigate's cleanup deletes recordings by database row, so a file it
+  differs. A snapshot counts as listed only while its event still has one,
+  since Frigate deletes snapshots before their events. Frigate's cleanup
+  deletes recordings by database row, so a file it
   expires after the list is read and before the copy reaches it would stay
   on the new claim for good;
   `--remove-expired-copies` deletes those copies and any file rsync left
