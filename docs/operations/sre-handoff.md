@@ -1262,9 +1262,21 @@ and regenerates GRUB.
   Plex, Paperless, Jellyfin and Kindle Weather answered 503: metal3 held
   9.3 GiB of 10.2 GiB allocatable memory in requests, and 43 pods were Pending
   for memory.
+- 14:32-18:03: metal3 alone ran out of memory. Page-cache thrashing pushed
+  its NVMe to 100 MB/s of reads at 79 °C, etcd reads took over 20 s, and k3s
+  exited on `leaderelection lost` six times. At 18:04 the kubelet evicted
+  Authelia, Immich and Grafana, which set no memory request, and the
+  memory-pressure taint kept them off the node.
+- Load shed at 18:12: Disney alerts, both rollout-demo stages (Rollout and
+  load generator), Kindle Weather, Jellyfin, Plex, Grafana and Kube Ops View
+  are at 0 replicas in Git and live. Their normal counts are 1, except the
+  rollout-demo Rollout at 3 in prod and 2 in dev. No claim or volume was
+  touched. The Argo CD application controller was held at 0 live from 18:12
+  so it would not restore them before the Git change merged.
 - Next bounded action: power-cycle metal2 by hand, then rejoin it as in
   [Rejoin a removed voter](../../metal/README.md#rejoin-a-removed-voter) and
-  read its previous-boot journal for the freeze. metal1 stays out to keep
+  read its previous-boot journal for the freeze. Then revert the load-shed
+  commit to bring the paused apps back. metal1 stays out to keep
   everything off its NVMe (ADR 0001); no volume needs it. A returning node's
   k3s fails as a removed member until it rejoins, so it runs no pods.
 - Remaining risk: the API now depends on metal3 alone. Two voters would not

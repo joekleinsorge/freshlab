@@ -8,7 +8,9 @@ metadata:
   annotations:
     reloader.stakater.com/auto: "true"
 spec:
-  replicas: 1
+  # 0 while metal3 runs the cluster alone after metal1 and metal2 froze on
+  # 2026-12-27; it has no memory to spare. The normal count is 1.
+  replicas: 0
   strategy:
     type: Recreate
   selector:

@@ -26,9 +26,10 @@ patches:
         path: /spec/strategy/canary/trafficRouting/plugins/argoproj-labs~1gatewayAPI/namespace
         value: rollout-demo-dev
       # Dev runs lean; two pods still show a split between ReplicaSets.
+      # 0 while metal3 runs the cluster alone after the 2026-12-27 freeze.
       - op: replace
         path: /spec/replicas
-        value: 2
+        value: 0
   - target:
       kind: HTTPRoute
       name: rollout-demo
