@@ -1267,9 +1267,10 @@ and regenerates GRUB.
   exited on `leaderelection lost` six times. At 18:04 the kubelet evicted
   Authelia, Immich and Grafana, which set no memory request, and the
   memory-pressure taint kept them off the node.
-- Load shed at 18:12: Disney alerts, both rollout-demo stages (Rollout and
-  load generator), Kindle Weather, Jellyfin, Plex, Grafana and Kube Ops View
-  are at 0 replicas in Git and live. At 18:16 Long Table and its speech
+- Load shed at 18:12: both rollout-demo stages (Rollout and load generator),
+  Kindle Weather, Jellyfin, Plex, Grafana and Kube Ops View are at 0 replicas
+  in Git and live. Disney alerts was paused too and restarted at 18:22, by
+  the operator's choice to keep its alerts despite the memory cost. At 18:16 Long Table and its speech
   service, which had just scheduled onto metal3, and Tautulli followed, and at
   18:18 RomM and its database and the kube-prometheus-stack Grafana. Their normal counts are 1, except the
   rollout-demo Rollout at 3 in prod and 2 in dev. No claim or volume was
