@@ -572,6 +572,17 @@ check(portal_sources.filter_map { |s| s.dig("namespaceSelector", "matchLabels", 
       "Only the shared Gateway (and node probes) may reach the rollout portal")
 check(!portal.any? { |r| %w[ClusterRole ClusterRoleBinding].include?(r["kind"]) },
       "Rollout portal must not carry cluster-wide RBAC")
+portal_egress = portal_find.call("CiliumNetworkPolicy", "rollout-portal-egress")
+egress_ports = portal_egress["spec"]["egress"].flat_map { |rule| (rule["toPorts"] || []).flat_map { |p| p["ports"].map { |x| x["port"] } } }
+check(egress_ports.sort == %w[15020 3100 443 53 9090],
+      "Rollout portal may reach only DNS, the gateway's metrics port, Prometheus, Loki and HTTPS")
+monitor = portal_find.call("PodMonitor", "istio-gateway-requests")
+keep = monitor.dig("spec", "podMetricsEndpoints", 0, "metricRelabelings").find { |r| r["action"] == "keep" }
+check(keep && keep["regex"] == "istio_requests_total|istio_request_duration_milliseconds_bucket",
+      "The gateway PodMonitor must keep only request counts and latency buckets")
+gateway_access = routes.find { |d| d["kind"] == "Role" && d.dig("metadata", "name") == "rollout-portal" && d.dig("metadata", "namespace") == "istio-system" }
+check(gateway_access && gateway_access["rules"] == [{"apiGroups" => [""], "resources" => ["pods"], "verbs" => ["list"]}],
+      "istio-system must let the rollout portal list pods and nothing else")
 portal_route = values.fetch("appRoutes").find { |r| r["namespace"] == "rollout-portal" }
 portal_http = routes.find { |d| d["kind"] == "HTTPRoute" && d.dig("metadata", "namespace") == "rollout-portal" }
 check(portal_http&.dig("spec", "hostnames") == [portal_route&.dig("hostname")] &&

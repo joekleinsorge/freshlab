@@ -1,5 +1,11 @@
 {
   "argocdURL": "https://argocd.kleinsorge.dev",
+  "traffic": {
+    "gatewayNamespace": "istio-system",
+    "gatewaySelector": "gateway.networking.k8s.io/gateway-name=freshlab",
+    "prometheusURL": "http://kube-prometheus-stack-prometheus.kube-prometheus-stack.svc.cluster.local:9090",
+    "lokiURL": "http://loki.loki.svc.cluster.local:3100"
+  },
   "apps": [
     {
       "name": "rollout-demo",

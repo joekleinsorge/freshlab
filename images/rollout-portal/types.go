@@ -48,7 +48,9 @@ type Rollout struct {
 		Paused   bool   `json:"paused"`
 		Strategy struct {
 			Canary *struct {
-				Steps []map[string]json.RawMessage `json:"steps"`
+				StableService string                       `json:"stableService"`
+				CanaryService string                       `json:"canaryService"`
+				Steps         []map[string]json.RawMessage `json:"steps"`
 			} `json:"canary"`
 		} `json:"strategy"`
 	} `json:"spec"`
@@ -129,6 +131,20 @@ type ReplicaSet struct {
 
 type ReplicaSetList struct {
 	Items []ReplicaSet `json:"items"`
+}
+
+// --- core/v1 Pod ---
+
+type Pod struct {
+	Metadata ObjectMeta `json:"metadata"`
+	Status   struct {
+		Phase string `json:"phase"`
+		PodIP string `json:"podIP"`
+	} `json:"status"`
+}
+
+type PodList struct {
+	Items []Pod `json:"items"`
 }
 
 // --- core/v1 Event ---

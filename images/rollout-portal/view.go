@@ -94,6 +94,15 @@ type ErrorView struct {
 	Detail   string `json:"detail,omitempty"` // raw text, folded on the page
 }
 
+// BandView says the Live traffic band is showing for an environment: while a
+// canary runs and for ten minutes after it ends.
+type BandView struct {
+	Stable  string     `json:"stable"`  // the version that took the rest of the traffic
+	Canary  string     `json:"canary"`  // the version the canary carried
+	Outcome string     `json:"outcome"` // running, stopped or finished
+	EndedAt *time.Time `json:"endedAt,omitempty"`
+}
+
 type EnvView struct {
 	Name       string           `json:"name"`
 	URL        string           `json:"url,omitempty"`
@@ -105,6 +114,7 @@ type EnvView struct {
 	SettledAt  *time.Time       `json:"settledAt,omitempty"`
 	Canary     *CanaryView      `json:"canary,omitempty"`
 	Traffic    []TrafficSegment `json:"traffic,omitempty"`
+	Band       *BandView        `json:"band,omitempty"`
 	Checks     *ChecksView      `json:"checks,omitempty"`
 	NextCanary *PlanView        `json:"nextCanary,omitempty"`
 	Actions    []ActionView     `json:"actions"`
@@ -469,6 +479,8 @@ type envInput struct {
 	Metrics      map[string]MetricConfig
 	DeployFailed *deployFailure // the last deploy did not finish
 	RollbackTo   string         // an earlier version this environment can return to, if any
+	Previous     string         // the version the last rollout replaced, if it was a different one
+	Now          time.Time
 	Argo         string
 }
 
@@ -553,11 +565,15 @@ func buildEnvView(in envInput) EnvView {
 			}
 		}
 		v.Canary = cv
+		v.Band = bandView(v.Version, canaryVersion, true, ro, in.Now)
 		if !ro.Status.Abort && weight > 0 {
 			v.Traffic = trafficSegments(v.Version, canaryVersion, weight)
 		}
 	} else {
 		v.NextCanary = planView(steps)
+		if in.Previous != "" {
+			v.Band = bandView(in.Previous, v.Version, false, ro, in.Now)
+		}
 	}
 
 	checksVersion := v.Version
@@ -578,6 +594,25 @@ func buildEnvView(in envInput) EnvView {
 		v.Activity = activity(in.Events, 6, canaryVersion)
 	}
 	return v
+}
+
+// bandView decides whether the Live traffic band shows. A canary that is
+// still running always shows; an ended one shows for bandLinger.
+func bandView(stable, canary string, running bool, ro *Rollout, now time.Time) *BandView {
+	b := &BandView{Stable: stable, Canary: canary, Outcome: "running", EndedAt: rolloutEnded(ro)}
+	switch {
+	case running && !ro.Status.Abort:
+		b.EndedAt = nil
+		return b
+	case running:
+		b.Outcome = "stopped"
+	default:
+		b.Outcome, b.Stable = "finished", canary
+	}
+	if b.EndedAt == nil || now.Sub(*b.EndedAt) > bandLinger {
+		return nil
+	}
+	return b
 }
 
 func canaryWeight(ro *Rollout, steps []StepView, running bool) int32 {
@@ -788,6 +823,23 @@ func rollbackVersion(ro *Rollout, sets []podSet, versions map[string]string) str
 		if v := versions[ps.Hash]; v != "" && v != current && !strings.HasPrefix(v, "sha256:") {
 			return v
 		}
+	}
+	return ""
+}
+
+// previousVersion is the version the environment ran before its current one,
+// or "" when the last rollout did not change the version.
+func previousVersion(ro *Rollout, sets []podSet, versions map[string]string) string {
+	current := versions[ro.Status.StableRS]
+	for _, ps := range sets { // newest revision first
+		if ps.Hash == ro.Status.StableRS {
+			continue
+		}
+		v := versions[ps.Hash]
+		if v == "" || v == current || strings.HasPrefix(v, "sha256:") {
+			return ""
+		}
+		return v
 	}
 	return ""
 }

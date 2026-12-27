@@ -2,7 +2,8 @@
 # them. Like the Argo Rollouts dashboard it has no login: anyone who can reach
 # https://deploy.kleinsorge.dev can pause, abort or promote. It holds no data,
 # so it needs no storage or backups. Its ServiceAccount has no cluster-wide
-# rights: each pipeline namespace grants it a narrow Role.
+# rights: each pipeline namespace grants it a narrow Role, and istio-system
+# grants one that only lists the gateway's pods (system/istio-system).
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -38,7 +39,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: rollout-portal
-          image: ghcr.io/joekleinsorge/rollout-portal:0.2.0@sha256:3ca180247163144bd0ad45b552c4fb4efe7210a110eb9b7b87ee8c9e92599bad
+          image: ghcr.io/joekleinsorge/rollout-portal:0.3.0@sha256:85885ee6d006b5f196b0e3e52a5f011d10b5d953b537d34b37e7d6241078229f
           imagePullPolicy: IfNotPresent
           args:
             - -config=/etc/rollout-portal/config.json
@@ -124,3 +125,80 @@ spec:
         - ipBlock: {cidr: 192.168.1.102/32}
         - ipBlock: {cidr: 192.168.1.103/32}
       ports: [{protocol: TCP, port: 8080}]
+---
+# The live traffic view reads Kubernetes, the Istio gateway's pods, Prometheus
+# and Loki, and the public registry and GitHub for What changed. Nothing else
+# may be reached. Cilium enforces this one because a standard NetworkPolicy
+# cannot name the API server.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: rollout-portal-egress
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: rollout-portal
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - {port: "53", protocol: ANY}
+    - toEntities: [kube-apiserver]
+    # The gateway's metrics port, read every 2 s for the Live traffic band.
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: istio-system
+            gateway.networking.k8s.io/gateway-name: freshlab
+      toPorts:
+        - ports:
+            - {port: "15020", protocol: TCP}
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: kube-prometheus-stack
+            app.kubernetes.io/name: prometheus
+      toPorts:
+        - ports:
+            - {port: "9090", protocol: TCP}
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: loki
+            app.kubernetes.io/name: loki
+      toPorts:
+        - ports:
+            - {port: "3100", protocol: TCP}
+    # ghcr.io for image labels, api.github.com for What changed.
+    - toEntities: [world]
+      toPorts:
+        - ports:
+            - {port: "443", protocol: TCP}
+---
+# Prometheus keeps the gateway's request counts and latency buckets, which
+# the Live traffic band charts over a whole canary. Everything else the
+# gateway exposes is dropped before it is stored.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: istio-gateway-requests
+  labels:
+    app.kubernetes.io/name: rollout-portal
+spec:
+  namespaceSelector:
+    matchNames: [istio-system]
+  selector:
+    matchLabels:
+      gateway.networking.k8s.io/gateway-name: freshlab
+  podMetricsEndpoints:
+    - port: metrics
+      path: /stats/prometheus
+      interval: 15s
+      # Envoy filters by its own stat names, which is why this is not
+      # anchored: its custom Istio stats carry an "istiocustom." prefix.
+      params:
+        filter: [istio_request]
+      metricRelabelings:
+        - action: keep
+          sourceLabels: [__name__]
+          regex: istio_requests_total|istio_request_duration_milliseconds_bucket

@@ -1,7 +1,13 @@
 'use strict';
 (() => {
   const POLL_MS = 4000;
-  const state = { json: '', data: null, openKeys: new Set(), busy: false, toastTimer: null };
+  const TRAFFIC_MS = 2000;
+  // The chosen app lives in the URL (?app=), so a link opens the same page.
+  const state = {
+    json: '', data: null, openKeys: new Set(), busy: false, toastTimer: null,
+    app: new URLSearchParams(location.search).get('app') || '',
+    traffic: null, bands: new Map(),
+  };
   const page = document.getElementById('page');
 
   // h('div', {class: 'x'}, child, 'text', ...): text is always set as text,
@@ -174,6 +180,16 @@
       i === env.errors.length - 1 && retry.length ? h('div', { class: 'buttons' }, retry.map((a) => actionButton(app, env, a))) : null));
   }
 
+  // The idle line's rate comes from the gateway, which the page asks every
+  // 2 s; until it answers the line shows the version alone.
+  function envTraffic(name) {
+    return state.traffic && state.traffic.envs.find((e) => e.env === name);
+  }
+  function rateSuffix(name) {
+    const t = envTraffic(name);
+    return t && t.stable && state.traffic.warm ? ` · ${(Math.round(t.total * 10) / 10).toFixed(1)} req/s` : '';
+  }
+
   function envColumn(app, env) {
     const shown = env.canary && !env.canary.failed ? env.canary.to : env.version;
     const pods = env.pods.total
@@ -188,8 +204,8 @@
     col.append(...errorPanels(app, env));
     if (env.canary) col.append(canaryPanel(app, env));
     else {
-      col.append(h('p', { class: 'sub' },
-        `All traffic on ${env.version}.`, env.settledAt && ` Last rollout finished ${dateTimeFmt.format(new Date(env.settledAt))}.`));
+      col.append(h('p', { class: 'sub idle', title: env.settledAt ? `Last rollout finished ${dateTimeFmt.format(new Date(env.settledAt))}` : null },
+        `All traffic on ${env.version}`, h('span', { class: 'rate', 'data-rate': env.name }, rateSuffix(env.name))));
       if (idleButtons.length) col.append(h('div', { class: 'buttons' }, idleButtons.map((a) => actionButton(app, env, a))));
     }
     const checks = checksSection(env);
@@ -272,6 +288,48 @@
     return cell;
   }
 
+  function picker() {
+    const names = state.data.names || [];
+    const sel = h('select', { class: 'picker', 'aria-label': 'App' }, names.map((n) => h('option', { value: n }, n)));
+    sel.value = state.data.apps[0].name;
+    sel.addEventListener('change', () => {
+      state.app = sel.value;
+      history.pushState(null, '', '?app=' + encodeURIComponent(state.app));
+      state.json = '';
+      state.traffic = null;
+      refresh();
+    });
+    return sel;
+  }
+
+  // Bands are kept between redraws: they hold their moving dots, and the page
+  // redraws whenever the app's data changes.
+  function bandFor(app, env) {
+    const key = `${app.name}/${env.name}`;
+    let b = state.bands.get(key);
+    if (!b) {
+      b = window.TrafficBand.create(app.name, env.name);
+      state.bands.set(key, b);
+      window.TrafficBand.bands.add(b);
+    }
+    b.update(env, envTraffic(env.name));
+    return b;
+  }
+
+  function bandsSection(app) {
+    const live = new Set();
+    const out = [];
+    for (const env of app.envs) {
+      if (!env.band || !state.traffic || !state.traffic.enabled) continue;
+      live.add(`${app.name}/${env.name}`);
+      out.push(bandFor(app, env).root);
+    }
+    for (const [key, b] of state.bands) {
+      if (!live.has(key)) { state.bands.delete(key); window.TrafficBand.bands.delete(b); }
+    }
+    return out;
+  }
+
   function appSection(app) {
     // Environments and the links between them alternate across one grid.
     const n = app.envs.length;
@@ -293,13 +351,13 @@
     });
     // The column headers are drawn by the cells; lift the rail above them.
     return h('section', { class: 'app' },
-      h('div', { class: 'app-head' }, h('h1', {}, 'Deploys'), h('span', { class: 'app-name' }, app.name),
+      h('div', { class: 'app-head' }, h('h1', {}, 'Deploys'), picker(),
         h('span', { class: 'stamp' }, state.data ? 'Updated ' + clockFmt.format(new Date(state.data.time)) : '')),
-      railRow, grid);
+      railRow, grid, bandsSection(app));
   }
 
   function render() {
-    page.replaceChildren(...state.data.apps.map(appSection));
+    page.replaceChildren(appSection(state.data.apps[0]));
     // The line ends at the last node instead of running off the page.
     page.querySelectorAll('.rail').forEach((rail) => {
       const cells = rail.querySelectorAll('.rail-cell');
@@ -310,16 +368,20 @@
 
   async function refresh() {
     try {
-      const resp = await fetch('/api/apps', { cache: 'no-store' });
+      const resp = await fetch('/api/apps?app=' + encodeURIComponent(state.app), { cache: 'no-store' });
       if (!resp.ok) throw new Error(resp.statusText);
       const text = await resp.text();
       const data = JSON.parse(text);
       // Skip the redraw when only the clock moved, so text selection and
       // folded details are not disturbed.
-      const key = JSON.stringify(data.apps);
+      const key = JSON.stringify([data.apps, data.names]);
       if (key !== state.json) {
         state.json = key;
         state.data = data;
+        if (state.app !== data.apps[0].name || !location.search.includes('app=')) {
+          state.app = data.apps[0].name;
+          history.replaceState(null, '', '?app=' + encodeURIComponent(state.app));
+        }
         render();
       }
     } catch (err) {
@@ -331,7 +393,39 @@
     document.querySelectorAll('[data-until]').forEach((el) => { el.textContent = countdown(el.dataset.until); });
   }
 
-  refresh();
+  // Which environments show a band decides what the traffic read asks for.
+  async function refreshTraffic() {
+    if (document.hidden || !state.data) return;
+    const app = state.data.apps[0];
+    const detail = app.envs.filter((e) => e.band).map((e) => e.name).join(',');
+    try {
+      const resp = await fetch(`/api/apps/${encodeURIComponent(app.name)}/traffic?detail=${encodeURIComponent(detail)}`, { cache: 'no-store' });
+      if (!resp.ok) return;
+      const traffic = await resp.json();
+      // The reader may have switched apps while this answer was on its way.
+      if (!state.data || state.data.apps[0].name !== app.name) return;
+      const wasEnabled = state.traffic && state.traffic.enabled;
+      state.traffic = traffic;
+      if (!wasEnabled && state.traffic.enabled && detail) { state.json = ''; return refresh(); }
+      document.querySelectorAll('[data-rate]').forEach((n) => { n.textContent = rateSuffix(n.dataset.rate); });
+      for (const env of app.envs) {
+        const b = state.bands.get(`${app.name}/${env.name}`);
+        if (b) b.update(env, envTraffic(env.name));
+      }
+    } catch (err) {
+      // The numbers are a bonus; the page keeps working without them.
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); refreshTraffic(); } });
+  window.addEventListener('popstate', () => {
+    state.app = new URLSearchParams(location.search).get('app') || '';
+    state.json = '';
+    state.traffic = null;
+    refresh();
+  });
+  refresh().then(refreshTraffic);
   setInterval(refresh, POLL_MS);
+  setInterval(refreshTraffic, TRAFFIC_MS);
   setInterval(tick, 1000);
 })();

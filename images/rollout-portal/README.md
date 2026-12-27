@@ -39,8 +39,44 @@ Buttons appear only when they act:
 Health checks are plain rows. Each metric's label and format (`percent` for a
 0-1 fraction, `milliseconds` for seconds, `number`) come from `metrics` in
 `platform/rollout-portal/config.json`; the threshold comes from the analysis's
-success condition. The first empty readings show as "no data yet". Traffic split
-appears only during a canary; idle environments show the next canary's steps.
+success condition. The first empty readings show as "no data yet". Idle
+environments show the next canary's steps.
+
+## Live traffic
+
+The header's picker lists every app in `config.json` and keeps the choice in
+the URL as `?app=`. While a canary runs, and for 10 minutes after it ends or
+is stopped, a full-width **Live traffic** band sits under the line:
+
+- a route map from the gateway to the stable and canary versions, with one
+  white dot for every two requests, a red dot and a cross at the end for each
+  failed one, and per side the version, share of requests, set weight, req/s,
+  success and p95;
+- the canary's share of requests over time against the weight the rollout
+  set, with each health check marked;
+- the gateway's most recent requests (time, method, path, status, duration,
+  the version that answered).
+
+An idle environment keeps one line: `All traffic on <version>` and its rate.
+With reduced motion the dots are not drawn and the numbers remain; motion
+pauses while the tab is hidden.
+
+Where the numbers come from (`traffic` in `config.json`; without it the page
+shows versions and set weights only):
+
+| Shows | Source | Why |
+| --- | --- | --- |
+| Share, req/s, success, dots | Each Istio gateway pod's `:15020/stats/prometheus?filter=istio_requests_total`, read every 2 s while a page is open | Prometheus scrapes every 15 s and its rates trail a canary step by about 40 s |
+| p95, share over time | Prometheus, from the `istio-gateway-requests` PodMonitor, which keeps only `istio_requests_total` and the request-duration buckets | History and latency percentiles need stored series |
+| Recent requests | Loki, the gateway's access log | Per-request detail |
+| Set weight over time, checks | The Rollout's Events and AnalysisRun | |
+
+The gateway filter is an unanchored regular expression on Envoy's own stat
+names, which carry an `istiocustom.` prefix: `^istio_requests_total` matches
+nothing. A request is a failure when it was answered 5xx, including the
+gateway's own 503 when no pod is ready; requests that no pod answered at all
+(code 0) are left out. Versions come from the Rollout's stable and canary
+Services, so a Service that is not named in the Rollout is never read.
 
 Rollout controls change the Rollout's live state, as the Argo Rollouts CLI and
 the Argo CD actions do. Argo CD does not report them as drift because Git
@@ -54,7 +90,9 @@ reach https://deploy.kleinsorge.dev can use every control. The portal runs with
 `-auth=none` and attributes each action to the client address the Gateway
 reports (for example `anonymous (192.168.1.50)`), in its log and in the Event
 it leaves on the Rollout. A NetworkPolicy admits only the shared Istio Gateway
-and kubelet probes. Write requests need a same-origin `X-Rollout-Portal`
+and kubelet probes, and a CiliumNetworkPolicy lets the pod reach only DNS, the
+Kubernetes API, the gateway pods' metrics port, Prometheus, Loki and port 443
+elsewhere (the registry and GitHub). Write requests need a same-origin `X-Rollout-Portal`
 header, so another web page cannot press the buttons from your browser.
 
 `-auth=proxy` (trust an oauth2-proxy's `X-Forwarded-Email` and
@@ -67,6 +105,8 @@ cluster-wide rights. Each pipeline grants it:
 - in every Stage namespace, `apps/<app>/base/portal-access.yaml`: get and
   patch one named Rollout (and its status), read AnalysisRuns and
   ReplicaSets, list and create Events;
+- in `istio-system`, `system/istio-system/templates/rollout-portal-access.yaml`:
+  list the gateway's pods, which is how the portal finds the metrics to read;
 - in the pipeline's project, a Role in `kargo.yaml`: get and `promote` the named
   Stages, read Freight, create Promotions.
 

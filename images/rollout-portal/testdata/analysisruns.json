@@ -1,0 +1,140 @@
+{
+ "apiVersion": "v1",
+ "items": [
+  {
+   "apiVersion": "argoproj.io/v1alpha1",
+   "kind": "AnalysisRun",
+   "metadata": {
+    "annotations": {
+     "rollout.argoproj.io/revision": "7"
+    },
+    "creationTimestamp": "2026-12-27T03:10:02Z",
+    "generation": 4,
+    "labels": {
+     "app": "rollout-demo",
+     "rollout-type": "Background",
+     "rollouts-pod-template-hash": "558c6cf9cc"
+    },
+    "name": "rollout-demo-558c6cf9cc-7",
+    "namespace": "rollout-demo-dev",
+    "ownerReferences": [
+     {
+      "apiVersion": "argoproj.io/v1alpha1",
+      "blockOwnerDeletion": true,
+      "controller": true,
+      "kind": "Rollout",
+      "name": "rollout-demo",
+      "uid": "50d2a274-83f0-499b-bbae-72cfa9adc645"
+     }
+    ],
+    "resourceVersion": "145422111",
+    "uid": "065f57e0-a770-46bb-a736-5da8c03b771c"
+   },
+   "spec": {
+    "args": [
+     {
+      "name": "canary-hash",
+      "value": "558c6cf9cc"
+     },
+     {
+      "name": "namespace",
+      "value": "rollout-demo-dev"
+     }
+    ],
+    "metrics": [
+     {
+      "consecutiveErrorLimit": 4,
+      "failureLimit": 0,
+      "initialDelay": "30s",
+      "interval": "30s",
+      "name": "success-rate",
+      "provider": {
+       "prometheus": {
+        "address": "http://kube-prometheus-stack-prometheus.kube-prometheus-stack.svc:9090",
+        "authentication": {
+         "basicAuth": {},
+         "oauth2": {},
+         "sigv4": {}
+        },
+        "query": "sum(rate(demo_http_requests_total{namespace=\"{{args.namespace}}\",rollouts_pod_template_hash=\"{{args.canary-hash}}\",path=\"/api/info\",code!~\"5..\"}[1m]))\n/\nsum(rate(demo_http_requests_total{namespace=\"{{args.namespace}}\",rollouts_pod_template_hash=\"{{args.canary-hash}}\",path=\"/api/info\"}[1m]))\n"
+       }
+      },
+      "successCondition": "result[0] >= 0.95"
+     },
+     {
+      "consecutiveErrorLimit": 4,
+      "failureLimit": 0,
+      "initialDelay": "30s",
+      "interval": "30s",
+      "name": "p95-latency",
+      "provider": {
+       "prometheus": {
+        "address": "http://kube-prometheus-stack-prometheus.kube-prometheus-stack.svc:9090",
+        "authentication": {
+         "basicAuth": {},
+         "oauth2": {},
+         "sigv4": {}
+        },
+        "query": "histogram_quantile(0.95, sum by (le) (rate(demo_http_request_duration_seconds_bucket{namespace=\"{{args.namespace}}\",rollouts_pod_template_hash=\"{{args.canary-hash}}\",path=\"/api/info\"}[1m])))\n"
+       }
+      },
+      "successCondition": "result[0] < 0.5"
+     }
+    ]
+   },
+   "status": {
+    "completedAt": "2026-12-27T03:10:32Z",
+    "dryRunSummary": {},
+    "message": "Metric \"success-rate\" assessed Failed due to failed (1) > failureLimit (0)",
+    "metricResults": [
+     {
+      "count": 1,
+      "failed": 1,
+      "measurements": [
+       {
+        "finishedAt": "2026-12-27T03:10:32Z",
+        "phase": "Failed",
+        "startedAt": "2026-12-27T03:10:32Z",
+        "value": "[0.8004876669006741]"
+       }
+      ],
+      "metadata": {
+       "ResolvedPrometheusQuery": "sum(rate(demo_http_requests_total{namespace=\"rollout-demo-dev\",rollouts_pod_template_hash=\"558c6cf9cc\",path=\"/api/info\",code!~\"5..\"}[1m]))\n/\nsum(rate(demo_http_requests_total{namespace=\"rollout-demo-dev\",rollouts_pod_template_hash=\"558c6cf9cc\",path=\"/api/info\"}[1m]))\n"
+      },
+      "name": "success-rate",
+      "phase": "Failed"
+     },
+     {
+      "consecutiveSuccess": 1,
+      "count": 1,
+      "measurements": [
+       {
+        "finishedAt": "2026-12-27T03:10:32Z",
+        "phase": "Successful",
+        "startedAt": "2026-12-27T03:10:32Z",
+        "value": "[0.004749999999999999]"
+       }
+      ],
+      "metadata": {
+       "ResolvedPrometheusQuery": "histogram_quantile(0.95, sum by (le) (rate(demo_http_request_duration_seconds_bucket{namespace=\"rollout-demo-dev\",rollouts_pod_template_hash=\"558c6cf9cc\",path=\"/api/info\"}[1m])))\n"
+      },
+      "name": "p95-latency",
+      "phase": "Successful",
+      "successful": 1
+     }
+    ],
+    "phase": "Failed",
+    "runSummary": {
+     "count": 2,
+     "failed": 1,
+     "successful": 1
+    },
+    "startedAt": "2026-12-27T03:10:02Z"
+   }
+  }
+ ],
+ "kind": "List",
+ "metadata": {
+  "resourceVersion": ""
+ }
+}
