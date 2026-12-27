@@ -248,8 +248,7 @@
     const col = h('div', { class: 'link' }, h('div', { class: 'label' }, 'What changed'), null);
     const c = link.changes;
     if (link.same) {
-      col.append(h('div', { class: 'version nothing' }, 'Nothing'),
-        h('p', { class: 'sub' }, `${from.name} and ${to.name} both run ${from.version}.`));
+      col.append(h('div', { class: 'version nothing' }, 'Nothing'), h('p', { class: 'sub' }, link.note));
     } else if (c) {
       const rels = c.releases || [];
       const n = rels.length || c.commits.length;
