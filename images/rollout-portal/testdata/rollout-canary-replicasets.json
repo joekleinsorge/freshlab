@@ -1,0 +1,62 @@
+{
+ "items": [
+  {
+   "metadata": {
+    "name": "rollout-demo-6c976ff4f8",
+    "labels": {
+     "rollouts-pod-template-hash": "6c976ff4f8"
+    },
+    "annotations": {
+     "rollout.argoproj.io/revision": "2"
+    },
+    "ownerReferences": [
+     {
+      "kind": "Rollout",
+      "name": "rollout-demo"
+     }
+    ],
+    "creationTimestamp": "2026-12-27T12:28:56Z"
+   },
+   "spec": {
+    "template": {
+     "spec": {
+      "containers": [
+       {
+        "image": "local/rollout-demo:1.1.0"
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "metadata": {
+    "name": "rollout-demo-84fc54d777",
+    "labels": {
+     "rollouts-pod-template-hash": "84fc54d777"
+    },
+    "annotations": {
+     "rollout.argoproj.io/revision": "1"
+    },
+    "ownerReferences": [
+     {
+      "kind": "Rollout",
+      "name": "rollout-demo"
+     }
+    ],
+    "creationTimestamp": "2026-12-27T12:28:04Z"
+   },
+   "spec": {
+    "template": {
+     "spec": {
+      "containers": [
+       {
+        "image": "local/rollout-demo:1.0.0"
+       }
+      ]
+     }
+    }
+   }
+  }
+ ]
+}

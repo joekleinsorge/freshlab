@@ -12,9 +12,9 @@ import (
 )
 
 // The JSON the page renders. Everything is derived from live objects on each
-// request; the portal keeps no state of its own. The page shows only the app:
-// versions, health, pods and the rollout. Nothing here names the machinery
-// that performs deploys.
+// request, except each canary's steps, which the portal records itself (see
+// StepLog). The page shows only the app: versions, health, pods and the
+// rollout. Nothing here names the machinery that performs deploys.
 
 type StepView struct {
 	Kind    string `json:"kind"`              // setWeight, pause, analysis, other
@@ -745,15 +745,21 @@ func friendlyEvent(e Event, canary string) string {
 }
 
 func activity(events []Event, limit int, canary string) []EventView {
-	sort.Slice(events, func(i, j int) bool { return events[i].when().After(events[j].when()) })
+	sortEvents(events)
 	out := []EventView{}
-	for _, e := range events {
-		if len(out) == limit {
-			break
-		}
-		out = append(out, EventView{Time: e.when(), Message: friendlyEvent(e, canary)})
+	for i := len(events) - 1; i >= 0 && len(out) < limit; i-- {
+		out = append(out, EventView{Time: events[i].when(), Message: friendlyEvent(events[i], canary)})
 	}
 	return out
+}
+
+// sortEvents puts events oldest first. Several steps often finish within one
+// second, or one read of the Rollout, so events that share a time keep the
+// order they came in: the step log's is the order it saw them, and the API
+// server lists events by name, which the controller's recorder makes from the
+// time it first sent each one.
+func sortEvents(events []Event) {
+	sort.SliceStable(events, func(i, j int) bool { return events[i].when().Before(events[j].when()) })
 }
 
 // --- images ---

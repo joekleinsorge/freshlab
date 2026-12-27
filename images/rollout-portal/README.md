@@ -70,7 +70,14 @@ shows versions and set weights only):
 | Share, req/s, success, dots | Each Istio gateway pod's `:15020/stats/prometheus?filter=istio_requests_total`, read every 2 s while a page is open | Prometheus scrapes every 15 s and its rates trail a canary step by about 40 s |
 | p95, share over time | Prometheus, from the `istio-gateway-requests` PodMonitor, which keeps only `istio_requests_total` and the request-duration buckets | History and latency percentiles need stored series |
 | Recent requests | Loki, the gateway's access log | Per-request detail |
-| Set weight over time, checks | The Rollout's Events and AnalysisRun | |
+| Set weight over time, Activity's steps | The portal's own record: it reads every Rollout in `config.json` every 2 s, page open or not, and notes each step passed, the abort and the completion | The Argo Rollouts controller drops a Rollout's events once it has sent 25 (client-go's spam filter then lets one through every five minutes), and the API server deletes events after an hour |
+| Checks | The canary's AnalysisRun | |
+
+A step is dated by the read that saw it, at most 2 s late; an abort or
+completion by the Rollout's own time for it. A canary sent all traffic skips
+the steps it had left, as the controller does. The record lives in the
+portal's memory, so after the portal restarts, the steps before the restart
+come from the Rollout's Events, where the API server still has them.
 
 The gateway filter is an unanchored regular expression on Envoy's own stat
 names, which carry an `istiocustom.` prefix: `^istio_requests_total` matches

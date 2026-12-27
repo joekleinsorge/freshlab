@@ -1,0 +1,532 @@
+{
+ "items": [
+  {
+   "involvedObject": {
+    "apiVersion": "argoproj.io/v1alpha1",
+    "kind": "Rollout",
+    "name": "rollout-demo",
+    "namespace": "rollout-demo-dev",
+    "uid": "d848fbd4-f9a0-4c94-91d8-1291e6b6684d"
+   },
+   "reason": "RolloutAddedToInformer",
+   "message": "Rollout resource added to informer: rollout-demo-dev/rollout-demo",
+   "type": "Normal",
+   "count": 1,
+   "firstTimestamp": "2026-12-27T12:28:04Z",
+   "lastTimestamp": "2026-12-27T12:28:04Z",
+   "eventTime": null,
+   "reportingComponent": "rollouts-controller",
+   "metadata": {
+    "namespace": "rollout-demo-dev",
+    "creationTimestamp": "2026-12-27T12:28:04Z"
+   },
+   "source": {
+    "component": "rollouts-controller"
+   }
+  },
+  {
+   "involvedObject": {
+    "apiVersion": "argoproj.io/v1alpha1",
+    "kind": "Rollout",
+    "name": "rollout-demo",
+    "namespace": "rollout-demo-dev",
+    "uid": "d848fbd4-f9a0-4c94-91d8-1291e6b6684d"
+   },
+   "reason": "RolloutUpdated",
+   "message": "Rollout updated to revision 1",
+   "type": "Normal",
+   "count": 1,
+   "firstTimestamp": "2026-12-27T12:28:04Z",
+   "lastTimestamp": "2026-12-27T12:28:04Z",
+   "eventTime": null,
+   "reportingComponent": "rollouts-controller",
+   "metadata": {
+    "namespace": "rollout-demo-dev",
+    "creationTimestamp": "2026-12-27T12:28:04Z"
+   },
+   "source": {
+    "component": "rollouts-controller"
+   }
+  },
+  {
+   "involvedObject": {
+    "apiVersion": "argoproj.io/v1alpha1",
+    "kind": "Rollout",
+    "name": "rollout-demo",
+    "namespace": "rollout-demo-dev",
+    "uid": "d848fbd4-f9a0-4c94-91d8-1291e6b6684d"
+   },
+   "reason": "NewReplicaSetCreated",
+   "message": "Created ReplicaSet rollout-demo-84fc54d777 (revision 1)",
+   "type": "Normal",
+   "count": 1,
+   "firstTimestamp": "2026-12-27T12:28:04Z",
+   "lastTimestamp": "2026-12-27T12:28:04Z",
+   "eventTime": null,
+   "reportingComponent": "rollouts-controller",
+   "metadata": {
+    "namespace": "rollout-demo-dev",
+    "creationTimestamp": "2026-12-27T12:28:04Z"
+   },
+   "source": {
+    "component": "rollouts-controller"
+   }
+  },
+  {
+   "involvedObject": {
+    "apiVersion": "argoproj.io/v1alpha1",
+    "kind": "Rollout",
+    "name": "rollout-demo",
+    "namespace": "rollout-demo-dev",
+    "uid": "d848fbd4-f9a0-4c94-91d8-1291e6b6684d"
+   },
+   "reason": "RolloutNotCompleted",
+   "message": "Rollout not completed, started update to revision 1 (84fc54d777)",
+   "type": "Normal",
+   "count": 1,
+   "firstTimestamp": "2026-12-27T12:28:04Z",
+   "lastTimestamp": "2026-12-27T12:28:04Z",
+   "eventTime": null,
+   "reportingComponent": "rollouts-controller",
+   "metadata": {
+    "namespace": "rollout-demo-dev",
+    "creationTimestamp": "2026-12-27T12:28:04Z"
+   },
+   "source": {
+    "component": "rollouts-controller"
+   }
+  },
+  {
+   "involvedObject": {
+    "apiVersion": "argoproj.io/v1alpha1",
+    "kind": "Rollout",
+    "name": "rollout-demo",
+    "namespace": "rollout-demo-dev",
+    "uid": "d848fbd4-f9a0-4c94-91d8-1291e6b6684d"
+   },
+   "reason": "ScalingReplicaSet",
+   "message": "Scaled up ReplicaSet rollout-demo-84fc54d777 (revision 1) from 0 to 2",
+   "type": "Normal",
+   "count": 1,
+   "firstTimestamp": "2026-12-27T12:28:04Z",
+   "lastTimestamp": "2026-12-27T12:28:04Z",
+   "eventTime": null,
+   "reportingComponent": "rollouts-controller",
+   "metadata": {
+    "namespace": "rollout-demo-dev",
+    "creationTimestamp": "2026-12-27T12:28:04Z"
+   },
+   "source": {
+    "component": "rollouts-controller"
+   }
+  },
+  {
+   "involvedObject": {
+    "apiVersion": "argoproj.io/v1alpha1",
+    "kind": "Rollout",
+    "name": "rollout-demo",
+    "namespace": "rollout-demo-dev",
+    "uid": "d848fbd4-f9a0-4c94-91d8-1291e6b6684d"
+   },
+   "reason": "RolloutCompleted",
+   "message": "Rollout completed update to revision 1 (84fc54d777): Initial deploy",
+   "type": "Normal",
+   "count": 1,
+   "firstTimestamp": "2026-12-27T12:28:04Z",
+   "lastTimestamp": "2026-12-27T12:28:04Z",
+   "eventTime": null,
+   "reportingComponent": "rollouts-controller",
+   "metadata": {
+    "namespace": "rollout-demo-dev",
+    "creationTimestamp": "2026-12-27T12:28:04Z"
+   },
+   "source": {
+    "component": "rollouts-controller"
+   }
+  },
+  {
+   "involvedObject": {
+    "apiVersion": "argoproj.io/v1alpha1",
+    "kind": "Rollout",
+    "name": "rollout-demo",
+    "namespace": "rollout-demo-dev",
+    "uid": "d848fbd4-f9a0-4c94-91d8-1291e6b6684d"
+   },
+   "reason": "SwitchService",
+   "message": "Switched selector for service 'rollout-demo-stable' from '' to '84fc54d777'",
+   "type": "Normal",
+   "count": 1,
+   "firstTimestamp": "2026-12-27T12:28:05Z",
+   "lastTimestamp": "2026-12-27T12:28:05Z",
+   "eventTime": null,
+   "reportingComponent": "rollouts-controller",
+   "metadata": {
+    "namespace": "rollout-demo-dev",
+    "creationTimestamp": "2026-12-27T12:28:05Z"
+   },
+   "source": {
+    "component": "rollouts-controller"
+   }
+  },
+  {
+   "involvedObject": {
+    "apiVersion": "argoproj.io/v1alpha1",
+    "kind": "Rollout",
+    "name": "rollout-demo",
+    "namespace": "rollout-demo-dev",
+    "uid": "d848fbd4-f9a0-4c94-91d8-1291e6b6684d"
+   },
+   "reason": "SwitchService",
+   "message": "Switched selector for service 'rollout-demo-canary' from '' to '84fc54d777'",
+   "type": "Normal",
+   "count": 1,
+   "firstTimestamp": "2026-12-27T12:28:05Z",
+   "lastTimestamp": "2026-12-27T12:28:05Z",
+   "eventTime": null,
+   "reportingComponent": "rollouts-controller",
+   "metadata": {
+    "namespace": "rollout-demo-dev",
+    "creationTimestamp": "2026-12-27T12:28:05Z"
+   },
+   "source": {
+    "component": "rollouts-controller"
+   }
+  },
+  {
+   "involvedObject": {
+    "apiVersion": "argoproj.io/v1alpha1",
+    "kind": "Rollout",
+    "name": "rollout-demo",
+    "namespace": "rollout-demo-dev",
+    "uid": "d848fbd4-f9a0-4c94-91d8-1291e6b6684d"
+   },
+   "reason": "RolloutUpdated",
+   "message": "Rollout updated to revision 2",
+   "type": "Normal",
+   "count": 1,
+   "firstTimestamp": "2026-12-27T12:28:56Z",
+   "lastTimestamp": "2026-12-27T12:28:56Z",
+   "eventTime": null,
+   "reportingComponent": "rollouts-controller",
+   "metadata": {
+    "namespace": "rollout-demo-dev",
+    "creationTimestamp": "2026-12-27T12:28:56Z"
+   },
+   "source": {
+    "component": "rollouts-controller"
+   }
+  },
+  {
+   "involvedObject": {
+    "apiVersion": "argoproj.io/v1alpha1",
+    "kind": "Rollout",
+    "name": "rollout-demo",
+    "namespace": "rollout-demo-dev",
+    "uid": "d848fbd4-f9a0-4c94-91d8-1291e6b6684d"
+   },
+   "reason": "NewReplicaSetCreated",
+   "message": "Created ReplicaSet rollout-demo-6c976ff4f8 (revision 2)",
+   "type": "Normal",
+   "count": 1,
+   "firstTimestamp": "2026-12-27T12:28:56Z",
+   "lastTimestamp": "2026-12-27T12:28:56Z",
+   "eventTime": null,
+   "reportingComponent": "rollouts-controller",
+   "metadata": {
+    "namespace": "rollout-demo-dev",
+    "creationTimestamp": "2026-12-27T12:28:56Z"
+   },
+   "source": {
+    "component": "rollouts-controller"
+   }
+  },
+  {
+   "involvedObject": {
+    "apiVersion": "argoproj.io/v1alpha1",
+    "kind": "Rollout",
+    "name": "rollout-demo",
+    "namespace": "rollout-demo-dev",
+    "uid": "d848fbd4-f9a0-4c94-91d8-1291e6b6684d"
+   },
+   "reason": "RolloutNotCompleted",
+   "message": "Rollout not completed, started update to revision 2 (6c976ff4f8)",
+   "type": "Normal",
+   "count": 1,
+   "firstTimestamp": "2026-12-27T12:28:56Z",
+   "lastTimestamp": "2026-12-27T12:28:56Z",
+   "eventTime": null,
+   "reportingComponent": "rollouts-controller",
+   "metadata": {
+    "namespace": "rollout-demo-dev",
+    "creationTimestamp": "2026-12-27T12:28:56Z"
+   },
+   "source": {
+    "component": "rollouts-controller"
+   }
+  },
+  {
+   "involvedObject": {
+    "apiVersion": "argoproj.io/v1alpha1",
+    "kind": "Rollout",
+    "name": "rollout-demo",
+    "namespace": "rollout-demo-dev",
+    "uid": "d848fbd4-f9a0-4c94-91d8-1291e6b6684d"
+   },
+   "reason": "ScalingReplicaSet",
+   "message": "Scaled up ReplicaSet rollout-demo-6c976ff4f8 (revision 2) from 0 to 1",
+   "type": "Normal",
+   "count": 1,
+   "firstTimestamp": "2026-12-27T12:28:56Z",
+   "lastTimestamp": "2026-12-27T12:28:56Z",
+   "eventTime": null,
+   "reportingComponent": "rollouts-controller",
+   "metadata": {
+    "namespace": "rollout-demo-dev",
+    "creationTimestamp": "2026-12-27T12:28:56Z"
+   },
+   "source": {
+    "component": "rollouts-controller"
+   }
+  },
+  {
+   "involvedObject": {
+    "apiVersion": "argoproj.io/v1alpha1",
+    "kind": "Rollout",
+    "name": "rollout-demo",
+    "namespace": "rollout-demo-dev",
+    "uid": "d848fbd4-f9a0-4c94-91d8-1291e6b6684d"
+   },
+   "reason": "SwitchService",
+   "message": "Switched selector for service 'rollout-demo-canary' from '84fc54d777' to '6c976ff4f8'",
+   "type": "Normal",
+   "count": 1,
+   "firstTimestamp": "2026-12-27T12:28:56Z",
+   "lastTimestamp": "2026-12-27T12:28:56Z",
+   "eventTime": null,
+   "reportingComponent": "rollouts-controller",
+   "metadata": {
+    "namespace": "rollout-demo-dev",
+    "creationTimestamp": "2026-12-27T12:28:56Z"
+   },
+   "source": {
+    "component": "rollouts-controller"
+   }
+  },
+  {
+   "involvedObject": {
+    "apiVersion": "argoproj.io/v1alpha1",
+    "kind": "Rollout",
+    "name": "rollout-demo",
+    "namespace": "rollout-demo-dev",
+    "uid": "d848fbd4-f9a0-4c94-91d8-1291e6b6684d"
+   },
+   "reason": "RolloutStepCompleted",
+   "message": "Rollout step 1/9 completed (setWeight: 10)",
+   "type": "Normal",
+   "count": 1,
+   "firstTimestamp": "2026-12-27T12:28:56Z",
+   "lastTimestamp": "2026-12-27T12:28:56Z",
+   "eventTime": null,
+   "reportingComponent": "rollouts-controller",
+   "metadata": {
+    "namespace": "rollout-demo-dev",
+    "creationTimestamp": "2026-12-27T12:28:56Z"
+   },
+   "source": {
+    "component": "rollouts-controller"
+   }
+  },
+  {
+   "involvedObject": {
+    "apiVersion": "argoproj.io/v1alpha1",
+    "kind": "Rollout",
+    "name": "rollout-demo",
+    "namespace": "rollout-demo-dev",
+    "uid": "d848fbd4-f9a0-4c94-91d8-1291e6b6684d"
+   },
+   "reason": "RolloutPaused",
+   "message": "Rollout is paused (CanaryPauseStep)",
+   "type": "Normal",
+   "count": 3,
+   "firstTimestamp": "2026-12-27T12:28:56Z",
+   "lastTimestamp": "2026-12-27T12:30:56Z",
+   "eventTime": null,
+   "reportingComponent": "rollouts-controller",
+   "metadata": {
+    "namespace": "rollout-demo-dev",
+    "creationTimestamp": "2026-12-27T12:28:56Z"
+   },
+   "source": {
+    "component": "rollouts-controller"
+   }
+  },
+  {
+   "involvedObject": {
+    "apiVersion": "argoproj.io/v1alpha1",
+    "kind": "Rollout",
+    "name": "rollout-demo",
+    "namespace": "rollout-demo-dev",
+    "uid": "d848fbd4-f9a0-4c94-91d8-1291e6b6684d"
+   },
+   "reason": "RolloutStepCompleted",
+   "message": "Rollout step 2/9 completed (pause: 60s)",
+   "type": "Normal",
+   "count": 1,
+   "firstTimestamp": "2026-12-27T12:29:56Z",
+   "lastTimestamp": "2026-12-27T12:29:56Z",
+   "eventTime": null,
+   "reportingComponent": "rollouts-controller",
+   "metadata": {
+    "namespace": "rollout-demo-dev",
+    "creationTimestamp": "2026-12-27T12:29:56Z"
+   },
+   "source": {
+    "component": "rollouts-controller"
+   }
+  },
+  {
+   "involvedObject": {
+    "apiVersion": "argoproj.io/v1alpha1",
+    "kind": "Rollout",
+    "name": "rollout-demo",
+    "namespace": "rollout-demo-dev",
+    "uid": "d848fbd4-f9a0-4c94-91d8-1291e6b6684d"
+   },
+   "reason": "RolloutResumed",
+   "message": "Rollout is resumed",
+   "type": "Normal",
+   "count": 2,
+   "firstTimestamp": "2026-12-27T12:29:56Z",
+   "lastTimestamp": "2026-12-27T12:30:56Z",
+   "eventTime": null,
+   "reportingComponent": "rollouts-controller",
+   "metadata": {
+    "namespace": "rollout-demo-dev",
+    "creationTimestamp": "2026-12-27T12:29:56Z"
+   },
+   "source": {
+    "component": "rollouts-controller"
+   }
+  },
+  {
+   "involvedObject": {
+    "apiVersion": "argoproj.io/v1alpha1",
+    "kind": "Rollout",
+    "name": "rollout-demo",
+    "namespace": "rollout-demo-dev",
+    "uid": "d848fbd4-f9a0-4c94-91d8-1291e6b6684d"
+   },
+   "reason": "RolloutStepCompleted",
+   "message": "Rollout step 3/9 completed (setWeight: 25)",
+   "type": "Normal",
+   "count": 1,
+   "firstTimestamp": "2026-12-27T12:29:56Z",
+   "lastTimestamp": "2026-12-27T12:29:56Z",
+   "eventTime": null,
+   "reportingComponent": "rollouts-controller",
+   "metadata": {
+    "namespace": "rollout-demo-dev",
+    "creationTimestamp": "2026-12-27T12:29:56Z"
+   },
+   "source": {
+    "component": "rollouts-controller"
+   }
+  },
+  {
+   "involvedObject": {
+    "apiVersion": "argoproj.io/v1alpha1",
+    "kind": "Rollout",
+    "name": "rollout-demo",
+    "namespace": "rollout-demo-dev",
+    "uid": "d848fbd4-f9a0-4c94-91d8-1291e6b6684d"
+   },
+   "reason": "RolloutStepCompleted",
+   "message": "Rollout step 4/9 completed (pause: 60s)",
+   "type": "Normal",
+   "count": 1,
+   "firstTimestamp": "2026-12-27T12:30:56Z",
+   "lastTimestamp": "2026-12-27T12:30:56Z",
+   "eventTime": null,
+   "reportingComponent": "rollouts-controller",
+   "metadata": {
+    "namespace": "rollout-demo-dev",
+    "creationTimestamp": "2026-12-27T12:30:56Z"
+   },
+   "source": {
+    "component": "rollouts-controller"
+   }
+  },
+  {
+   "involvedObject": {
+    "apiVersion": "argoproj.io/v1alpha1",
+    "kind": "Rollout",
+    "name": "rollout-demo",
+    "namespace": "rollout-demo-dev",
+    "uid": "d848fbd4-f9a0-4c94-91d8-1291e6b6684d"
+   },
+   "reason": "ScalingReplicaSet",
+   "message": "Scaled down ReplicaSet rollout-demo-84fc54d777 (revision 1) from 2 to 1",
+   "type": "Normal",
+   "count": 1,
+   "firstTimestamp": "2026-12-27T12:30:56Z",
+   "lastTimestamp": "2026-12-27T12:30:56Z",
+   "eventTime": null,
+   "reportingComponent": "rollouts-controller",
+   "metadata": {
+    "namespace": "rollout-demo-dev",
+    "creationTimestamp": "2026-12-27T12:30:56Z"
+   },
+   "source": {
+    "component": "rollouts-controller"
+   }
+  },
+  {
+   "involvedObject": {
+    "apiVersion": "argoproj.io/v1alpha1",
+    "kind": "Rollout",
+    "name": "rollout-demo",
+    "namespace": "rollout-demo-dev",
+    "uid": "d848fbd4-f9a0-4c94-91d8-1291e6b6684d"
+   },
+   "reason": "RolloutStepCompleted",
+   "message": "Rollout step 5/9 completed (setWeight: 50)",
+   "type": "Normal",
+   "count": 1,
+   "firstTimestamp": "2026-12-27T12:30:56Z",
+   "lastTimestamp": "2026-12-27T12:30:56Z",
+   "eventTime": null,
+   "reportingComponent": "rollouts-controller",
+   "metadata": {
+    "namespace": "rollout-demo-dev",
+    "creationTimestamp": "2026-12-27T12:30:56Z"
+   },
+   "source": {
+    "component": "rollouts-controller"
+   }
+  },
+  {
+   "involvedObject": {
+    "apiVersion": "argoproj.io/v1alpha1",
+    "kind": "Rollout",
+    "name": "rollout-demo",
+    "namespace": "rollout-demo-dev",
+    "uid": "d848fbd4-f9a0-4c94-91d8-1291e6b6684d"
+   },
+   "reason": "RolloutStepCompleted",
+   "message": "Rollout step 6/9 completed (pause: 60s)",
+   "type": "Normal",
+   "count": 1,
+   "firstTimestamp": "2026-12-27T12:31:56Z",
+   "lastTimestamp": "2026-12-27T12:31:56Z",
+   "eventTime": null,
+   "reportingComponent": "rollouts-controller",
+   "metadata": {
+    "namespace": "rollout-demo-dev",
+    "creationTimestamp": "2026-12-27T12:31:56Z"
+   },
+   "source": {
+    "component": "rollouts-controller"
+   }
+  }
+ ]
+}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -367,18 +366,23 @@ func promotedShare(pts []SharePoint, ro *Rollout) []SharePoint {
 	return out
 }
 
-// setWeights reads the weights the rollout set from its own Events: each
-// finished setWeight step, and the abort or completion that ends them.
+// setWeights reads the weights the rollout set from its steps: each finished
+// setWeight step, and the abort or completion that ends them. The steps are
+// the portal's own record, and the Rollout's Events for any time it was not
+// watching. Only the last canary in the window counts: a step after an end
+// starts a new canary from 0, and the end before it was the old version's.
 func (s *Server) setWeights(ctx context.Context, env *EnvConfig, ro *Rollout, start, end time.Time) []SharePoint {
-	var events EventList
+	var list EventList
 	path := "/api/v1/namespaces/" + env.Namespace + "/events?fieldSelector=" +
 		url.QueryEscape("involvedObject.kind=Rollout,involvedObject.name="+env.Rollout)
 	out := []SharePoint{}
-	if err := s.kube.Get(ctx, path, &events); err != nil {
-		return out
+	if err := s.kube.Get(ctx, path, &list); err != nil {
+		list.Items = nil
 	}
-	sort.Slice(events.Items, func(i, j int) bool { return events.Items[i].when().Before(events.Items[j].when()) })
-	for _, e := range events.Items {
+	events := s.steps.Merge(env.Namespace, env.Rollout, list.Items)
+	sortEvents(events)
+	ended := false
+	for _, e := range events {
 		at := e.when()
 		if at.Before(start) || at.After(end) {
 			continue
@@ -386,12 +390,15 @@ func (s *Server) setWeights(ctx context.Context, env *EnvConfig, ro *Rollout, st
 		switch m := rolloutStepEvent.FindStringSubmatch(e.Message); {
 		case m != nil && m[3] == "setWeight":
 			if w, err := strconv.Atoi(strings.TrimSuffix(strings.TrimSpace(m[4]), "%")); err == nil {
+				if ended {
+					out, ended = out[:0], false
+				}
 				out = append(out, SharePoint{T: at.UnixMilli(), Share: float64(w) / 100})
 			}
 		case e.Reason == "RolloutAborted":
-			out = append(out, SharePoint{T: at.UnixMilli(), Share: 0})
+			out, ended = append(out, SharePoint{T: at.UnixMilli(), Share: 0}), true
 		case e.Reason == "RolloutCompleted":
-			out = append(out, SharePoint{T: at.UnixMilli(), Share: 1})
+			out, ended = append(out, SharePoint{T: at.UnixMilli(), Share: 1}), true
 		}
 	}
 	return out
