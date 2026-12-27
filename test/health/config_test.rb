@@ -689,4 +689,10 @@ frigate_copy_nodes = longhorn.select { |d| d["kind"] == "Node" && d.dig("spec", 
                              .map { |d| d.dig("metadata", "name") }.sort
 check(frigate_copy_nodes == %w[metal2 metal3],
       "metal2 and metal3 must keep the frigate-copy Longhorn tag, found it on #{frigate_copy_nodes}")
+# Prometheus's second copy must never land on metal1 (2026-12-27); its live
+# Longhorn volume selects prometheus-copy.
+prometheus_copy_nodes = longhorn.select { |d| d["kind"] == "Node" && d.dig("spec", "tags").to_a.include?("prometheus-copy") }
+                                .map { |d| d.dig("metadata", "name") }.sort
+check(prometheus_copy_nodes == %w[metal2 metal3],
+      "metal2 and metal3 must carry the prometheus-copy Longhorn tag, found it on #{prometheus_copy_nodes}")
 puts "VolSync backup copy checks passed."
