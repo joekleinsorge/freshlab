@@ -44,6 +44,10 @@ starts with no private history. Never force-add the file.
   Never delete a sole replica. Follow [backup procedures](backups.md) for
   isolated drills and [recovery guidance](../cluster-health-recovery.md)
   before maintenance. Check status even when Argo reports Synced.
+- Argo CD applying a Restic cache class does not move existing cache volumes.
+  Use [the source cache replacement procedure](backups.md#replace-a-legacy-restic-source-cache)
+  to verify placement one source at a time. Preserve application claims and
+  repository references; stop if a cache is still in use by Restic.
 
 ## Alert history
 

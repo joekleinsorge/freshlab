@@ -23,19 +23,9 @@ limit on metal2 or metal3: `storageMaximum` minus `storageReserved`, times the
 `storage-over-provisioning-percentage` setting, minus `storageScheduled`, read
 from `kubectl -n longhorn get nodes.longhorn.io -o yaml`. A copy that fits
 neither stays unscheduled and its backup waits, rather than writing to metal1.
-
-Each source also keeps a Restic cache, `volsync-src-<source>-cache` (1 GiB
-unless `cacheCapacity` says otherwise), for as long as the `ReplicationSource`
-exists. VolSync v0.17.0 makes it on `cacheStorageClassName`, or else on the
-source's `storageClassName`, and sets the class only when it creates the claim.
-A cache made before 2026-12-24 therefore stays on the default two-replica
-`longhorn` class. Immich's database and Paperless name `longhorn-volsync-clone`
-for their caches, and their movers require metal2 or metal3. Their old caches,
-each with a replica on metal1, were replaced on 2026-12-27. A one-replica cache
-is unavailable while its node is down, and that source's backups wait. To
-replace a cache, delete its claim and any mover pod still waiting on it.
-VolSync makes an empty cache before the next run, and the next backup refills
-it from the repository; the repository and its snapshots do not change.
+Snapshot movers also require metal2 or metal3 for their CPU and memory. This
+mover rule does not change the snapshot copy class; OpenFi's source is managed
+by its app chart and declares the same mover and cache placement separately.
 
 Plex (`pms-config-plex-0`) and Jellyfin (`jellyfin-config`) configuration use
 `copyMethod: Direct`: the mover runs on the app's node and reads the live claim,
@@ -56,6 +46,39 @@ SOPS-encrypted manifests in `freshlab-secrets`.
 The default retention is four hourly, seven daily, four weekly, six monthly,
 and two yearly snapshots. The NFS PersistentVolume uses the `Retain` reclaim
 policy.
+
+## Replace a legacy Restic source cache
+
+Every source, including Direct sources, sets `cacheStorageClassName` to
+`longhorn-volsync-clone`. An existing `volsync-src-<source>-cache` claim keeps
+its original class because VolSync only sets it at creation. The cache holds
+rebuildable Restic metadata; replacing it does not change the source claim,
+snapshot policy or repository. The next backup rebuilds the metadata from the
+repository and can take longer. Caches are 1 GiB unless `cacheCapacity` says
+otherwise (Plex uses 5 GiB). If neither eligible disk can fit a new cache, or
+its sole replica is unavailable, that source's backup waits.
+
+1. In an approved maintenance window, confirm the API and etcd report ready
+   and all three voters are Ready. Check Longhorn health and disk capacity on
+   metal2 and metal3. After Argo CD reconciles, verify the live source's
+   `cacheStorageClassName` and mover affinity. If a field did not reconcile,
+   investigate its managed-field ownership before deleting any claim.
+2. For one source at a time, match the cache's owner UID to the live
+   `ReplicationSource`. Trace the cache claim to its bound PV and Longhorn
+   volume, and check the PV's `Delete` reclaim policy. Skip caches already
+   on the new class only after confirming their replica placement. Never
+   delete the source data claim, a snapshot copy, or the `ReplicationSource`.
+   Work near the next scheduled backup and do not interrupt a running mover.
+3. Delete only the identified legacy cache. If a waiting mover pod holds
+   it open, remove only that verified waiting pod with approval; do not force
+   PVC protection. VolSync allocates a new cache once it reaches cache setup
+   in a backup run, after the source data or snapshot copy is ready.
+4. Before proceeding to the next source, verify the replacement claim is Bound
+   on the new class, the old PV and Longhorn volume are gone, and the new volume
+   has one healthy replica on metal2 or metal3. Verify the application claim and
+   repository reference did not change. Stop on any failed check or health
+   regression. Check backup status after the next scheduled run; do not start
+   every backup together to populate the caches.
 
 ## Check backup health
 
