@@ -10,8 +10,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -157,13 +159,30 @@ func TestGatewayReadingsAreRatesOverTheLastTenSeconds(t *testing.T) {
 // would be wasted work, so the reader sleeps until a page asks.
 func TestGatewayReadsOnlyWhileSomeoneIsWatching(t *testing.T) {
 	f := newFakeGatewayCluster(t)
-	clock := time.Now()
+	clock := time.Date(2026, 12, 26, 20, 12, 40, 0, time.UTC)
 	g := f.gateway(t, &clock)
 	g.every = 5 * time.Millisecond
+	var ticks atomic.Int32
+	g.now = func() time.Time {
+		ticks.Add(1)
+		return clock
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go g.Run(ctx)
-	time.Sleep(60 * time.Millisecond)
+	waitFor := func(ready func() bool) bool {
+		deadline := time.Now().Add(2 * time.Second)
+		for !ready() {
+			if time.Now().After(deadline) {
+				return false
+			}
+			runtime.Gosched()
+		}
+		return true
+	}
+	if !waitFor(func() bool { return ticks.Load() >= 3 }) {
+		t.Fatal("gateway timer did not tick")
+	}
 	f.mu.Lock()
 	idle := len(f.hitsPath)
 	f.mu.Unlock()
@@ -171,11 +190,11 @@ func TestGatewayReadsOnlyWhileSomeoneIsWatching(t *testing.T) {
 		t.Fatalf("read the gateway %d times with nobody watching", idle)
 	}
 	g.Touch()
-	time.Sleep(80 * time.Millisecond)
-	f.mu.Lock()
-	watched := len(f.hitsPath)
-	f.mu.Unlock()
-	if watched == 0 {
+	if !waitFor(func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return len(f.hitsPath) > 0
+	}) {
 		t.Error("never read the gateway while watched")
 	}
 }

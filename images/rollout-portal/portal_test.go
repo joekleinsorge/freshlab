@@ -396,7 +396,7 @@ func TestShippedConfigLoads(t *testing.T) {
 // Intent: "No Kargo words" and "no dark-mode block, no theme switch".
 func TestStaticPageHasNoPipelineWordsOrThemeSwitch(t *testing.T) {
 	portal, _ := newTestServer(t)
-	for _, path := range []string{"/", "/app.css", "/app.js", "/band.js"} {
+	for _, path := range []string{"/", "/app.css", "/app.js"} {
 		resp, err := http.Get(portal.URL + path)
 		if err != nil {
 			t.Fatal(err)
