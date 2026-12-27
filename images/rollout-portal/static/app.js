@@ -210,6 +210,24 @@
     return col;
   }
 
+  // A release's date arrives as YYYY-MM-DD; parsing it as a local date keeps
+  // the day the changelog names in every time zone.
+  function releaseDate(d) {
+    const [y, m, day] = d.split('-').map(Number);
+    return dateFmt.format(new Date(y, m - 1, day));
+  }
+
+  function releaseBlock(r) {
+    const files = r.diffURL && h('p', { class: 'files' },
+      `${plural(r.filesChanged, 'file')} changed, +${r.additions} \u2212${r.deletions} \u00b7 `,
+      h('a', { href: r.diffURL, target: '_blank', rel: 'noopener' }, 'See the diff \u2197'));
+    return h('div', { class: 'release' },
+      h('h5', {}, r.version, r.date && h('span', { class: 'meta' }, releaseDate(r.date))),
+      r.note && h('p', { class: 'headline' }, r.note),
+      r.groups.flatMap((g) => [h('div', { class: 'group' }, g.name), h('ul', {}, g.entries.map((e) => h('li', {}, e)))]),
+      files);
+  }
+
   function linkColumn(app, link, from, to) {
     const col = h('div', { class: 'link' }, h('div', { class: 'label' }, 'What changed'), null);
     const c = link.changes;
@@ -217,18 +235,20 @@
       col.append(h('div', { class: 'version nothing' }, 'Nothing'),
         h('p', { class: 'sub' }, `${from.name} and ${to.name} both run ${from.version}.`));
     } else if (c) {
-      const n = c.commits.length;
-      col.append(h('div', { class: 'version nothing' }, c.error ? 'Unknown' : n === 0 ? 'No app changes' : plural(n, 'change')),
+      const rels = c.releases || [];
+      const n = rels.length || c.commits.length;
+      col.append(h('div', { class: 'version nothing' }, c.error ? 'Unknown' : n === 0 ? 'No app changes' : plural(n, rels.length ? 'release' : 'change')),
         h('p', { class: 'sub' }, `from ${to.name}'s ${to.version} to ${from.name}'s ${from.canary ? from.canary.to : from.version}`));
       if (c.error) {
         col.append(h('div', { class: 'panel error' }, h('p', {}, c.error.headline),
           c.error.detail && folded(`${from.name}:changes`, 'Show the raw message', h('pre', { class: 'raw' }, c.error.detail)),
           c.compareURL && h('p', {}, h('a', { href: c.compareURL, target: '_blank', rel: 'noopener' }, 'See the comparison on GitHub ↗'))));
       }
-      c.commits.slice(0, 8).forEach((cm) => col.append(h('div', { class: 'commit' },
+      rels.forEach((r) => col.append(releaseBlock(r)));
+      if (!rels.length) c.commits.slice(0, 8).forEach((cm) => col.append(h('div', { class: 'commit' },
         h('span', { class: 'subject' }, cm.subject),
         h('span', { class: 'meta' }, h('a', { href: cm.url, target: '_blank', rel: 'noopener' }, cm.sha), ' · ' + dateFmt.format(new Date(cm.date))))));
-      if (n > 8 && c.compareURL) col.append(h('p', { class: 'more' }, h('a', { href: c.compareURL, target: '_blank', rel: 'noopener' }, `and ${n - 8} more ↗`)));
+      if (!rels.length && n > 8 && c.compareURL) col.append(h('p', { class: 'more' }, h('a', { href: c.compareURL, target: '_blank', rel: 'noopener' }, `and ${n - 8} more ↗`)));
     }
     if (link.hint) col.append(h('p', { class: 'sub' }, link.hint));
     return col;

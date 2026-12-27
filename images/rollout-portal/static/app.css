@@ -141,6 +141,14 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px soli
 .commit { padding: 10px 0; border-bottom: 1px solid var(--rule); }
 .commit .subject { display: block; font-weight: 500; overflow-wrap: anywhere; }
 .commit .meta { color: var(--muted); font: 400 12px var(--mono); }
+.release { padding: 12px 0; border-bottom: 1px solid var(--rule); }
+.release h5 { margin: 0 0 4px; font: 600 15px var(--mono); display: flex; gap: 10px; align-items: baseline; }
+.release h5 .meta { color: var(--muted); font: 400 12px var(--mono); }
+.release .headline { margin: 0 0 8px; font-weight: 500; overflow-wrap: anywhere; }
+.release .group { margin-top: 8px; font: 600 11px var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.release ul { margin: 4px 0 0; padding-left: 18px; font-size: 13px; }
+.release li { padding: 1px 0; overflow-wrap: anywhere; }
+.release .files { margin: 8px 0 0; font: 400 12px var(--mono); color: var(--muted); }
 .more { margin: 10px 0 0; font-size: 13px; }
 
 .activity { margin: 0; padding: 0; list-style: none; font-size: 13px; }

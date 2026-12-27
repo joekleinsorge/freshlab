@@ -15,6 +15,7 @@
             packages = with pkgs; [
               age
               ansible
+              git-cliff
               go
               go-containerregistry
               jq
