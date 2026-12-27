@@ -1292,10 +1292,12 @@ and regenerates GRUB.
   not remove its vote or move existing replicas. The Argo CD application
   controller returned to one replica on metal2 and observed the merged
   revision. Its rollout completed and the API passed readiness.
-- Restoration: Kindle Weather and Kube Ops View are the first batch. They
-  use no persistent claims; each returns to one replica. Confirm both routes,
-  check where the pods landed, and stop before the next batch if API reads
-  time out or either remaining node runs low on memory or disk.
+- Restoration: Kindle Weather and Kube Ops View each returned with one
+  Ready replica on metal2 and HTTP 200 responses. The second batch restores
+  the stateless rollout demo at three replicas in production and two in
+  development, plus one load generator in each stage. Check both routes,
+  pod placement and API readiness before restoring stateful apps. Stop
+  if API reads time out or either eligible node runs low on memory or disk.
 - Remaining risk: fresh workloads must stay off metal1's NVMe. Its return
   restored a third vote, but it is not dependable capacity. Freshlab has
   frozen two voters together twice in 15 days. Remove the Plex and Tautulli
