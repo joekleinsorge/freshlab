@@ -1275,11 +1275,14 @@ and regenerates GRUB.
   18:18 RomM and its database and the kube-prometheus-stack Grafana. Their normal counts are 1, except the
   rollout-demo Rollout at 3 in prod and 2 in dev. No claim or volume was
   touched. The Argo CD application controller was held at 0 live from 18:12
-  so it would not restore them before the Git change merged.
+  so it would not restore them before the Git change merged. Plex and Tautulli
+  use app-local Kustomize replica overrides; their workload definitions and
+  storage stay unchanged.
 - Next bounded action: power-cycle metal2 by hand, then rejoin it as in
   [Rejoin a removed voter](../../metal/README.md#rejoin-a-removed-voter) and
-  read its previous-boot journal for the freeze. Then revert the load-shed
-  commit to bring the paused apps back. metal1 stays out to keep
+  read its previous-boot journal for the freeze. Restore normal replica counts
+  in Git once the cluster has room, removing the Plex and Tautulli overrides.
+  metal1 stays out to keep
   everything off its NVMe (ADR 0001); no volume needs it. A returning node's
   k3s fails as a removed member until it rejoins, so it runs no pods.
 - Remaining risk: the API now depends on metal3 alone. Two voters would not

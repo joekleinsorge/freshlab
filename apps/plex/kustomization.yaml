@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - direct-access-network-policy.yaml
+  - media-stack-network-policy.yaml
+  - pdb.yaml
+  - pvc.yaml
+  - sa.yaml
+  - ss.yaml
+  - svc.yaml
+  - vaapi-smoke.yaml
+# Remove this override when metal2 rejoins and has room for Plex.
+replicas:
+  - name: plex
+    count: 0

@@ -84,10 +84,10 @@ make wake HOSTS=metal0,metal1 WAKE_FROM=metal3
 ```
 
 This only starts a node that is powered off. The hardware watchdog (`iTCO_wdt`,
-loaded by `freshlab-watchdog-module.service`) resets a node only when systemd
-itself stops responding. On 2026-12-27 metal1 and metal2 froze without that:
-metal2 answered ping but no TCP port, metal1 answered nothing, and neither reset
-in over an hour. Such a node needs its power button held.
+loaded by `freshlab-watchdog-module.service`) depends on systemd missing a
+watchdog keepalive to trigger a reset. On 2026-12-27 metal2 answered ping but
+no TCP port, metal1 answered nothing, and neither reset in over an hour.
+When the watchdog does not recover an unreachable node, power-cycle it locally.
 
 ## Recover the API after losing two voters
 
@@ -97,8 +97,8 @@ lost voters cannot be restarted, make the survivor a one-member etcd:
 
 1. Check from the survivor that the other two do not answer
    (`ping`, port 2380) and that its own etcd logs `quorum is not active`.
-   Prefer the survivor that was the etcd leader; it holds every committed
-   write.
+   Confirm the survivor's last known term and commit index against the
+   available evidence before using its local etcd state.
 2. Stop k3s and copy the whole `/var/lib/rancher/k3s/server/db` to a dated
    folder beside it. Keep the newest snapshot in `db/snapshots` as well.
 3. k3s refuses `--cluster-reset` while `server:` is set, so set that line in
@@ -128,8 +128,8 @@ sudo systemctl start k3s
 
 k3s joins through `server:` as a new etcd member. Rejoin one node at a time and
 wait for Ready and `readyz` passing before the next. Two members tolerate no
-failure: the API stops if either one does. Delete the moved folder after the
-node has run a day.
+failure: the API stops if either one does. Retain the moved folder until the
+node has run for a day and a new snapshot has been verified.
 
 ## Upgrade k3s
 
