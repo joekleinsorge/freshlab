@@ -1278,15 +1278,20 @@ and regenerates GRUB.
   so it would not restore them before the Git change merged. Plex and Tautulli
   use app-local Kustomize replica overrides; their workload definitions and
   storage stay unchanged.
-- Next bounded action: power-cycle metal2 by hand, then rejoin it as in
-  [Rejoin a removed voter](../../metal/README.md#rejoin-a-removed-voter) and
-  read its previous-boot journal for the freeze. Restore normal replica counts
-  in Git once the cluster has room, removing the Plex and Tautulli overrides.
-  metal1 stays out to keep
-  everything off its NVMe (ADR 0001); no volume needs it. A returning node's
-  k3s fails as a removed member until it rejoins, so it runs no pods.
-- Remaining risk: the API now depends on metal3 alone. Two voters would not
-  help, since either freezing stops the API. Freshlab has frozen two voters
+- At 18:22 both hosts booted. Neither previous-boot kernel journal captured
+  an error during the final ten minutes before logs stopped; the physical
+  freeze trigger remains unknown. After verifying the 18:17 compressed etcd
+  snapshot and the surviving member, metal2 rejoined with its old database
+  moved aside. Both nodes became Ready and served `readyz`, including through
+  the VIP. The live etcd member list showed metal2 and metal3 as voters and
+  no metal1. metal1 did not renew its lease and its runtime listed zero
+  running containers. Leave it out to keep workloads off its NVMe (ADR 0001).
+- Next bounded action: restore the Argo CD application controller after this
+  change merges. Restore the paused workloads in batches once scheduling,
+  storage placement and headroom have been checked, removing the Plex and
+  Tautulli overrides when restoring their normal replica counts.
+- Remaining risk: two voters restore capacity but tolerate no failure.
+  Either voter freezing stops the API. Freshlab has frozen two voters
   together twice in 15 days.
 - Rollback: none is needed for the data. Stop k3s on metal3 and restore
   `db.pre-reset-20261227T141724Z` only if the reset itself proves damaged;
