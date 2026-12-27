@@ -39,7 +39,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: rollout-portal
-          image: ghcr.io/joekleinsorge/rollout-portal:0.3.0@sha256:85885ee6d006b5f196b0e3e52a5f011d10b5d953b537d34b37e7d6241078229f
+          image: ghcr.io/joekleinsorge/rollout-portal:0.3.1@sha256:1ce715bee7987f83b6e857b8ef9932c32766f4586cfccbaed11d1b2ddc962fcb
           imagePullPolicy: IfNotPresent
           args:
             - -config=/etc/rollout-portal/config.json

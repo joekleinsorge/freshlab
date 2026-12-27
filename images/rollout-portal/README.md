@@ -45,15 +45,16 @@ environments show the next canary's steps.
 ## Live traffic
 
 The header's picker lists every app in `config.json` and keeps the choice in
-the URL as `?app=`. While a canary runs, and for 10 minutes after it ends or
-is stopped, a full-width **Live traffic** band sits under the line:
+the URL as `?app=`. While a canary runs, and for 10 minutes after it is
+promoted or stopped, a full-width **Live traffic** band sits under the line:
 
 - a route map from the gateway to the stable and canary versions, with one
   white dot for every two requests, a red dot and a cross at the end for each
   failed one, and per side the version, share of requests, set weight, req/s,
   success and p95;
 - the canary's share of requests over time against the weight the rollout
-  set, with each health check marked;
+  set, with each health check marked; from the promotion (the Rollout's
+  `Completed` condition) the new version holds 100%;
 - the gateway's most recent requests (time, method, path, status, duration,
   the version that answered).
 
