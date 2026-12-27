@@ -23,6 +23,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -37,6 +38,10 @@ PROMETHEUS = ('/api/v1/namespaces/kube-prometheus-stack/services/'
               'kube-prometheus-stack-prometheus:9090/proxy/api/v1/query')
 DEFAULT_RATE_KIB = 10000
 MIN_RATE_KIB = 2500
+STOP_LIMIT = 5
+QUIET_READINGS = 20
+QUIET_SECONDS = 600
+CHECKPOINT = 'freshlab.kleinsorge.dev/media-copy-watch'
 
 # Runs in the Job. The listing comes first: check compares the target with it,
 # and the source is mounted read-only, so it stays true. PID 1 forwards SIGTERM
@@ -196,8 +201,7 @@ def apply_configmap(rate_kib):
     kubectl(['apply', '-f', '-'], data=json.dumps(manifest))
 
 
-def job_state(name):
-    job = kjson('-n', NAMESPACE, 'get', 'job', name)
+def job_phase(job):
     status = job.get('status', {})
     for condition in status.get('conditions', []):
         if condition['type'] in ('Complete', 'SuccessCriteriaMet') and condition['status'] == 'True':
@@ -207,9 +211,15 @@ def job_state(name):
     return 'suspended' if job['spec'].get('suspend') else 'running'
 
 
-def set_suspend(name, value):
-    kubectl(['-n', NAMESPACE, 'patch', 'job', name, '--type', 'merge',
-             '-p', json.dumps({'spec': {'suspend': value}})])
+def job_state(name):
+    return job_phase(kjson('-n', NAMESPACE, 'get', 'job', name))
+
+
+def set_suspend(name, value, checkpoint=None):
+    patch = {'spec': {'suspend': value}}
+    if checkpoint is not None:
+        patch['metadata'] = {'annotations': {CHECKPOINT: json.dumps(checkpoint)}}
+    kubectl(['-n', NAMESPACE, 'patch', 'job', name, '--type', 'merge', '-p', json.dumps(patch)])
 
 
 def job_logs(name):
@@ -319,16 +329,17 @@ class Watch:
     readings running, or any in two readings running on a node that logged
     none in the hour before the copy; the NVMe is over 85% busy for four
     readings; or a drive reaches 72 C. Four readings with a value missing also
-    stop it. Resume after 20 quiet readings, halving the rate from the second
-    stop on. Give up, leaving the Job suspended, after the fifth stop, when the
-    target volume is not healthy, or after the time limit.
+    stop it. Resume after 20 quiet readings over at least ten minutes, halving
+    the rate from the second stop on. Give up, leaving the Job suspended,
+    after the fifth stop, when the target volume is not healthy, or after the
+    time limit.
     """
 
-    def __init__(self, args):
+    def __init__(self, args, checkpoint, started):
         self.job = JOBS['copy']
-        self.rate = args.rate_kib
-        self.log = open(args.log, 'a') if args.log else None
-        self.deadline = time.monotonic() + args.hours * 3600
+        self.checkpoint = checkpoint
+        self.log = Path(args.log) if args.log else None
+        self.deadline = started + args.hours * 3600
         nodes = kjson('get', 'nodes', '-l', 'node-role.kubernetes.io/etcd=true')['items']
         self.voters = [n['metadata']['name'] for n in nodes]
         self.by_ip = {a['address']: n['metadata']['name'] for n in nodes
@@ -336,10 +347,42 @@ class Watch:
         self.target_volume = self.volume(args.target)
         self.copy_nodes = sorted(self.replica_nodes(self.volume(args.source)) |
                                  self.replica_nodes(self.target_volume))
-        before = self.prom('max_over_time(freshlab_etcd_slow_wal_fsync_events[1h])')
-        self.quiet_nodes = {n for n in self.copy_nodes if before.get(n) == 0}
+        if self.checkpoint is None:
+            before = self.prom('max_over_time(freshlab_etcd_slow_wal_fsync_events[1h])')
+            self.checkpoint = {'rate': args.rate_kib, 'stops': 0, 'reduce': False,
+                               'quiet_nodes': [n for n in self.copy_nodes if before.get(n) == 0]}
         self.runs = collections.Counter()
-        self.stops, self.quiet, self.suspended = 0, 0, False
+        self.reset_quiet()
+        self.suspended = True
+
+    def reset_quiet(self):
+        self.quiet = 0
+        self.quiet_since = None
+
+    def suspend_for_health(self, reason):
+        stops = self.checkpoint['stops'] + 1
+        checkpoint = {**self.checkpoint, 'stops': stops, 'reduce': stops >= 2}
+        set_suspend(self.job, True, checkpoint)
+        self.checkpoint, self.suspended = checkpoint, True
+        self.write(f'SUSPENDED ({stops}): {reason}')
+
+    def resume_if_quiet(self, reading_at, fresh=False):
+        if self.checkpoint['stops'] >= STOP_LIMIT:
+            return
+        if self.quiet_since is None:
+            self.quiet_since = reading_at
+        self.quiet += 1
+        if not fresh and (self.quiet < QUIET_READINGS or reading_at - self.quiet_since < QUIET_SECONDS):
+            return
+        rate = self.checkpoint['rate']
+        if self.checkpoint['reduce']:
+            rate = max(MIN_RATE_KIB, rate // 2)
+            apply_configmap(rate)
+        checkpoint = {**self.checkpoint, 'rate': rate, 'reduce': False}
+        set_suspend(self.job, False, checkpoint)
+        self.checkpoint, self.suspended = checkpoint, False
+        self.reset_quiet()
+        self.write(f'{"STARTED" if fresh else "RESUMED"} at {rate} KiB/s')
 
     def volume(self, claim):
         return kjson('-n', NAMESPACE, 'get', 'pvc', claim)['spec']['volumeName']
@@ -369,8 +412,8 @@ class Watch:
         line = f'{now()} {line}'
         print(line, flush=True)
         if self.log:
-            self.log.write(line + '\n')
-            self.log.flush()
+            with self.log.open('a') as log:
+                print(line, file=log)
 
     def counted(self, key, hit, needed):
         self.runs[key] = self.runs[key] + 1 if hit else 0
@@ -386,8 +429,8 @@ class Watch:
         temp = self.prom('max by (instance) (smartctl_device_temperature{temperature_type="current"})')
         robustness = kjson('-n', 'longhorn', 'get', 'volumes.longhorn.io',
                            self.target_volume)['status'].get('robustness')
-        self.write(f'rate={self.rate}KiB/s stops={self.stops} suspended={self.suspended} '
-                   f'target={robustness} ' + ' '.join(
+        self.write(f'rate={self.checkpoint["rate"]}KiB/s stops={self.checkpoint["stops"]} '
+                   f'suspended={self.suspended} target={robustness} ' + ' '.join(
                        f'{n}:ready={ready.get(n)},fsync={fsync.get(n)},busy={busy.get(n)},'
                        f'temp={temp.get(n)}' for n in self.voters))
         if robustness != 'healthy':
@@ -402,7 +445,7 @@ class Watch:
                 reasons.append(f'{n} logged {f:.0f} slow WAL fsyncs')
             if self.counted(('fsync', n), f >= 5, 3):
                 reasons.append(f'{n} slow WAL fsyncs 5 or more for three readings')
-            if n in self.quiet_nodes and self.counted(('first', n), f > 0, 2):
+            if n in self.checkpoint['quiet_nodes'] and self.counted(('first', n), f > 0, 2):
                 reasons.append(f'{n} slow WAL fsyncs for two readings')
             if self.counted(('busy', n), b > 0.85, 4):
                 reasons.append(f'{n} NVMe over 85% busy for two minutes')
@@ -410,55 +453,93 @@ class Watch:
                 reasons.append(f'{n} drive at {t:.0f} C')
         return '; '.join(reasons), False
 
-    def run(self):
+    def run(self, fresh):
         self.write(f'watching {self.job}: voters {self.voters}, copy nodes {self.copy_nodes}, '
-                   f'quiet before the copy {sorted(self.quiet_nodes)}')
+                   f'quiet before the copy {self.checkpoint["quiet_nodes"]}, stops={self.checkpoint["stops"]}')
         while True:
             state = job_state(self.job)
             if state in ('succeeded', 'failed'):
+                self.suspended = True
                 self.write(f'job {state}')
                 return 0 if state == 'succeeded' else 3
-            if time.monotonic() > self.deadline:
-                set_suspend(self.job, True)
+            if time.time() > self.deadline:
                 self.write('time limit reached; job left suspended')
                 return 5
+            if self.checkpoint['stops'] >= STOP_LIMIT:
+                self.write('fifth stop; job left suspended')
+                return 2
             reason, fatal = self.reason()
             if reason:
-                self.quiet = 0
+                self.reset_quiet()
                 if not self.suspended:
-                    set_suspend(self.job, True)
-                    self.suspended = True
-                    self.stops += 1
-                    self.write(f'SUSPENDED ({self.stops}): {reason}')
+                    self.suspend_for_health(reason)
                 if fatal:
                     self.write('target volume degraded; job left suspended')
                     return 4
-                if self.stops >= 5:
-                    self.write('fifth stop; job left suspended')
-                    return 2
             elif self.suspended:
-                self.quiet += 1
-                if self.quiet >= 20:
-                    if self.stops >= 2:
-                        self.rate = max(MIN_RATE_KIB, self.rate // 2)
-                        apply_configmap(self.rate)
-                    set_suspend(self.job, False)
-                    self.suspended, self.quiet = False, 0
-                    self.write(f'RESUMED at {self.rate} KiB/s')
+                self.resume_if_quiet(time.monotonic(), fresh=fresh)
+            fresh = False
             time.sleep(30)
 
 
+def existing_checkpoint(job, args):
+    claims = {v['name']: v['persistentVolumeClaim']['claimName']
+              for v in job['spec']['template']['spec']['volumes'] if 'persistentVolumeClaim' in v}
+    if claims != {'source': args.source, 'target': args.target}:
+        raise SystemExit('existing copy Job does not use the requested claims')
+    saved = job['metadata'].get('annotations', {}).get(CHECKPOINT)
+    if saved is not None:
+        if args.recover_stops is not None:
+            raise SystemExit('the existing copy Job already has a checkpoint')
+        return json.loads(saved)
+    if job_phase(job) != 'suspended' or args.recover_stops is None:
+        raise SystemExit('a legacy Job must be suspended and recovered with its recorded stop count')
+    rate = int(kjson('-n', NAMESPACE, 'get', 'configmap', CONFIGMAP)['data']['bwlimit-kib'])
+    return {'rate': rate, 'stops': args.recover_stops, 'reduce': args.recover_stops >= 2,
+            'quiet_nodes': args.recover_quiet_node}
+
+
 def cmd_copy(args):
-    if frigate_claim() != args.target:
-        raise SystemExit(f'Frigate records to {frigate_claim()}, not {args.target}')
-    apply_configmap(args.rate_kib)
-    if not kubectl(['-n', NAMESPACE, 'get', 'job', JOBS['copy'], '--ignore-not-found']):
+    claim = frigate_claim()
+    if claim != args.target or args.source == args.target:
+        raise SystemExit(f'Frigate records to {claim}; copy requires that target and a different source')
+    name = JOBS['copy']
+    raw = kubectl(['-n', NAMESPACE, 'get', 'job', name, '--ignore-not-found', '-o', 'json'])
+    if args.recover_quiet_node and args.recover_stops is None:
+        raise SystemExit('--recover-quiet-node requires --recover-stops')
+    if raw:
+        job = json.loads(raw)
+        phase = job_phase(job)
+        if phase in ('succeeded', 'failed'):
+            print(f'job {phase}')
+            return 0 if phase == 'succeeded' else 3
+        checkpoint = existing_checkpoint(job, args)
+        # A replacement watcher cannot know what happened between readings.
+        set_suspend(name, True, checkpoint)
+        started = datetime.datetime.fromisoformat(job['metadata']['creationTimestamp']).timestamp()
+    else:
+        if args.recover_stops is not None:
+            raise SystemExit('no suspended legacy Job to recover')
+        checkpoint, started = None, time.time()
+    watch = Watch(args, checkpoint, started)
+    apply_configmap(watch.checkpoint['rate'])
+    if not raw:
         manifest = job_manifest('copy', args.source, args.target, args.retain_days)
         manifest['spec']['suspend'] = True
-        kubectl(['apply', '-f', '-'], data=json.dumps(manifest))
-    watch = Watch(args)
-    set_suspend(JOBS['copy'], False)
-    raise SystemExit(watch.run())
+        manifest['metadata']['annotations'] = {CHECKPOINT: json.dumps(watch.checkpoint)}
+        kubectl(['create', '-f', '-'], data=json.dumps(manifest))
+
+    def interrupted(signum, _frame):
+        raise SystemExit(128 + signum)
+
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, interrupted)
+    try:
+        return watch.run(fresh=not raw)
+    finally:
+        if job_state(name) == 'running':
+            set_suspend(name, True)
+            watch.write('watch ended; job left suspended')
 
 
 def compare(source, target, db):
@@ -532,6 +613,10 @@ def main():
             p.add_argument('--target', required=True, help='the claim Frigate records to')
             p.add_argument('--hours', type=float, default=8, help='time limit (default: %(default)s)')
             p.add_argument('--log', help='append every reading to this file')
+            p.add_argument('--recover-stops', type=int, choices=range(STOP_LIMIT + 1),
+                           help='recorded stop count, only for a suspended Job without a checkpoint')
+            p.add_argument('--recover-quiet-node', action='append', default=[],
+                           help='node logged as quiet before the copy; repeat for legacy recovery')
         if name == 'check':
             p.add_argument('--remove-expired-copies', action='store_true',
                            help='delete copies Frigate no longer lists, and partial files')

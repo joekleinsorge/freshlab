@@ -169,11 +169,11 @@ rebuild of its copy onto metal1 brought back the stall (NODE-008).
   and copy the old claim's media in with a throttled rsync, as on 2026-12-27:
 
   ```sh
-  scripts/copy-frigate-media.py inventory --source <old claim>
-  scripts/copy-frigate-media.py copy --source <old claim> --target <new claim> --log copy.log
-  scripts/copy-frigate-media.py check
-  scripts/copy-frigate-media.py check --remove-expired-copies
-  kubectl -n frigate delete job/frigate-media-copy configmap/frigate-media-copy
+  scripts/copy-frigate-media.py --context freshlab inventory --source <old claim>
+  scripts/copy-frigate-media.py --context freshlab copy --source <old claim> --target <new claim> --log copy.log
+  scripts/copy-frigate-media.py --context freshlab check
+  scripts/copy-frigate-media.py --context freshlab check --remove-expired-copies
+  kubectl --context freshlab -n frigate delete job/frigate-media-copy configmap/frigate-media-copy
   ```
 
   The copy Job runs on Frigate's node at 10,000 KiB/s. It mounts the old
@@ -185,6 +185,11 @@ rebuild of its copy onto metal1 brought back the stall (NODE-008).
   above that node's normal rate, its NVMe stays over 85% busy for two
   minutes, or the drive reaches 72 °C. It resumes after ten quiet minutes,
   halves the rate from the second stop on, and gives up after the fifth.
+  Run only one watcher. If it exits, rerun the same copy command rather than
+  unsuspending the Job by hand. The Job keeps its stop count and rate; the
+  new watcher keeps it suspended for a full quiet interval. If an older Job
+  has no checkpoint, confirm it is suspended and use `--recover-stops` and
+  `--recover-quiet-node` with the stop count and quiet nodes from its log.
   `check` compares the new claim with the old claim's listing and with
   Frigate's database, and fails if a file Frigate lists is missing or
   differs. Frigate's cleanup deletes recordings by database row, so a file it
