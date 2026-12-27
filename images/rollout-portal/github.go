@@ -20,11 +20,12 @@ type GitHub struct {
 	webBase string // https://github.com
 	client  *http.Client
 	changes *memo[[]CommitView]
+	diffs   *memo[DiffStat]
 }
 
 func NewGitHub(base, webBase string) *GitHub {
 	return &GitHub{base: strings.TrimRight(base, "/"), webBase: strings.TrimRight(webBase, "/"),
-		client: &http.Client{Timeout: 10 * time.Second}, changes: newMemo[[]CommitView](time.Minute)}
+		client: &http.Client{Timeout: 10 * time.Second}, changes: newMemo[[]CommitView](time.Minute), diffs: newMemo[DiffStat](time.Minute)}
 }
 
 func (g *GitHub) CompareURL(repo, base, head string) string {
@@ -39,11 +40,18 @@ func (g *GitHub) Changes(ctx context.Context, repo, path, base, head string) ([]
 	})
 }
 
+type ghFile struct {
+	Filename  string `json:"filename"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+}
+
 type ghCompare struct {
 	Status  string `json:"status"`
 	Commits []struct {
 		SHA string `json:"sha"`
 	} `json:"commits"`
+	Files []ghFile `json:"files"`
 }
 
 type ghCommit struct {
@@ -57,9 +65,44 @@ type ghCommit struct {
 	} `json:"commit"`
 }
 
+const ghPage = 100
+
+// maxPages bounds a walk through paged answers; 30 pages is 3,000 commits,
+// far past any range between two releases of one app.
+const maxPages = 30
+
+// compare reads every page of a comparison. The compare API returns at most
+// 100 commits per page, so a longer range needs the pages that follow.
+func (g *GitHub) compare(ctx context.Context, repo, base, head string) (ghCompare, error) {
+	var all ghCompare
+	seen := map[string]bool{}
+	for page := 1; page <= maxPages; page++ {
+		var cmp ghCompare
+		path := fmt.Sprintf("/repos/%s/compare/%s...%s?per_page=%d&page=%d", repo, url.PathEscape(base), url.PathEscape(head), ghPage, page)
+		if err := g.get(ctx, path, &cmp); err != nil {
+			return ghCompare{}, err
+		}
+		all.Status = cmp.Status
+		if cmp.Status == "identical" || cmp.Status == "behind" {
+			return ghCompare{Status: cmp.Status}, nil
+		}
+		all.Commits = append(all.Commits, cmp.Commits...)
+		for _, f := range cmp.Files {
+			if !seen[f.Filename] {
+				seen[f.Filename] = true
+				all.Files = append(all.Files, f)
+			}
+		}
+		if len(cmp.Commits) < ghPage {
+			break
+		}
+	}
+	return all, nil
+}
+
 func (g *GitHub) fetchChanges(ctx context.Context, repo, path, base, head string) ([]CommitView, error) {
-	var cmp ghCompare
-	if err := g.get(ctx, "/repos/"+repo+"/compare/"+url.PathEscape(base)+"..."+url.PathEscape(head)+"?per_page=100", &cmp); err != nil {
+	cmp, err := g.compare(ctx, repo, base, head)
+	if err != nil {
 		return nil, err
 	}
 	if cmp.Status == "identical" || cmp.Status == "behind" {
@@ -69,19 +112,51 @@ func (g *GitHub) fetchChanges(ctx context.Context, repo, path, base, head string
 	for _, c := range cmp.Commits {
 		between[c.SHA] = true
 	}
-	var touching []ghCommit
-	if err := g.get(ctx, "/repos/"+repo+"/commits?per_page=100&sha="+url.QueryEscape(head)+"&path="+url.QueryEscape(path), &touching); err != nil {
-		return nil, err
-	}
+	// Commits touching the path are listed newest first from head, so the walk
+	// can stop once every commit of the range has been passed.
 	out := []CommitView{}
-	for _, c := range touching {
-		if !between[c.SHA] {
-			continue
+	remaining := len(between)
+	for page := 1; page <= maxPages && remaining > 0; page++ {
+		var touching []ghCommit
+		if err := g.get(ctx, fmt.Sprintf("/repos/%s/commits?per_page=%d&page=%d&sha=%s&path=%s", repo, ghPage, page, url.QueryEscape(head), url.QueryEscape(path)), &touching); err != nil {
+			return nil, err
 		}
-		subject, _, _ := strings.Cut(c.Commit.Message, "\n")
-		out = append(out, CommitView{SHA: c.SHA[:min(7, len(c.SHA))], Subject: subject, Date: c.Commit.Author.Date, URL: c.HTMLURL})
+		for _, c := range touching {
+			if !between[c.SHA] {
+				continue
+			}
+			remaining--
+			subject, _, _ := strings.Cut(c.Commit.Message, "\n")
+			out = append(out, CommitView{SHA: c.SHA[:min(7, len(c.SHA))], Subject: subject, Date: c.Commit.Author.Date, URL: c.HTMLURL})
+		}
+		if len(touching) < ghPage {
+			break
+		}
 	}
 	return out, nil
+}
+
+// DiffStat counts the files, added lines and removed lines under path between
+// base and head.
+type DiffStat struct{ Files, Additions, Deletions int }
+
+func (g *GitHub) Diff(ctx context.Context, repo, path, base, head string) (DiffStat, error) {
+	return g.diffs.get(strings.Join([]string{repo, path, base, head}, "\x00"), func() (DiffStat, error) {
+		cmp, err := g.compare(ctx, repo, base, head)
+		if err != nil {
+			return DiffStat{}, err
+		}
+		var d DiffStat
+		prefix := strings.TrimSuffix(path, "/") + "/"
+		for _, f := range cmp.Files {
+			if path == "" || strings.HasPrefix(f.Filename, prefix) {
+				d.Files++
+				d.Additions += f.Additions
+				d.Deletions += f.Deletions
+			}
+		}
+		return d, nil
+	})
 }
 
 func (g *GitHub) get(ctx context.Context, path string, out any) error {

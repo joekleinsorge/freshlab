@@ -120,9 +120,12 @@ type CommitView struct {
 }
 
 type ChangesView struct {
-	Commits    []CommitView `json:"commits"`
-	CompareURL string       `json:"compareURL,omitempty"`
-	Error      *ErrorView   `json:"error,omitempty"`
+	Commits []CommitView `json:"commits"`
+	// Releases is set instead of Commits' entries when the builds carry
+	// changelogs; it lists each release between the two builds, newest first.
+	Releases   []ReleaseView `json:"releases,omitempty"`
+	CompareURL string        `json:"compareURL,omitempty"`
+	Error      *ErrorView    `json:"error,omitempty"`
 }
 
 type PromoteView struct {

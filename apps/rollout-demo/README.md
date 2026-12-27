@@ -77,6 +77,14 @@ Promotion updates and prod does not change. Kargo offers **Promote to
 downstream** only on a Stage with more than one downstream Stage, so dev's menu
 has no way to reach prod.
 
+**Release with a changelog.** From a clean `main`, `NOTE="one line" scripts/release-image rollout-demo X [--push]`
+writes the version's section to `images/rollout-demo/CHANGELOG.md`, commits it,
+tags `rollout-demo/vX` and builds the image with that section in the
+`dev.kleinsorge.changelog` label (`cliff.toml` decides the groups). Push `main`
+and the tag, then sign the image as below. The portal's What changed then lists
+the release instead of raw commits; images built without the label keep the
+commit list.
+
 **Local publish.** With Actions unavailable, build on a Mac. Push the commit
 first: the portal's What changed list compares each image's revision label on
 GitHub. Kargo treats a tag as immutable Freight, so check the tag is free

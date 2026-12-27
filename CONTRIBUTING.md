@@ -11,7 +11,7 @@ nix develop        # or `direnv allow` once
 make git-hooks     # install pre-commit hooks
 ```
 
-The shell provides Ansible, Helm, kubectl, Kustomize, SOPS, age, kubeconform,
+The shell provides Ansible, git-cliff, Helm, kubectl, Kustomize, SOPS, age, kubeconform,
 and the linters. It points `KUBECONFIG` at `metal/kubeconfig.yaml` and
 `SOPS_AGE_KEY_FILE` at `key.txt`, both gitignored. See
 [docs/development.md](docs/development.md).

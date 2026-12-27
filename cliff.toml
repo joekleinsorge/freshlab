@@ -1,0 +1,37 @@
+# One changelog configuration for every image under images/<app>.
+# scripts/release-image runs git-cliff with --include-path images/<app>/** and
+# a tag pattern, so each app's section lists only commits that touched its
+# folder since its previous <app>/v<version> tag.
+#
+# Layout: "### New" and "### Fixed" list one commit per line; dependency
+# bumps collapse into one "### Maintenance" line. The portal's parser in
+# images/rollout-portal/changelog.go reads exactly this layout.
+
+[changelog]
+body = """
+## {{ version | split(pat="/v") | last }} - {{ timestamp | date(format="%Y-%m-%d") }}
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | split(pat="-->") | last }}
+{% if group is ending_with("Maintenance") -%}
+{% set n = commits | length -%}
+- {{ commits | first | get(key="message") | upper_first }}{% if n > 1 %}, and {{ n - 1 }} more update{% if n > 2 %}s{% endif %}{% endif %}
+{% else -%}
+{% for commit in commits -%}
+- {{ commit.message | upper_first }}
+{% endfor -%}
+{% endif -%}
+{% endfor %}
+"""
+trim = true
+
+[git]
+conventional_commits = true
+filter_unconventional = true
+sort_commits = "newest"
+tag_pattern = "[a-z0-9-]+/v[0-9]+\\.[0-9]+\\.[0-9]+"
+commit_parsers = [
+  { message = "^(chore|fix|build)\\(deps[^)]*\\)", group = "<!-- 2 -->Maintenance" },
+  { message = "^feat", group = "<!-- 0 -->New" },
+  { message = "^fix", group = "<!-- 1 -->Fixed" },
+  { message = ".*", skip = true },
+]

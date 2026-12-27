@@ -392,9 +392,11 @@ func (d *envData) stableHash() string {
 	return d.ro.Status.StableRS
 }
 
-// changes says what changed in the app's source between two builds. When the
-// builds carry no commit, or GitHub does not answer, it says so and links to
-// the comparison instead.
+// changes says what changed in the app between two builds. When the newer
+// build and every release before it carry a changelog label, it lists those
+// releases; otherwise it lists the commits that touched the app's folder.
+// When the builds carry no commit, or GitHub does not answer, it says so and
+// links to the comparison instead.
 func (s *Server) changes(ctx context.Context, app *AppConfig, base, head ImageInfo) *ChangesView {
 	if app.Repo == "" {
 		return nil
@@ -403,6 +405,10 @@ func (s *Server) changes(ctx context.Context, app *AppConfig, base, head ImageIn
 		return &ChangesView{Commits: []CommitView{}, Error: &ErrorView{Headline: "These builds do not say which commit they came from."}}
 	}
 	cv := &ChangesView{Commits: []CommitView{}, CompareURL: s.gh.CompareURL(app.Repo, base.Revision, head.Revision)}
+	if rels := s.releases(ctx, app, base, head); rels != nil {
+		cv.Releases = rels
+		return cv
+	}
 	commits, err := s.gh.Changes(ctx, app.Repo, app.SourcePath, base.Revision, head.Revision)
 	if err != nil {
 		cv.Error = &ErrorView{Headline: "The list of changes could not be loaded.", Detail: err.Error()}
@@ -410,6 +416,61 @@ func (s *Server) changes(ctx context.Context, app *AppConfig, base, head ImageIn
 	}
 	cv.Commits = commits
 	return cv
+}
+
+// releases lists every release after base's version up to head's, newest
+// first, from the changelog labels on their images. It returns nil, so the
+// caller falls back to commits, unless head and each release between carry a
+// changelog: a gap would hide changes.
+func (s *Server) releases(ctx context.Context, app *AppConfig, base, head ImageInfo) []ReleaseView {
+	if head.Changelog == "" || s.reg == nil || app.Image == "" {
+		return nil
+	}
+	repo := strings.TrimPrefix(app.Image, "ghcr.io/")
+	tags, err := s.reg.Tags(ctx, repo)
+	if err != nil {
+		return nil
+	}
+	var versions []string
+	for _, t := range tags {
+		afterBase, ok1 := semverLess(base.Version, t)
+		upToHead, ok2 := semverLess(t, head.Version)
+		if ok1 && ok2 && afterBase && (upToHead || t == head.Version) {
+			versions = append(versions, t)
+		}
+	}
+	if len(versions) == 0 {
+		return nil
+	}
+	slices.SortFunc(versions, func(a, b string) int {
+		if l, _ := semverLess(a, b); l {
+			return -1
+		}
+		return 1
+	})
+	var out []ReleaseView
+	prevRev := base.Revision
+	for _, v := range versions {
+		info := head
+		if v != head.Version {
+			if info, err = s.reg.Info(ctx, repo, v); err != nil {
+				return nil
+			}
+		}
+		rel, ok := parseChangelog(info.Changelog)
+		if !ok || info.Revision == "" {
+			return nil
+		}
+		rel.Note = info.Note
+		rel.DiffURL = s.gh.CompareURL(app.Repo, prevRev, info.Revision)
+		if d, err := s.gh.Diff(ctx, app.Repo, app.SourcePath, prevRev, info.Revision); err == nil {
+			rel.FilesChanged, rel.Additions, rel.Deletions = d.Files, d.Additions, d.Deletions
+		}
+		prevRev = info.Revision
+		out = append(out, rel)
+	}
+	slices.Reverse(out)
+	return out
 }
 
 func (s *Server) collectRollout(ctx context.Context, app *AppConfig, d *envData) {

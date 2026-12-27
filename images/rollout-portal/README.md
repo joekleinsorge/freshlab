@@ -12,7 +12,13 @@ Where a version runs comes from the live Rollouts. What changed is the list of
 commits touching the app's `sourcePath` between the two environments' builds:
 each image's `org.opencontainers.image.revision` label (read once per digest
 from the public registry) and GitHub's public compare and commits API, both
-cached. When GitHub does not answer, the page says so and links to the
+cached. When the newer build and every release between carry a
+`dev.kleinsorge.changelog` label (written by `scripts/release-image`), What
+changed lists each release instead, from the registry's tags: version, date, the
+`dev.kleinsorge.<app>.note` headline, grouped entries, and the files changed in
+`sourcePath` with a link to the diff. Images without the label keep the commit
+list; both read every page of GitHub's compare, so long ranges are complete.
+When GitHub does not answer, the page says so and links to the
 comparison. The deploy pipeline (Kargo) stays behind the page: it supplies the
 build behind a version and carries out Promote, Roll back and Retry the deploy,
 but none of its words appear.

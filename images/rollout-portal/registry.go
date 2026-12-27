@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 	"sync"
 	"time"
@@ -21,8 +22,14 @@ type Registry struct {
 	client *http.Client
 	info   *memo[ImageInfo]
 
-	mu     sync.Mutex
-	tokens map[string]registryToken
+	mu       sync.Mutex
+	tokens   map[string]registryToken
+	tagCache map[string]tagList
+}
+
+type tagList struct {
+	tags    []string
+	expires time.Time
 }
 
 type registryToken struct {
@@ -31,19 +38,46 @@ type registryToken struct {
 }
 
 type ImageInfo struct {
-	Version  string // org.opencontainers.image.version
-	Revision string // org.opencontainers.image.revision
+	Version   string // org.opencontainers.image.version
+	Revision  string // org.opencontainers.image.revision
+	Note      string // dev.kleinsorge.<app>.note: the release's one-line headline
+	Changelog string // dev.kleinsorge.changelog: the release's section of the app's CHANGELOG.md
 }
 
 func NewRegistry(base string) *Registry {
 	return &Registry{base: strings.TrimRight(base, "/"), client: &http.Client{Timeout: 10 * time.Second},
-		info: newMemo[ImageInfo](time.Minute), tokens: map[string]registryToken{}}
+		info: newMemo[ImageInfo](time.Minute), tagCache: map[string]tagList{}, tokens: map[string]registryToken{}}
 }
 
 // Info returns the labels of the image at repo (such as
 // "joekleinsorge/rollout-demo") with the given digest, once per digest.
 func (r *Registry) Info(ctx context.Context, repo, digest string) (ImageInfo, error) {
 	return r.info.get(repo+"@"+digest, func() (ImageInfo, error) { return r.fetchInfo(ctx, repo, digest) })
+}
+
+// Tags lists the tags of repo, cached for a minute so a newly published
+// release appears without a restart.
+func (r *Registry) Tags(ctx context.Context, repo string) ([]string, error) {
+	r.mu.Lock()
+	c, ok := r.tagCache[repo]
+	r.mu.Unlock()
+	if ok && time.Now().Before(c.expires) {
+		return c.tags, nil
+	}
+	token, err := r.token(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	var out struct {
+		Tags []string `json:"tags"`
+	}
+	if err := r.getJSON(ctx, r.base+"/v2/"+repo+"/tags/list?n=1000", token, "", &out); err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	r.tagCache[repo] = tagList{out.Tags, time.Now().Add(time.Minute)}
+	r.mu.Unlock()
+	return out.Tags, nil
 }
 
 func (r *Registry) token(ctx context.Context, repo string) (string, error) {
@@ -156,8 +190,11 @@ func (r *Registry) fetchInfo(ctx context.Context, repo, digest string) (ImageInf
 	if err := r.getJSON(ctx, r.base+"/v2/"+repo+"/blobs/"+m.Config.Digest, token, "", &cfg); err != nil {
 		return ImageInfo{}, err
 	}
+	labels := cfg.Config.Labels
 	return ImageInfo{
-		Version:  cfg.Config.Labels["org.opencontainers.image.version"],
-		Revision: cfg.Config.Labels["org.opencontainers.image.revision"],
+		Version:   labels["org.opencontainers.image.version"],
+		Revision:  labels["org.opencontainers.image.revision"],
+		Note:      labels["dev.kleinsorge."+path.Base(repo)+".note"],
+		Changelog: labels["dev.kleinsorge.changelog"],
 	}, nil
 }
