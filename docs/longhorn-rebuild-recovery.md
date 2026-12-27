@@ -169,10 +169,10 @@ rebuild of its copy onto metal1 brought back the stall (NODE-008).
   and copy the old claim's media in with a throttled rsync, as on 2026-12-27:
 
   ```sh
-  scripts/copy-frigate-media.py --context freshlab inventory --source <old claim>
+  scripts/copy-frigate-media.py --context freshlab inventory --source <old claim> --out listing.tsv
   scripts/copy-frigate-media.py --context freshlab copy --source <old claim> --target <new claim> --log copy.log
-  scripts/copy-frigate-media.py --context freshlab check
-  scripts/copy-frigate-media.py --context freshlab check --remove-expired-copies
+  scripts/copy-frigate-media.py --context freshlab check [--listing listing.tsv]
+  scripts/copy-frigate-media.py --context freshlab check [--listing listing.tsv] --remove-expired-copies
   kubectl --context freshlab -n frigate delete job/frigate-media-copy configmap/frigate-media-copy
   ```
 
@@ -203,7 +203,20 @@ rebuild of its copy onto metal1 brought back the stall (NODE-008).
   on the new claim for good;
   `--remove-expired-copies` deletes those copies and any file rsync left
   unfinished. `check` reads the old claim's listing from the copy Job's log,
-  so delete the Job only after the last check.
+  so delete the Job only after the last check. A suspended Job has no pod and
+  so no log: for a copy that ends suspended, pass the inventory's listing
+  with `--listing`.
+
+  On 2026-12-27 the copy stopped four times in 90 minutes, at 10,000, 5,000
+  and 2,500 KiB/s, each time on slow WAL fsyncs on metal2; at the second stop
+  metal2 was NotReady for about three minutes. metal2's drive had slowed since
+  2026-12-24, its median write rising from 4-5 ms to 7-14 ms, and its etcd
+  also logged slow fsyncs with no copy running: from about 23:00 to 04:00 UTC
+  most days, and around 02:50, 08:50, 14:50 and 20:50 UTC, when backups run.
+  It stayed quiet from 09:00 to 13:00 UTC. The copy was ended there, with
+  every clip and 10.6 GiB of recordings copied. The other 36 GiB of
+  recordings from before the switch, which Frigate keeps for five days at
+  most, were left on the old claim.
 
 - `storageOverProvisioningPercentage` is 120 so the 110 GiB claim fits on
   metal3, which had 56 GiB of scheduling room at 100. On 2026-12-27 the

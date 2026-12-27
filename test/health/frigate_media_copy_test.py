@@ -8,6 +8,7 @@ left unfinished. Paths, sizes and times are from the 2026-12-27 copy's listing.
 """
 import importlib.util
 from pathlib import Path
+import tempfile
 import unittest
 
 path = Path(__file__).resolve().parents[2] / 'scripts/copy-frigate-media.py'
@@ -82,6 +83,16 @@ class FrigateMediaCopyCheckTest(unittest.TestCase):
         result = module.compare(SOURCE, dict(SOURCE), DATABASE)
         self.assertNotIn(RESTART_FRAME, result['missing'])
         self.assertNotIn(RESTART_FRAME, result['expired'])
+
+    def test_check_reads_the_listing_the_inventory_saved(self):
+        # A suspended copy Job has no pod, so the check after an ended copy
+        # reads the inventory's file; these two lines are from the 2026-12-27 one.
+        with tempfile.TemporaryDirectory() as scratch:
+            saved = Path(scratch) / 'listing.tsv'
+            saved.write_text('clips/front-1798101969.804928-b14m0r-clean.webp\t30838\t1798101973\n'
+                             'recordings/2026-12-26/22/front/03.08.mp4\t3960193\t1798322603\n')
+            self.assertEqual(module.read_listing(saved), {UNSNAPPED: (30838, 1798101973),
+                                                          LISTED: (3960193, 1798322603)})
 
     def test_unfinished_rsync_copy_is_found_beside_its_source(self):
         target = {LISTED: SOURCE[LISTED],

@@ -267,6 +267,15 @@ def listing(text, prefix):
     return files
 
 
+def write_listing(path, files):
+    Path(path).write_text(''.join(f'{p}\t{s}\t{m}\n' for p, (s, m) in sorted(files.items())))
+
+
+def read_listing(path):
+    rows = (line.split('\t') for line in Path(path).read_text().splitlines())
+    return {p: (int(s), int(m)) for p, s, m in rows}
+
+
 def database():
     data = json.loads(frigate_exec(['python3', '-'], data=DB_PY))
     rel = lambda p: p[len('/media/frigate/'):] if p and p.startswith('/media/frigate/') else None
@@ -349,7 +358,7 @@ def cmd_inventory(args):
     }
     print(json.dumps(report, indent=2))
     if args.out:
-        Path(args.out).write_text(''.join(f'{p}\t{s}\t{m}\n' for p, (s, m) in sorted(source.items())))
+        write_listing(args.out, source)
 
 
 class Watch:
@@ -609,7 +618,8 @@ def compare(source, target, db):
 
 
 def cmd_check(args):
-    source = listing(job_logs(JOBS['copy']), 'SRC')
+    # A suspended Job has no pod left, and so no log to read the listing from.
+    source = read_listing(args.listing) if args.listing else listing(job_logs(JOBS['copy']), 'SRC')
     target = listing(frigate_exec(['sh', '-c', TARGET_SH]), 'DST')
     result = compare(source, target, database())
     print(json.dumps(result['report'], indent=2))
@@ -651,6 +661,7 @@ def main():
         if name == 'check':
             p.add_argument('--remove-expired-copies', action='store_true',
                            help='delete copies Frigate no longer lists, and partial files')
+            p.add_argument('--listing', help="the inventory's --out file, for a copy whose Job has no pod left")
             p.add_argument('--out', help='write the report and every listed path to this file')
     ARGS = parser.parse_args()
     default_config = ROOT / 'metal/kubeconfig.yaml'
