@@ -23,3 +23,29 @@ data:
         uid: Loki
         url: http://loki.loki:3100
         access: proxy
+        jsonData:
+          derivedFields:
+            # Log lines carrying trace_id (logfmt or JSON) link to the trace.
+            - name: trace_id
+              datasourceUid: Tempo
+              matcherRegex: '"?trace_?[iI][dD]"?[=:]\s*"?([0-9a-f]{16,32})'
+              url: '$${__value.raw}'
+              urlDisplayLabel: View trace
+      - name: Tempo
+        type: tempo
+        uid: Tempo
+        url: http://tempo.tempo:3200
+        access: proxy
+        jsonData:
+          httpMethod: GET
+          tracesToLogsV2:
+            datasourceUid: Loki
+            filterByTraceID: true
+            filterBySpanID: false
+            spanStartTimeShift: -1m
+            spanEndTimeShift: 1m
+            tags:
+              - key: k8s.namespace.name
+                value: namespace
+              - key: k8s.pod.name
+                value: pod

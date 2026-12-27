@@ -57,6 +57,23 @@ Check that Grafana still shows a dashboard from an application namespace, that
 the datasource sidecar reports a successful reload, and that Dex sign-in returns
 to Grafana.
 
+### Tracing
+
+Apps send OTLP traces to the Alloy DaemonSet through the `alloy` Service in the
+`alloy` namespace: `http://alloy.alloy.svc.cluster.local:4318` (HTTP) or
+`alloy.alloy.svc.cluster.local:4317` (gRPC). Use that address as
+`OTEL_EXPORTER_OTLP_ENDPOINT`. Alloy batches spans and forwards them to Tempo
+(`system/tempo`, single binary, 24-hour retention, `emptyDir` storage with no
+backup, because traces are disposable). Network policies admit OTLP only from
+the `shop` and `shop-dev` namespaces; add another sender's namespace to
+`system/alloy/templates/networkpolicy.yaml`.
+
+Grafana has a Tempo datasource. A trace links to its logs in Loki by `trace_id`,
+and a Loki line containing `trace_id=<hex>` (logfmt or JSON) links back to the
+trace. Istio gateway tracing, Kiali, the OpenTelemetry operator, and Tetragon
+stay removed. To verify after a change, run a pinned `telemetrygen` one-off Job
+against the Alloy Service, find its spans in Grafana, and delete the Job.
+
 ## Operational workflows
 
 The `argo-workflows-ops` application provides cluster-scoped templates:
