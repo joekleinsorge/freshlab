@@ -1,0 +1,264 @@
+{
+ "apiVersion": "argoproj.io/v1alpha1",
+ "kind": "Rollout",
+ "metadata": {
+  "annotations": {
+   "argocd.argoproj.io/tracking-id": "rollout-demo-dev:argoproj.io/Rollout:rollout-demo-dev/rollout-demo",
+   "rollout.argoproj.io/revision": "10"
+  },
+  "creationTimestamp": "2026-12-11T13:11:12Z",
+  "generation": 12,
+  "labels": {
+   "app.kubernetes.io/name": "rollout-demo"
+  },
+  "name": "rollout-demo",
+  "namespace": "rollout-demo-dev",
+  "resourceVersion": "145447549",
+  "uid": "50d2a274-83f0-499b-bbae-72cfa9adc645"
+ },
+ "spec": {
+  "progressDeadlineAbort": true,
+  "progressDeadlineSeconds": 600,
+  "replicas": 2,
+  "revisionHistoryLimit": 3,
+  "selector": {
+   "matchLabels": {
+    "app": "rollout-demo"
+   }
+  },
+  "strategy": {
+   "canary": {
+    "abortScaleDownDelaySeconds": 120,
+    "analysis": {
+     "args": [
+      {
+       "name": "canary-hash",
+       "valueFrom": {
+        "podTemplateHashValue": "Latest"
+       }
+      },
+      {
+       "name": "namespace",
+       "valueFrom": {
+        "fieldRef": {
+         "fieldPath": "metadata.namespace"
+        }
+       }
+      }
+     ],
+     "startingStep": 1,
+     "templates": [
+      {
+       "templateName": "rollout-demo-canary-health"
+      }
+     ]
+    },
+    "canaryService": "rollout-demo-canary",
+    "stableService": "rollout-demo-stable",
+    "steps": [
+     {
+      "setWeight": 10
+     },
+     {
+      "pause": {
+       "duration": "60s"
+      }
+     },
+     {
+      "setWeight": 25
+     },
+     {
+      "pause": {
+       "duration": "60s"
+      }
+     },
+     {
+      "setWeight": 50
+     },
+     {
+      "pause": {
+       "duration": "60s"
+      }
+     },
+     {
+      "setWeight": 75
+     },
+     {
+      "pause": {
+       "duration": "60s"
+      }
+     },
+     {
+      "setWeight": 100
+     }
+    ],
+    "trafficRouting": {
+     "plugins": {
+      "argoproj-labs/gatewayAPI": {
+       "httpRoute": "rollout-demo",
+       "namespace": "rollout-demo-dev"
+      }
+     }
+    }
+   }
+  },
+  "template": {
+   "metadata": {
+    "labels": {
+     "app": "rollout-demo"
+    }
+   },
+   "spec": {
+    "automountServiceAccountToken": false,
+    "containers": [
+     {
+      "env": [
+       {
+        "name": "STAGE",
+        "value": "dev"
+       },
+       {
+        "name": "POD_NAME",
+        "valueFrom": {
+         "fieldRef": {
+          "fieldPath": "metadata.name"
+         }
+        }
+       }
+      ],
+      "image": "ghcr.io/joekleinsorge/rollout-demo@sha256:12986da1e1ba8f5a8538a0f9c379cf6b70772570f220a38b6358e98daf1afd33",
+      "imagePullPolicy": "IfNotPresent",
+      "livenessProbe": {
+       "periodSeconds": 10,
+       "tcpSocket": {
+        "port": "http"
+       }
+      },
+      "name": "rollout-demo",
+      "ports": [
+       {
+        "containerPort": 8080,
+        "name": "http",
+        "protocol": "TCP"
+       }
+      ],
+      "readinessProbe": {
+       "httpGet": {
+        "path": "/",
+        "port": "http"
+       },
+       "periodSeconds": 5
+      },
+      "resources": {
+       "limits": {
+        "cpu": "200m",
+        "memory": "64Mi"
+       },
+       "requests": {
+        "cpu": "10m",
+        "memory": "16Mi"
+       }
+      },
+      "securityContext": {
+       "allowPrivilegeEscalation": false,
+       "capabilities": {
+        "drop": [
+         "ALL"
+        ]
+       },
+       "readOnlyRootFilesystem": true,
+       "seccompProfile": {
+        "type": "RuntimeDefault"
+       }
+      }
+     }
+    ],
+    "securityContext": {
+     "runAsGroup": 10001,
+     "runAsNonRoot": true,
+     "runAsUser": 10001,
+     "seccompProfile": {
+      "type": "RuntimeDefault"
+     }
+    }
+   }
+  }
+ },
+ "status": {
+  "HPAReplicas": 2,
+  "availableReplicas": 2,
+  "blueGreen": {},
+  "canary": {
+   "weights": {
+    "canary": {
+     "podTemplateHash": "894454fd5",
+     "serviceName": "rollout-demo-canary",
+     "weight": 0
+    },
+    "stable": {
+     "podTemplateHash": "894454fd5",
+     "serviceName": "rollout-demo-stable",
+     "weight": 100
+    },
+    "verified": true
+   }
+  },
+  "conditions": [
+   {
+    "lastTransitionTime": "2026-12-27T02:49:15Z",
+    "lastUpdateTime": "2026-12-27T02:49:15Z",
+    "message": "Rollout has minimum availability",
+    "reason": "AvailableReason",
+    "status": "True",
+    "type": "Available"
+   },
+   {
+    "lastTransitionTime": "2026-12-27T03:39:13Z",
+    "lastUpdateTime": "2026-12-27T03:39:13Z",
+    "message": "Rollout is paused",
+    "reason": "RolloutPaused",
+    "status": "False",
+    "type": "Paused"
+   },
+   {
+    "lastTransitionTime": "2026-12-27T03:39:13Z",
+    "lastUpdateTime": "2026-12-27T03:39:13Z",
+    "message": "RolloutCompleted",
+    "reason": "RolloutCompleted",
+    "status": "True",
+    "type": "Completed"
+   },
+   {
+    "lastTransitionTime": "2026-12-27T03:39:43Z",
+    "lastUpdateTime": "2026-12-27T03:39:43Z",
+    "message": "Rollout is healthy",
+    "reason": "RolloutHealthy",
+    "status": "True",
+    "type": "Healthy"
+   },
+   {
+    "lastTransitionTime": "2026-12-27T03:39:13Z",
+    "lastUpdateTime": "2026-12-27T03:39:43Z",
+    "message": "ReplicaSet \"rollout-demo-894454fd5\" has successfully progressed.",
+    "reason": "NewReplicaSetAvailable",
+    "status": "True",
+    "type": "Progressing"
+   }
+  ],
+  "currentPodHash": "894454fd5",
+  "currentStepHash": "bbc4b9dd9",
+  "currentStepIndex": 9,
+  "duration": {
+   "completionStatus": "Promoted",
+   "finishedAt": "2026-12-27T03:39:13Z",
+   "rolloutStartedAt": "2026-12-27T03:34:58Z"
+  },
+  "observedGeneration": "12",
+  "phase": "Healthy",
+  "readyReplicas": 2,
+  "replicas": 2,
+  "selector": "app=rollout-demo",
+  "stableRS": "894454fd5",
+  "updatedReplicas": 2
+ }
+}

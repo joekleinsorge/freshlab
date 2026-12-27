@@ -203,7 +203,12 @@ func bandWindow(ro *Rollout, run *AnalysisRun, now time.Time) (time.Time, time.T
 	return start, end
 }
 
-// rolloutEnded is when the last canary ended, or nil while one runs.
+// rolloutEnded is when the last canary ended, or nil while one runs. A
+// promoted canary ends when its Completed condition turns True, the moment
+// the stable Service switches to the new version. Progressing only reads
+// NewReplicaSetAvailable once the old ReplicaSet has scaled down, after the
+// canary's scale-down delay (30 s by default), which left the band off the
+// page and the chart sliding for that long.
 func rolloutEnded(ro *Rollout) *time.Time {
 	if ro.Status.Abort && ro.Status.AbortedAt != nil {
 		return ro.Status.AbortedAt
@@ -212,8 +217,8 @@ func rolloutEnded(ro *Rollout) *time.Time {
 		return nil
 	}
 	for _, c := range ro.Status.Conditions {
-		if c.Type == "Progressing" && c.Reason == "NewReplicaSetAvailable" {
-			t := c.LastUpdateTime
+		if c.Type == "Completed" && c.Status == "True" {
+			t := c.LastTransitionTime
 			return &t
 		}
 	}
@@ -344,8 +349,9 @@ func checkMarks(run *AnalysisRun) []CheckMark {
 
 // promotedShare corrects the history after a canary was promoted. At the end
 // the stable Service starts pointing at the new version and the canary
-// Service stops receiving traffic, so its share would drop to zero just as
-// the new version takes everything.
+// Service stops receiving traffic, so its share would drain to zero over the
+// one-minute rate window just as the new version takes everything. Every
+// point from the promotion on is the new version's whole share.
 func promotedShare(pts []SharePoint, ro *Rollout) []SharePoint {
 	ended := rolloutEnded(ro)
 	if ended == nil || ro.Status.Abort {

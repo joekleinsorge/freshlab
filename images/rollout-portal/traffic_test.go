@@ -26,9 +26,13 @@ import (
 // counters every two seconds as the canary began taking failing requests;
 // prometheus-*.json are the answers Prometheus gave for the band's queries
 // after the gateway PodMonitor scraped a second canary; access-log.txt is
-// lines of the gateway's access log read back from Loki; rollout-*.json,
-// analysisruns.json and rollout-events.json are the Argo Rollouts objects of
-// the aborted canary.
+// lines of the gateway's access log read back from Loki;
+// rollout-aborted-canary.json, analysisruns.json and rollout-events.json are
+// the Argo Rollouts objects of the aborted canary. rollout-promoted-canary.json
+// is the dev Rollout read after a later canary was promoted,
+// rollout-promotion-patch.json the status patch the Argo Rollouts controller
+// logged at that promotion, and prometheus-share-promotion.json Prometheus's
+// answer for the band's share query over that canary.
 func readFixture(t *testing.T, name string) string {
 	t.Helper()
 	b, err := os.ReadFile("testdata/" + name)
@@ -430,32 +434,57 @@ func TestSetWeightsReadTheRolloutsStepEvents(t *testing.T) {
 	}
 }
 
-// Intent: "A Live traffic band sits under the line while a canary runs and for
-// 10 minutes after".
-func TestBandShowsWhileACanaryRunsAndForTenMinutesAfter(t *testing.T) {
-	end := time.Date(2026, 12, 26, 20, 15, 2, 0, time.UTC)
-	finished := &Rollout{}
-	finished.Status.Phase = "Healthy"
-	finished.Status.StableRS = "new"
-	finished.Status.Conditions = []struct {
-		Type           string    `json:"type"`
-		Reason         string    `json:"reason"`
-		LastUpdateTime time.Time `json:"lastUpdateTime"`
-	}{{Type: "Progressing", Reason: "NewReplicaSetAvailable", LastUpdateTime: end}}
+// promotedRollout is rollout-demo's dev Rollout read after its rollback canary
+// to 1.0.0: Completed turned True at the promotion, 03:39:13 UTC, and
+// Progressing turned NewReplicaSetAvailable when the old ReplicaSet scaled
+// down, 03:39:43. With scaledDown false it is the Rollout as the cluster
+// served it in between: the controller's logged status patch at the
+// promotion, applied to it.
+func promotedRollout(t *testing.T, scaledDown bool) *Rollout {
+	t.Helper()
+	ro := &Rollout{}
+	if err := json.Unmarshal([]byte(readFixture(t, "rollout-promoted-canary.json")), ro); err != nil {
+		t.Fatal(err)
+	}
+	if !scaledDown {
+		if err := json.Unmarshal([]byte(readFixture(t, "rollout-promotion-patch.json")), ro); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return ro
+}
 
-	in := envInput{Config: &EnvConfig{Name: "prod"}, Rollout: finished, Versions: map[string]string{"new": "1.1.0", "old": "1.0.0"}, Previous: "1.0.0", Now: end.Add(9 * time.Minute)}
-	if b := buildEnvView(in).Band; b == nil || b.Outcome != "finished" || b.Canary != "1.1.0" || b.Stable != "1.1.0" {
-		t.Errorf("nine minutes after: band = %+v", b)
+// Intent: "A Live traffic band sits under the line while a canary runs and for
+// 10 minutes after", with no gap once the canary completes.
+func TestBandShowsWhileACanaryRunsAndForTenMinutesAfter(t *testing.T) {
+	promoted := time.Date(2026, 12, 27, 3, 39, 13, 0, time.UTC)
+	versions := map[string]string{"894454fd5": "1.0.0", "58b56f47b5": "1.1.0"}
+	for _, c := range []struct {
+		name       string
+		scaledDown bool
+		after      time.Duration
+		shows      bool
+	}{
+		{"3 s after the promotion, old pods still up", false, 3 * time.Second, true},
+		{"29 s after the promotion, old pods still up", false, 29 * time.Second, true},
+		{"nine minutes after", true, 9 * time.Minute, true},
+		{"10m15s after the promotion, 9m45s after the scale-down", true, 10*time.Minute + 15*time.Second, false},
+	} {
+		in := envInput{Config: &EnvConfig{Name: "dev"}, Rollout: promotedRollout(t, c.scaledDown), Versions: versions, Previous: "1.1.0", Now: promoted.Add(c.after)}
+		b := buildEnvView(in).Band
+		switch {
+		case !c.shows && b != nil:
+			t.Errorf("%s: band = %+v, want none", c.name, b)
+		case c.shows && (b == nil || b.Outcome != "finished" || b.Stable != "1.0.0" || b.Canary != "1.0.0" || b.EndedAt == nil || !b.EndedAt.Equal(promoted)):
+			t.Errorf("%s: band = %+v, want 1.0.0 finished at %v", c.name, b, promoted)
+		}
 	}
-	in.Now = end.Add(11 * time.Minute)
-	if b := buildEnvView(in).Band; b != nil {
-		t.Errorf("eleven minutes after: band = %+v, want none", b)
-	}
-	in.Now, in.Previous = end.Add(time.Minute), ""
+	in := envInput{Config: &EnvConfig{Name: "dev"}, Rollout: promotedRollout(t, true), Versions: versions, Now: promoted.Add(time.Minute)}
 	if b := buildEnvView(in).Band; b != nil {
 		t.Errorf("a rollout that changed no version has nothing to show, got %+v", b)
 	}
 
+	end := time.Date(2026, 12, 26, 20, 15, 2, 0, time.UTC)
 	running := rolloutFixture(t)
 	view := buildEnvView(envInput{Config: &EnvConfig{Name: "dev"}, Rollout: running, Versions: map[string]string{"old": "1.0.0", "new": "1.1.0"}, Now: end})
 	if b := view.Band; b == nil || b.Outcome != "running" || b.Stable != "1.0.0" || b.Canary != "1.1.0" || b.EndedAt != nil {
@@ -475,26 +504,65 @@ func TestBandShowsWhileACanaryRunsAndForTenMinutesAfter(t *testing.T) {
 	}
 }
 
-// Intent: after a promotion the stable Service takes over and the canary
-// Service's share falls to zero, but the new version holds everything.
-func TestPromotedHistoryEndsAtOneHundredPercent(t *testing.T) {
-	end := time.Date(2026, 12, 26, 20, 15, 2, 0, time.UTC)
-	ro := &Rollout{}
-	ro.Status.Phase = "Healthy"
-	ro.Status.Conditions = []struct {
-		Type           string    `json:"type"`
-		Reason         string    `json:"reason"`
-		LastUpdateTime time.Time `json:"lastUpdateTime"`
-	}{{Type: "Progressing", Reason: "NewReplicaSetAvailable", LastUpdateTime: end}}
-	pts := []SharePoint{{T: end.Add(-30 * time.Second).UnixMilli(), Share: 0.75}, {T: end.Add(15 * time.Second).UnixMilli(), Share: 0}}
-	got := promotedShare(pts, ro)
-	if got[0].Share != 0.75 || got[1].Share != 1 {
-		t.Errorf("promoted history = %+v", got)
+func fakeShareHistory(t *testing.T, fixture string) *Prometheus {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, readFixture(t, fixture))
+	}))
+	t.Cleanup(srv.Close)
+	return NewPrometheus(srv.URL)
+}
+
+// Intent: after a promotion the share chart shows the new version at 100% from
+// the promotion moment. In Prometheus's answer for dev's rollback canary the
+// canary Service holds 77% at 03:39:06 UTC; after the stable Service took
+// 1.0.0 at 03:39:13 its one-minute rate drains through 67% and 50% while the
+// old ReplicaSet waits to scale down.
+func TestPromotedHistoryIsOneHundredPercentFromThePromotion(t *testing.T) {
+	ctx := context.Background()
+	start := time.Date(2026, 12, 27, 3, 34, 6, 0, time.UTC)
+	pts, err := fakeShareHistory(t, "prometheus-share-promotion.json").Share(ctx, "rollout-demo-dev", "rollout-demo-stable", "rollout-demo-canary", start, start.Add(397*time.Second), 15*time.Second)
+	if err != nil {
+		t.Fatal(err)
 	}
-	ro.Status.Abort = true
-	ro.Status.AbortedAt = &end
-	if got := promotedShare(pts, ro); got[1].Share != 0 {
-		t.Errorf("a rolled-back canary stays at zero: %+v", got)
+	promoted := time.Date(2026, 12, 27, 3, 39, 13, 0, time.UTC).UnixMilli()
+	for _, scaledDown := range []bool{false, true} {
+		got := promotedShare(pts, promotedRollout(t, scaledDown))
+		after := 0
+		for i, p := range got {
+			switch {
+			case p.T >= promoted && p.Share != 1:
+				t.Errorf("scaled down %v: share at %d, after the promotion, = %v, want 1", scaledDown, p.T, p.Share)
+			case p.T >= promoted:
+				after++
+			case p.Share != pts[i].Share:
+				t.Errorf("scaled down %v: share at %d, before the promotion, = %v, want the measured %v", scaledDown, p.T, p.Share, pts[i].Share)
+			}
+		}
+		// 21 measured points up to 03:39:06, the last 2.223 of 2.890 req/s, then
+		// 6 from 03:39:21 to 03:40:36.
+		if len(got) != 27 || after != 6 || got[20].Share < 0.768 || got[20].Share > 0.770 {
+			t.Errorf("scaled down %v: history = %+v, want 21 measured points ending at 77%% and 6 at 100%%", scaledDown, got)
+		}
+	}
+
+	// A canary that was stopped stays at zero after the abort at 03:10:32.
+	var aborted Rollout
+	if err := json.Unmarshal([]byte(readFixture(t, "rollout-aborted-canary.json")), &aborted); err != nil {
+		t.Fatal(err)
+	}
+	pts, err = fakeShareHistory(t, "prometheus-share.json").Share(ctx, "rollout-demo-dev", "rollout-demo-stable", "rollout-demo-canary", time.Unix(1798340981, 0), time.Unix(1798341161, 0), 15*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := promotedShare(pts, &aborted)
+	for i := range pts {
+		if got[i] != pts[i] {
+			t.Errorf("a stopped canary's history changed at %d: %+v, want %+v", i, got[i], pts[i])
+		}
+	}
+	if got[len(got)-1].Share != 0 {
+		t.Errorf("a stopped canary ends at %v, want 0", got[len(got)-1].Share)
 	}
 }
 

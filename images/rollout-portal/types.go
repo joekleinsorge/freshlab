@@ -30,6 +30,14 @@ type PauseCondition struct {
 	StartTime time.Time `json:"startTime"`
 }
 
+type RolloutCondition struct {
+	Type               string    `json:"type"`
+	Status             string    `json:"status"`
+	Reason             string    `json:"reason"`
+	LastTransitionTime time.Time `json:"lastTransitionTime"`
+	LastUpdateTime     time.Time `json:"lastUpdateTime"`
+}
+
 type RunStatus struct {
 	Name    string `json:"name"`
 	Status  string `json:"status"`
@@ -55,25 +63,21 @@ type Rollout struct {
 		} `json:"strategy"`
 	} `json:"spec"`
 	Status struct {
-		Phase             string           `json:"phase"`
-		Message           string           `json:"message"`
-		Abort             bool             `json:"abort"`
-		AbortedAt         *time.Time       `json:"abortedAt"`
-		PromoteFull       bool             `json:"promoteFull"`
-		CurrentStepIndex  *int32           `json:"currentStepIndex"`
-		CurrentPodHash    string           `json:"currentPodHash"`
-		StableRS          string           `json:"stableRS"`
-		PauseConditions   []PauseCondition `json:"pauseConditions"`
-		Replicas          int32            `json:"replicas"`
-		UpdatedReplicas   int32            `json:"updatedReplicas"`
-		ReadyReplicas     int32            `json:"readyReplicas"`
-		AvailableReplicas int32            `json:"availableReplicas"`
-		Conditions        []struct {
-			Type           string    `json:"type"`
-			Reason         string    `json:"reason"`
-			LastUpdateTime time.Time `json:"lastUpdateTime"`
-		} `json:"conditions"`
-		Canary struct {
+		Phase             string             `json:"phase"`
+		Message           string             `json:"message"`
+		Abort             bool               `json:"abort"`
+		AbortedAt         *time.Time         `json:"abortedAt"`
+		PromoteFull       bool               `json:"promoteFull"`
+		CurrentStepIndex  *int32             `json:"currentStepIndex"`
+		CurrentPodHash    string             `json:"currentPodHash"`
+		StableRS          string             `json:"stableRS"`
+		PauseConditions   []PauseCondition   `json:"pauseConditions"`
+		Replicas          int32              `json:"replicas"`
+		UpdatedReplicas   int32              `json:"updatedReplicas"`
+		ReadyReplicas     int32              `json:"readyReplicas"`
+		AvailableReplicas int32              `json:"availableReplicas"`
+		Conditions        []RolloutCondition `json:"conditions"`
+		Canary            struct {
 			Weights *struct {
 				Canary WeightDestination `json:"canary"`
 				Stable WeightDestination `json:"stable"`
