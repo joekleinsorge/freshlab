@@ -14,6 +14,8 @@ copies the old claim's media in with a throttled rsync Job.
 The copy never deletes and never overwrites a file on the target, because
 Frigate records there meanwhile. It copies clips and exports first, then
 recordings newest hour first, so a stopped copy has kept the newest footage.
+Of the recordings it copies only those Frigate's database lists when the Job
+starts or resumes; one Frigate has already expired would only be deleted again.
 See docs/longhorn-rebuild-recovery.md#frigates-copies-stay-off-metal1.
 """
 import argparse
@@ -46,11 +48,13 @@ CHECKPOINT = 'freshlab.kleinsorge.dev/media-copy-watch'
 # Runs in the Job. The listing comes first: check compares the target with it,
 # and the source is mounted read-only, so it stays true. PID 1 forwards SIGTERM
 # to every rsync process so that a suspended Job leaves no partial file behind.
+# COPY_ROOT is empty in the Job; a test runs the script under a scratch folder.
 COPY_SH = r'''#!/bin/bash
 set -euo pipefail
 trap 'kill -TERM -1 2>/dev/null; wait; exit 143' TERM
-src=/source/frigate
-dst=/target/frigate
+src=${COPY_ROOT:-}/source/frigate
+dst=${COPY_ROOT:-}/target/frigate
+scripts=${COPY_ROOT:-}/scripts
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*"; }
 cd "$src"
 shopt -s globstar nullglob dotglob
@@ -61,13 +65,15 @@ for d in "" **/; do
 done
 log "listed $src"
 [[ $MODE == list ]] && exit 0
+[[ -f $scripts/recordings ]] || { log "no recordings list in $scripts"; exit 1; }
+tmp=$(mktemp -d)
 copy() {
   mkdir -p "$dst/$1"
-  rsync -a --ignore-existing --stats --bwlimit="$(cat /scripts/bwlimit-kib)" \
-    --exclude=/preview_restart_cache/ "$src/$1/" "$dst/$1/" >/tmp/rsync.out &
+  rsync -a --ignore-existing --stats --bwlimit="$(cat "$scripts/bwlimit-kib")" \
+    --exclude=/preview_restart_cache/ "${@:2}" "$src/$1/" "$dst/$1/" >"$tmp/rsync.out" &
   wait $!
-  log "copied $1 at $(cat /scripts/bwlimit-kib) KiB/s:" \
-    "$(grep -E '^(Number of regular files transferred|Total transferred file size)' /tmp/rsync.out | tr '\n' ' ')"
+  log "copied $1 at $(cat "$scripts/bwlimit-kib") KiB/s:" \
+    "$(grep -E '^(Number of regular files transferred|Total transferred file size)' "$tmp/rsync.out" | tr '\n' ' ')"
 }
 for d in clips exports; do
   if [[ -d $d ]]; then copy "$d"; fi
@@ -81,7 +87,17 @@ for day in $(ls -1 recordings | sort -r); do
       log "skipped recordings/$day/$hour: past retention"
       continue
     fi
-    copy "recordings/$day/$hour"
+    # rsync fails on a listed name the source lacks, such as a segment
+    # Frigate wrote to the new claim after the switch.
+    : >"$tmp/files"
+    while IFS= read -r f; do
+      if [[ -f recordings/$day/$hour/$f ]]; then printf '%s\n' "$f" >>"$tmp/files"; fi
+    done < <(sed -n "s|^$day/$hour/||p" "$scripts/recordings")
+    if [[ ! -s $tmp/files ]]; then
+      log "skipped recordings/$day/$hour: Frigate lists none of it"
+      continue
+    fi
+    copy "recordings/$day/$hour" --files-from="$tmp/files"
   done
 done
 log done
@@ -199,10 +215,15 @@ def job_manifest(mode, source, target, retain_days):
 
 
 def apply_configmap(rate_kib):
+    # The recordings list is about 650 KB for five days of retention, past the
+    # 256 KiB of annotations kubectl apply would keep a copy in, so the
+    # ConfigMap is replaced whole.
+    recordings = ''.join(f'{p[len("recordings/"):]}\n' for p in sorted(database()['recordings']))
     manifest = {'apiVersion': 'v1', 'kind': 'ConfigMap',
                 'metadata': {'name': CONFIGMAP, 'namespace': NAMESPACE},
-                'data': {'copy.sh': COPY_SH, 'bwlimit-kib': str(rate_kib)}}
-    kubectl(['apply', '-f', '-'], data=json.dumps(manifest))
+                'data': {'copy.sh': COPY_SH, 'bwlimit-kib': str(rate_kib), 'recordings': recordings}}
+    exists = kubectl(['-n', NAMESPACE, 'get', 'configmap', CONFIGMAP, '--ignore-not-found', '-o', 'name'])
+    kubectl(['replace' if exists else 'create', '-f', '-'], data=json.dumps(manifest))
 
 
 def job_phase(job):
@@ -381,7 +402,8 @@ class Watch:
         rate = self.checkpoint['rate']
         if self.checkpoint['reduce']:
             rate = max(MIN_RATE_KIB, rate // 2)
-            apply_configmap(rate)
+        # The new pod copies from this list, so it is read again at every resume.
+        apply_configmap(rate)
         checkpoint = {**self.checkpoint, 'rate': rate, 'reduce': False}
         set_suspend(self.job, False, checkpoint)
         self.checkpoint, self.suspended = checkpoint, False
@@ -526,7 +548,6 @@ def cmd_copy(args):
             raise SystemExit('no suspended legacy Job to recover')
         checkpoint, started = None, time.time()
     watch = Watch(args, checkpoint, started)
-    apply_configmap(watch.checkpoint['rate'])
     if not raw:
         manifest = job_manifest('copy', args.source, args.target, args.retain_days)
         manifest['spec']['suspend'] = True

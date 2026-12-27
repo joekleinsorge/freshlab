@@ -179,9 +179,11 @@ rebuild of its copy onto metal1 brought back the stall (NODE-008).
   The copy Job runs on Frigate's node at 10,000 KiB/s. It mounts the old
   claim read-only and never overwrites or deletes on the new one. It copies
   clips first, then recordings newest hour first, so a stopped copy keeps
-  the newest footage. The Job opts out of Reloader, which otherwise deletes
-  and recreates a Job when the watcher rewrites its ConfigMap. While it
-  runs, the script reads the nodes and
+  the newest footage. Of the recordings it copies only those Frigate's
+  database lists when the watcher starts or resumes the Job, so it writes
+  none that Frigate has already expired. The Job opts out of Reloader, which
+  otherwise deletes and recreates a Job when the watcher rewrites its
+  ConfigMap. While it runs, the script reads the nodes and
   Prometheus every 30 seconds and suspends the Job when a voter is NotReady,
   or on a node holding either volume's copies when etcd logs slow WAL fsyncs
   above that node's normal rate, its NVMe stays over 85% busy for two
@@ -195,7 +197,8 @@ rebuild of its copy onto metal1 brought back the stall (NODE-008).
   `check` compares the new claim with the old claim's listing and with
   Frigate's database, and fails if a file Frigate lists is missing or
   differs. Frigate's cleanup deletes recordings by database row, so a file it
-  expires before the copy reaches it would stay on the new claim for good;
+  expires after the list is read and before the copy reaches it would stay
+  on the new claim for good;
   `--remove-expired-copies` deletes those copies and any file rsync left
   unfinished. `check` reads the old claim's listing from the copy Job's log,
   so delete the Job only after the last check.

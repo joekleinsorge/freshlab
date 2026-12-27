@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 path = Path(__file__).resolve().parents[2] / 'scripts/copy-frigate-media.py'
 spec = importlib.util.spec_from_file_location('copy_frigate_media', path)
@@ -41,7 +41,7 @@ def restarted_watcher(saved):
 class FrigateCopyResumeTest(unittest.TestCase):
     def test_restart_waits_ten_minutes_even_after_twenty_readings(self):
         watcher = restarted_watcher(FIRST_STOP)
-        with patch.object(module, 'set_suspend') as suspend:
+        with patch.object(module, 'set_suspend') as suspend, patch.object(module, 'apply_configmap'):
             for reading in range(0, 600, 30):
                 watcher.resume_if_quiet(reading)
             suspend.assert_not_called()
@@ -61,12 +61,12 @@ class FrigateCopyResumeTest(unittest.TestCase):
             watcher = restarted_watcher(suspend.call_args.args[2])
             for reading in range(0, 601, 30):
                 watcher.resume_if_quiet(reading)
-            configure.assert_called_once_with(5000)
+            self.assertEqual(configure.call_args_list, [call(10000), call(5000)])
             suspend.assert_called_with(JOB, False, reduced)
             watcher = restarted_watcher(suspend.call_args.args[2])
             for reading in range(0, 601, 30):
                 watcher.resume_if_quiet(reading)
-            configure.assert_called_once_with(5000)
+            self.assertEqual(configure.call_args_list, [call(10000), call(5000), call(5000)])
             suspend.assert_called_with(JOB, False, reduced)
 
 
