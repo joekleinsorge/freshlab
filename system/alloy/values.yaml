@@ -91,7 +91,8 @@ alloy:
             }
           }
           sending_queue {
-            queue_size = 500
+            sizer      = "bytes"
+            queue_size = 16777216
           }
           retry_on_failure {
             max_elapsed_time = "30s"
