@@ -134,6 +134,30 @@ class ConfigExceptionTest(unittest.TestCase):
         failing, _ = module.apply_exceptions(added, allowed)
         self.assertEqual(sum(failing.values()), 1)
 
+    def test_a_manifest_exception_is_bound_to_that_file_and_its_content(self):
+        manifest = self.root / 'apps/app/app.yaml'
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text('kind: Deployment\n')
+        entry = {'manifest': 'apps/app/app.yaml',
+                 'sha256': module.hashlib.sha256(manifest.read_bytes()).hexdigest(),
+                 'reviewed': '2026-12-27', 'reasons': {'KSV-0014': 'image writes to its root'},
+                 'findings': [{'target': 'apps/app/app.yaml', 'id': 'KSV-0014', 'count': 1}]}
+        problem = {'ID': 'KSV-0014', 'Message': 'writable root', 'Severity': 'HIGH', 'Status': 'FAIL'}
+        report = {'SchemaVersion': 2, 'Results': [{'Target': 'apps/app/app.yaml', 'Misconfigurations': [problem]}]}
+        added, _ = module.assess({'SchemaVersion': 2, 'Results': []}, report, self.root, self.root)
+        allowed, warnings = module.load_exceptions({'exceptions': [entry]}, self.root)
+        failing, accepted = module.apply_exceptions(added, allowed)
+        self.assertFalse(warnings or failing)
+        self.assertEqual(sum(accepted.values()), 1)
+        manifest.write_text('kind: Deployment\nedited: true\n')
+        added, _ = module.assess({'SchemaVersion': 2, 'Results': []}, report, self.root, self.root)
+        allowed, warnings = module.load_exceptions({'exceptions': [entry]}, self.root)
+        self.assertTrue(warnings)
+        failing, _ = module.apply_exceptions(added, allowed)
+        self.assertEqual(sum(failing.values()), 1)
+        with self.assertRaises(ValueError):
+            module.load_exceptions({'exceptions': [{**entry, 'archive': 'x.tgz'}]}, self.root)
+
     def test_malformed_exceptions_are_rejected(self):
         bad = [
             self.exceptions(reasons={}),

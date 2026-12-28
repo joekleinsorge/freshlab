@@ -129,14 +129,14 @@ appRoutes:
   - {namespace: librespeed, name: librespeed, hostname: speed.kleinsorge.dev, service: librespeed, port: 80}
   - {namespace: longhorn, name: longhorn, hostname: longhorn.kleinsorge.dev, service: longhorn-frontend, port: 80, createNamespace: false}
   - {namespace: paperless, name: paperless, hostname: paperless.kleinsorge.dev, service: paperless, port: 8000}
-  - {namespace: autobrr, name: autobrr, hostname: autobrr.kleinsorge.dev, service: autobrr, port: 7474, dataplaneMode: none, paused: true}
+  - {namespace: autobrr, name: autobrr, hostname: autobrr.kleinsorge.dev, service: autobrr, port: 7474, dataplaneMode: none}
   - {namespace: plex, name: plex, hostname: plex.kleinsorge.dev, service: plex, port: 32400}
-  - {namespace: prowlarr, name: prowlarr, hostname: prowlarr.kleinsorge.dev, service: prowlarr, port: 9696, dataplaneMode: none, paused: true}
-  - {namespace: qbittorrent, name: qbittorrent, hostname: qbittorrent.kleinsorge.dev, service: qbittorrent, port: 8080, dataplaneMode: none, paused: true}
-  - {namespace: radarr, name: radarr, hostname: radarr.kleinsorge.dev, service: radarr, port: 7878, dataplaneMode: none, paused: true}
+  - {namespace: prowlarr, name: prowlarr, hostname: prowlarr.kleinsorge.dev, service: prowlarr, port: 9696, dataplaneMode: none}
+  - {namespace: qbittorrent, name: qbittorrent, hostname: qbittorrent.kleinsorge.dev, service: qbittorrent, port: 8080, dataplaneMode: none}
+  - {namespace: radarr, name: radarr, hostname: radarr.kleinsorge.dev, service: radarr, port: 7878, dataplaneMode: none}
   - {namespace: romm, name: romm, hostname: romm.kleinsorge.dev, service: romm, port: 80}
   # Rollout controls with no login, like the Argo Rollouts dashboard.
   - {namespace: rollout-portal, name: rollout-portal, hostname: deploy.kleinsorge.dev, service: rollout-portal, port: 80}
-  # Seerr is scaled to zero. Restore its route here when re-enabling the app.
-  - {namespace: sonarr, name: sonarr, hostname: sonarr.kleinsorge.dev, service: sonarr, port: 8989, dataplaneMode: none, paused: true}
+  - {namespace: seerr, name: seerr, hostname: seerr.kleinsorge.dev, service: seerr, port: 5055, dataplaneMode: none}
+  - {namespace: sonarr, name: sonarr, hostname: sonarr.kleinsorge.dev, service: sonarr, port: 8989, dataplaneMode: none}
   - {namespace: tautulli, name: tautulli, hostname: tautulli.kleinsorge.dev, service: tautulli, port: 8181, dataplaneMode: none, paused: true}

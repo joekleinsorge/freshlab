@@ -6,9 +6,8 @@ metadata:
   annotations:
     reloader.stakater.com/auto: "true"
 spec:
-  # Arr stack turned off 2026-11-06; data and backups are kept. Set to 1 to re-enable,
-  # and remove `paused` from autobrr's appRoutes entry in system/istio-system/values.yaml.
-  replicas: 0
+  # Back on 2026-12-27, pinned to metal0. Set to 0 to turn it off, and mark its appRoutes entry `paused`; data and backups are kept.
+  replicas: 1
   strategy:
     type: Recreate
   selector:
@@ -19,6 +18,9 @@ spec:
       labels:
         app.kubernetes.io/name: autobrr
     spec:
+      nodeSelector:
+        # metal0 has room for these light apps; metal2 and metal3 are full of memory requests.
+        kubernetes.io/hostname: metal0
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -38,6 +40,17 @@ spec:
           env:
             - name: TZ
               value: America/New_York
+            # Opens without a login, as the home-only apps do. Autobrr accepts
+            # requests only from the cluster pod network, where the gateway sits,
+            # and only for this origin.
+            - name: AUTOBRR__AUTH_DISABLED
+              value: "true"
+            - name: AUTOBRR__AUTH_DISABLED_ACKNOWLEDGEMENT
+              value: I_ACKNOWLEDGE_THIS_IS_A_BAD_IDEA
+            - name: AUTOBRR__AUTH_ALLOWED_PEER_CIDRS
+              value: 10.244.0.0/16
+            - name: AUTOBRR__CORS_ALLOWED_ORIGINS
+              value: https://autobrr.kleinsorge.dev
           ports:
             - name: http
               containerPort: 7474
