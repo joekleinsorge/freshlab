@@ -52,6 +52,10 @@ spec:
               value: "true"
             - name: PAPERLESS_SOCIALACCOUNT_ALLOW_SIGNUPS
               value: "true"
+            # Paperless is reachable only from the home network, so every
+            # request is signed in as freshlab, the account Dex sign-in used.
+            - name: PAPERLESS_AUTO_LOGIN_USERNAME
+              value: freshlab
           ports:
             - name: http
               containerPort: 8000
