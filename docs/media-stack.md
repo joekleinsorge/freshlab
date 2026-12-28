@@ -45,8 +45,10 @@ sizing and restore steps.
 
 Autobrr is paused in Git, and Renovate skips it while it is paused. Before
 reactivating it, check that `autobrr-config` is bound and has a recent successful
-VolSync backup. Set `replicas` to `1` in `apps/autobrr/app.yaml` and remove the
-`apps/autobrr/**` entry from the paused-workload rule in `renovate.json`. Keep the
+VolSync backup. Set `replicas` to `1` in `apps/autobrr/app.yaml`, remove `paused`
+from Autobrr's `appRoutes` entry in `system/istio-system/values.yaml` so its web
+page is routed again, and remove the `apps/autobrr/**` entry from the
+paused-workload rule in `renovate.json`. Keep the
 existing image pin for the first rollout so startup and image updates can be
 verified separately.
 

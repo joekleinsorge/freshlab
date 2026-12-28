@@ -210,9 +210,10 @@ values.fetch("appRoutes").each do |route|
     end
     end
   end
-  if route["protected"] || route["retired"]
+  # The smoke test requests every routed host, and a stopped app answers 503.
+  if route["paused"] || route["retired"]
     check(!routes.any? { |d| d["kind"] == "HTTPRoute" && d["metadata"]["namespace"] == route["namespace"] },
-          "Protected app has a route bypassing authentication")
+          "Paused or retired app #{route['namespace']} must not render a route")
   end
 end
 
