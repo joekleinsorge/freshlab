@@ -6,8 +6,8 @@ metadata:
   annotations:
     reloader.stakater.com/auto: "true"
 spec:
-  # Turned off with the arr stack 2026-11-06; set to 1 to re-enable.
-  replicas: 0
+  # Back on 2026-12-27, pinned to metal0. Set to 0 to turn it off; data and backups are kept.
+  replicas: 1
   strategy:
     type: Recreate
   selector:
@@ -18,6 +18,9 @@ spec:
       labels:
         app.kubernetes.io/name: seerr
     spec:
+      nodeSelector:
+        # metal0 has room for these light apps; metal2 and metal3 are full of memory requests.
+        kubernetes.io/hostname: metal0
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
