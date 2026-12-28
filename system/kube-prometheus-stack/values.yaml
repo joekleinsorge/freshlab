@@ -308,7 +308,11 @@ kube-prometheus-stack:
         reporting_enabled: false
         check_for_updates: false
       dashboards:
-        default_home_dashboard_path: /var/lib/grafana/dashboards/default-home.json
+        # The dashboard sidecar writes platform/grafana's Freshlab dashboards
+        # here, in the folder named by their grafana_folder annotation. A
+        # missing file makes the home page fail to load for every visitor
+        # without a personal home dashboard, including anonymous ones.
+        default_home_dashboard_path: /tmp/dashboards/Freshlab/freshlab-overview.json
       unified_alerting:
         enabled: true
     resources:
