@@ -241,8 +241,8 @@ metal0's disk. The `preserved_offline_claims` entries keep their identities in
 view without claiming they are usable or backed up. Do not delete the claim,
 PV, volume, or only replica to make a health check pass. Restore historical data
 to a separate claim, and remove the exception before putting the preserved
-claim back into service. Frigate continues to use its separate interim media
-claim; its config backup is still required.
+claim back into service. Frigate records to a separate active media claim;
+its config backup is still required.
 
 The chosen homelab recovery scope is the existing off-node NAS copy. No additional
 off-site destination or independent-copy infrastructure is required. Longhorn
@@ -250,12 +250,14 @@ replicas are availability copies; the NAS repositories are the restore source.
 
 ### Frigate recording backup policy
 
-Frigate records to `frigate-media-interim-replicated` without a recurring backup.
-A previous Direct media backup stalled a control-plane node, and a Snapshot
-backup would write another large copy. Keep the separate `frigate-config`
-backup enabled. The `replica_only_volumes` entry still requires two independent
-Longhorn copies, but losing all copies means losing the current recordings.
-Do not switch recording back to the detached archive on node recovery.
+Frigate records to the 130 GiB `frigate-media-replicated` claim without a
+recurring media backup. A previous Direct media backup stalled a control-plane
+node, and a Snapshot backup would write another large copy. Keep the separate
+`frigate-config` backup enabled. The `replica_only_volumes` entry requires two
+independent Longhorn copies, but losing all copies means losing current
+recordings. The retired `frigate-media-interim-replicated` claim has no backup;
+its uncopied recordings cannot be recovered after deletion. Do not switch
+recording back to the detached archive on node recovery.
 
 The retired `frigate-media` source pointed at `frigate-media-restore-20261003`.
 Argo CD prunes only the source; Kubernetes garbage-collects its owned mover
@@ -278,9 +280,9 @@ argo submit --namespace argocd \
 ```
 
 This restores only the archived backup, not recent recordings. Check the
-restored data before any workload switch, and keep both original claims. Do not
-resume a recording backup by re-enabling the retired source; reconsider only
-with a validated plan for storage load and a separate repository.
+restored data before any workload switch, and keep the active claim and detached
+archive. Do not resume a recording backup by re-enabling the retired source;
+reconsider only with a validated plan for storage load and a separate repository.
 
 ## Isolated etcd recovery drill
 

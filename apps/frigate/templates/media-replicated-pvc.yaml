@@ -2,8 +2,8 @@
 # claim; its class retains the Longhorn volume, but Frigate then records
 # nowhere.  The longhorn-frigate-copy class keeps two copies on metal2 and
 # metal3 and creates both empty, so no rebuild ran when this claim replaced
-# frigate-media-interim-replicated; its recordings were copied in by a
-# throttled rsync instead.
+# frigate-media-interim-replicated; a throttled rsync migrated part of the
+# previous claim's recordings before storage latency ended the copy.
 #
 # Size: the back camera reports motion in every segment, so one day of motion
 # retention is close to continuous recording of both cameras.  Measured on

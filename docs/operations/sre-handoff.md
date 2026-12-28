@@ -116,8 +116,8 @@ Correlate with Git, node boot times and [hardware history](../hardware-and-clust
 1. Keep metal0 out of service. Preserve both stranded volumes. If hardware
    recovery resumes, check POST, root media, kernel, previous boot and
    memory integrity before allowing the node to rejoin.
-2. Keep Frigate on `frigate-media-interim-replicated` and retain the detached
-   archive. The media claim has no recurring backup by policy; restore its two
+2. Keep Frigate on `frigate-media-replicated` and retain the detached
+   archive. The media claim has no recurring backup by policy; verify two
    independent Longhorn copies after storage recovery. Keep the historical NAS
    repository for [archive restores](backups.md#frigate-recording-backup-policy).
 3. Authelia and Frigate config each had two RW copies out of three. metal2
@@ -621,11 +621,47 @@ and regenerates GRUB.
   `pvc-1ba6512b-e8a3-4304-83c0-964304fced53` and its 113.5 GiB copy on
   metal2. Before the removal no pod, Job, attachment or VolSync source named
   the claim; a Frigate pod last used it at 14:49:05 on 2026-12-22.
-- frigate-media-interim-replicated is a different claim and volume
-  (`pvc-3dfbae99-ec8c-4800-94b2-49147bd51c1a`). It stays until its
-  recordings are copied to frigate-media-replicated and checked.
+- `frigate-media-interim-replicated` is a different claim and volume. See
+  [its separate retirement](#retire-the-110-gib-frigate-recordings-claim).
 - Rollback: none. The old claim's recordings had no backup and are deleted
   with it.
+
+### Retire the 110 GiB Frigate recordings claim
+
+- Frigate switched from `frigate-media-interim-replicated` to the 130 GiB
+  `frigate-media-replicated` claim without shortening retention. The
+  [throttled copy](../longhorn-rebuild-recovery.md#frigates-copies-stay-off-metal1)
+  stopped after four pauses triggered by slow etcd WAL fsyncs. On
+  2026-12-27, the final check matched 6,240 listed clips and 1,634 listed
+  recordings by path, size and modification time. It found no partial files.
+  A copied pre-switch alert played; 10,565 listed recordings
+  (35.7 GiB) were left on the old claim. The copy Job and ConfigMap are gone.
+- Remove only the detached `frigate-media-interim-replicated` claim from
+  the chart. Its PV (`pvc-3dfbae99-ec8c-4800-94b2-49147bd51c1a`) has the
+  `Delete` reclaim policy. Argo CD pruning it deletes the Longhorn volume
+  and its sole replica on metal2, which accounted for about 99.6 GB of disk
+  use before retirement. Leave the active `frigate-media-replicated` claim,
+  `frigate-config`, and the detached `frigate-media-restore-20261003` archive
+  in place. The archive and its historical NAS repository do not hold the
+  uncopied recordings.
+- Before merge, verify metal2 has rejoined, Argo CD is reconciling, and the
+  old volume is detached with no pod, Job, CSI attachment, or VolSync source
+  referencing it. Confirm Frigate mounts the replacement and writes new
+  segments. Record the old replica, the active engine's writable replicas,
+  and metal2's available and scheduled bytes.
+- If the active claim still lacks its second copy, do not prune until that
+  copy is healthy or a separate maintenance plan can prevent or safely
+  handle an automatic rebuild. The active volume requests two replicas.
+  Freeing this disk can clear its scheduling block and trigger a bulk rebuild
+  without any manual Longhorn change.
+- After reconciliation, verify the Frigate application is Synced and Healthy,
+  the old claim, PV, volume and replica are absent, and metal2 reports the
+  recovered capacity. Check the active claim is still Bound and recording,
+  confirm no unexpected rebuild started, and run the cluster smoke test.
+  Verify the required headroom before starting a separate rebuild on metal2.
+- Rollback: stop before pruning if a check fails. After pruning, restoring the
+  template would create an empty volume, not recover uncopied footage. See
+  [ADR 0003](../adr/0003-retire-frigate-interim-recordings.md).
 
 ### Host health timer refresh for the two-copy check, 2026-12-22 UTC
 
