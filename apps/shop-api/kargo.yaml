@@ -14,9 +14,10 @@
 # 5. Promoting to prod waits for the portal's Deploy (or a Kargo promotion)
 #    and for the two-minute soak.
 #
-# Admit only the bootstrap 1.0.1 until dev and prod have verified it. The
-# runbook in apps/shop-web/README.md admits 1.1.1 next, then 1.2.1 in just one
-# project at a time, with a separate cleanup before restoring auto-promotion.
+# The constraint names the one release dev and prod run, 1.1.1, so a rebuilt
+# Kargo rediscovers the digest pinned in Git instead of auto-promoting an
+# older one into dev. The runbook in apps/shop-web/README.md admits 1.2.1 in
+# just one project at a time, with a separate cleanup afterwards.
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Project
 metadata:
@@ -49,7 +50,7 @@ spec:
     - image:
         repoURL: ghcr.io/joekleinsorge/shop-api
         imageSelectionStrategy: SemVer
-        constraint: "1.0.1"
+        constraint: "1.1.1"
         strictSemvers: true
         cacheByTag: true
         discoveryLimit: 10
