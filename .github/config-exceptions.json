@@ -322,8 +322,8 @@
     },
     {
       "manifest": "apps/qbittorrent/app.yaml",
-      "sha256": "a647483dfaee811d0610f9ff73c7328db3af095d460ec7c91bc8389ec6e3dec1",
-      "reviewed": "2026-12-27",
+      "sha256": "1e6fab1ab033acc784af37a018e73cf191d14447c224685627bd22444147c395",
+      "reviewed": "2026-12-28",
       "reasons": {
         "KSV-0014": "Trivy requires a read-only root filesystem. The image writes to its own root filesystem at start, so it cannot be enforced without a change reviewed on a running cluster.",
         "KSV-0118": "The container and pod set no security context; the linuxserver image starts as root to drop to PUID and PGID. Accepted as already deployed, not a change to runtime policy."
@@ -400,8 +400,8 @@
     },
     {
       "manifest": "apps/recyclarr/app.yaml",
-      "sha256": "e19b149262bc77b60d83a9d37e965b6b231090376a08bb9ab47ea1f81ea40dc1",
-      "reviewed": "2026-12-27",
+      "sha256": "67526cc5038ff1a54b4ec3e6c1cd8da236574c6248d779512c10f793b7019f4a",
+      "reviewed": "2026-12-28",
       "reasons": {
         "KSV-0014": "Trivy requires a read-only root filesystem. The image writes to its own root filesystem at start, so it cannot be enforced without a change reviewed on a running cluster."
       },
