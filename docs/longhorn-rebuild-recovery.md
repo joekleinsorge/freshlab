@@ -278,7 +278,8 @@ cluster smoke test fail if a copy or an application pod lands there, or if
 the node is uncordoned.
 
 Eviction of a node that still holds copies rebuilds all of them at once
-onto metal2 and metal3, whose P300 drives stall under large rebuilds. Move
+onto the other nodes, including metal2's and metal3's P300 drives, which
+stall etcd under large rebuilds. Move
 copies off a node first, one volume at a time, and only then request
 eviction:
 
@@ -289,8 +290,8 @@ eviction:
    rebuild limit queues a second one behind the first, under the same load.
 2. Check the volume has exactly two healthy copies, one on metal1.
 3. Raise the volume's `numberOfReplicas` to 3. metal1 is cordoned and
-   `disable-scheduling-on-cordoned-node` is on, so the new copy goes to the
-   one other node without a copy. A detached volume rebuilds offline
+   `disable-scheduling-on-cordoned-node` is on, so the new copy goes to a
+   node without a copy, metal0, metal2 or metal3. A detached volume rebuilds offline
    (`offline-replica-rebuilding`); Longhorn attaches it briefly and detaches
    it again.
 4. When the new copy is healthy and the engine shows no `WO` replica, set
@@ -299,6 +300,12 @@ eviction:
 5. Stop if a voter goes NotReady, the receiving node logs over 100 slow etcd
    requests a minute for three minutes in a row, or its NVMe reaches 70 °C:
    delete the copy being built and set the count back to 2.
+
+If metal1 freezes while it still holds a copy, Longhorn rebuilds that copy
+elsewhere after its replenishment wait. While only two voters are up, set a
+large detached volume's `offlineRebuilding` to `disabled` so it keeps its
+one healthy copy and does not rebuild at full speed onto a voter's drive;
+set it back to `ignored` once its new copy is built.
 
 A VolSync cache needs no rebuild: replace it as in
 [Replace a legacy Restic source cache](operations/backups.md#replace-a-legacy-restic-source-cache).

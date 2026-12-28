@@ -1388,24 +1388,38 @@ and regenerates GRUB.
     `longhorn-volsync-clone` on metal2.
 - Still on metal1 at 02:37: copies of Tautulli's config, Prowlarr's config,
   Argo CD Redis server-0's data and Jellyfin's config (6.7 GiB), plus Argo CD
-  Redis server-2 and one Redis HAProxy pod. Every remaining copy can only go
-  to metal2, which first takes Prometheus's and Frigate's second copies.
+  Redis server-2 and one Redis HAProxy pod.
+- 02:47: metal1 froze again, before its next move started. It went NotReady
+  at 02:47:12, answered no ping or SSH, and its watchdog did not restart it;
+  its four copies failed at 02:47:03-02:47:13. etcd kept quorum on metal2 and
+  metal3. Jellyfin's volume, detached with its app at zero, was set to
+  `offlineRebuilding: disabled` so its 6.7 GiB would not rebuild unthrottled
+  onto metal2 while only two voters were up. From 02:57 Longhorn rebuilt the
+  three small copies onto metal2 after its replenishment wait.
+- 02:53-02:55: metal1 was power-cycled at the machine, and metal0 booted at
+  02:53 after two weeks away. metal1 was Ready at 02:55:37, still cordoned and an etcd voter. metal0's k3s agent
+  re-registered it at 02:54:39 as a new node, with 27.6 GiB allocatable and
+  without the hand-set `freshlab.io/network-speed` taint it had before. It
+  stays in the cluster for workloads and Longhorn copies, so it is in
+  `expected_nodes` again. Argo CD Redis server-2 and HAProxy, evicted from
+  metal1, scheduled onto metal0.
 - Git: the cluster smoke test fails while a node in `vote_only_nodes` is
   uncordoned, holds a Longhorn copy or runs a pod other than a DaemonSet
   agent, static pod or instance manager. Argo CD's Redis servers and HAProxy
-  prefer separate nodes instead of requiring them, so all three of each fit
-  on metal2 and metal3, and their memory requests are halved to about twice
-  their peak. metal1's Longhorn node is declared with
+  prefer separate nodes instead of requiring them, so all three of each still
+  run when only metal2 and metal3 take pods, and their memory requests are
+  halved to about twice their peak. metal1's Longhorn node is declared with
   `allowScheduling: false` and `evictionRequested: true`.
-- After reconciliation: confirm Redis server-2 and HAProxy run on metal2 or
-  metal3, Redis reports one master with sentinel quorum, Argo CD answers, and
+- After reconciliation: confirm no Redis server or HAProxy pod runs on
+  metal1, Redis reports one master with sentinel quorum, Argo CD answers, and
   `scripts/check-cluster-state.py` passes its vote-only check.
-- Remaining risk: workloads have about 19.7 GiB of allocatable memory across
-  two nodes. Losing metal2 or metal3 leaves every volume on one copy and one
-  node to run every workload. Losing the node with two Redis sentinels leaves
-  one, below their quorum of two, so Redis cannot fail over until that node
-  returns. HAProxy's 64 MiB request is below its 95 MiB peak; its limit is
-  unchanged.
+- Remaining risk: metal0 left the cluster from 2026-12-13 to 2026-12-28 and
+  reaches storage over 100 Mb/s. Without it, metal2 and metal3 have 19.7 GiB
+  of allocatable memory, and losing either leaves every volume on one copy and
+  one node to run every workload. While Redis runs two pods on one node,
+  losing that node leaves one sentinel, below their quorum of two, so Redis
+  cannot fail over until it returns. HAProxy's 64 MiB request is below its
+  95 MiB peak; its limit is unchanged.
 - Rollback: revert the Git change and uncordon metal1 to let workloads return;
   setting `evictionRequested: false` moves no data. Copies return to metal1
   only one volume at a time, as in the [rebuild

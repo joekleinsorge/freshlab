@@ -26,11 +26,12 @@ metal1 stays a k3s server and etcd voter but carries no workloads:
   Longhorn's instance manager run there.
 - Its Longhorn node is declared with `allowScheduling: false` and
   `evictionRequested: true` in `system/longhorn/values.yaml`, so no copy lands
-  there and Longhorn moves away any it finds. Its copies were moved to metal2
-  one at a time first, because eviction of a full node rebuilds every copy at
-  once onto the other P300 drives.
-- Applications and their copies run on metal2 and metal3. Argo CD's Redis
-  keeps three servers and three sentinels, spread two and one.
+  there and Longhorn moves away any it finds. Its copies left one at a time
+  first, because eviction of a full node rebuilds every copy at once onto the
+  other drives.
+- Applications and their copies run on metal0, metal2 and metal3. Argo CD's
+  Redis prefers, rather than requires, one server and sentinel per node, so
+  all three still run when only metal2 and metal3 take pods.
 - `vote_only_nodes` in `docs/operations/reliability-policy.json` makes the
   cluster smoke test fail if metal1 is uncordoned, holds a Longhorn copy or
   runs any other pod.
@@ -42,12 +43,13 @@ powered and keeps one copy of etcd's data on its drive. If that drive stalls
 while metal1 leads etcd, writes pause until metal2 and metal3 elect a new
 leader.
 
-Workloads get the allocatable memory of two nodes, about 19.7 GiB, so apps
-stopped for memory return only as requests allow. Losing metal2 or metal3
-leaves one node to run every workload, and every volume on a single copy
-until that node returns. Losing the node with two Redis sentinels leaves one,
-below their quorum of two, so Redis cannot fail over to the other node until
-the lost one returns.
+Workloads get metal0's 27.6 GiB of allocatable memory beside metal2's and
+metal3's 19.7 GiB. metal0 rejoined on 2026-12-28 after two weeks out of the
+cluster, and reaches storage over a 100 Mb/s link. Without metal0, losing
+metal2 or metal3 leaves one node to run every workload and every volume on a
+single copy until that node returns. While Redis runs two pods on one node,
+losing that node leaves one sentinel, below their quorum of two, so Redis
+cannot fail over until the node returns.
 
 To reverse it once metal1 has a drive that can take rebuild writes, uncordon
 it, set its Longhorn node back to `allowScheduling: true` and

@@ -193,10 +193,12 @@ argo-cd:
     replicas: 3
     priorityClassName: freshlab-gitops-critical
     # metal1 stays cordoned as a vote-only etcd member (ADR 0004), so only
-    # metal2 and metal3 take pods.  With the chart's required anti-affinity
-    # the third server and haproxy can never schedule.  Preferred spreading
-    # puts two on one node and one on the other; keeping three sentinels
-    # (quorum 2) still lets Redis fail over when the node with one pod is lost,
+    # metal0, metal2 and metal3 take pods, and metal0 was out of the cluster
+    # from 2026-12-13 to 2026-12-28.  With the chart's required anti-affinity
+    # the third server and haproxy cannot schedule while any of the three is
+    # out.  Preferred spreading puts one on each node when all three are up,
+    # and otherwise two on one node and one on the other; three sentinels
+    # (quorum 2) then still fail over when the node with one pod is lost,
     # though not when the node with two is.
     hardAntiAffinity: false
     persistentVolume:
@@ -205,8 +207,8 @@ argo-cd:
       size: 10Gi
     # Requests are about twice the peak working set over 13 days of history
     # (redis 63 MiB, sentinel 16 MiB, exporter 20 MiB, read 2026-12-28), so
-    # the third server fits beside metal2's or metal3's other pods.  Limits
-    # are unchanged.
+    # all three servers fit beside the other pods when only metal2 and metal3
+    # take them.  Limits are unchanged.
     redis:
       resources:
         requests:
