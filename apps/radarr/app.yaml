@@ -6,8 +6,7 @@ metadata:
   annotations:
     reloader.stakater.com/auto: "true"
 spec:
-  # Arr stack turned off 2026-11-06; data and backups are kept. Set to 1 to re-enable,
-  # and remove `paused` from radarr's appRoutes entry in system/istio-system/values.yaml.
+  # Arr stack turned off 2026-11-06; data and backups are kept. Set to 1 to re-enable.
   replicas: 0
   strategy:
     type: Recreate
