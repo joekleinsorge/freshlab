@@ -1,7 +1,9 @@
 # ADR 0001: Isolate Longhorn storage from control-plane disks
 
 Date: 2026-10-19
-Status: Accepted design; hardware procurement and installation pending
+Status: Accepted design; hardware procurement and installation pending.
+metal1's drive will not be replaced; it holds no Longhorn copies
+([ADR 0004](0004-keep-metal1-as-a-vote-only-etcd-member.md)).
 Tracking: https://github.com/joekleinsorge/freshlab/issues/200
 
 ## Context

@@ -143,8 +143,9 @@ every failed copy on that disk rebuilds in full on the other nodes.
 
 ## Frigate's copies stay off metal1
 
-Until metal1's NVMe is replaced (ADR 0001), Frigate's recordings volume
-`frigate-media-replicated` may keep copies only on metal2 and metal3.
+Frigate's recordings volume `frigate-media-replicated` may keep copies only
+on metal2 and metal3. metal1 now holds no copies at all; see
+[metal1 holds no copies](#metal1-holds-no-copies).
 Frigate writes nearly all of the cluster's Longhorn data, and a single
 rebuild of its copy onto metal1 brought back the stall (NODE-008).
 
@@ -253,7 +254,9 @@ requests a minute until the copy was deleted at 43%. Longhorn 1.13.1's
 rebuild cannot be slowed. Keep rebuilds of tens of GiB off every P300 voter
 until Longhorn has its own drives.
 
-After the drive swap, remove Frigate's selector from its live volume first
+metal1's drive will not be replaced (ADR 0004). If metal1 later gets a
+drive that can take rebuild writes and ADR 0004 is reversed, first remove
+Frigate's selector from its live volume
 (`-p '{"spec":{"nodeSelector":[]}}'`), then the `frigate-copy` tag. A later
 claim of the class would then find no node, so move it to a class without
 the selector at its next migration. Drop
@@ -263,3 +266,55 @@ returning the percentage to 100.
 Then set `numberOfReplicas` back to 2 on Prometheus's volume, so its second
 copy builds on the new drive. None of these steps moves or deletes a copy; they only change where
 Longhorn may place the next one and how many it keeps.
+
+## metal1 holds no copies
+
+metal1 is a vote-only etcd member ([ADR 0004](adr/0004-keep-metal1-as-a-vote-only-etcd-member.md)):
+cordoned, with no application pods and no Longhorn copies. Git declares its
+Longhorn node with `allowScheduling: false` and `evictionRequested: true`,
+and `vote_only_nodes` in
+[`reliability-policy.json`](operations/reliability-policy.json) makes the
+cluster smoke test fail if a copy or an application pod lands there, or if
+the node is uncordoned.
+
+Eviction of a node that still holds copies rebuilds all of them at once
+onto the other nodes, including metal2's and metal3's P300 drives, which
+stall etcd under large rebuilds. Move copies off a node first, one volume at
+a time, and only then request eviction:
+
+1. Check that all three voters are Ready, no rebuild or VolSync mover is
+   running, no backup starts in the next few minutes, and the receiving
+   node's etcd logs fewer than 40 slow requests a minute with its NVMe at
+   62 °C or below. Coordinate with any other copy onto the same node; the
+   rebuild limit queues a second one behind the first, under the same load.
+2. Check the volume has exactly two healthy copies, one on metal1.
+3. Raise the volume's `numberOfReplicas` to 3. metal1 is cordoned and
+   `disable-scheduling-on-cordoned-node` is on, so the new copy goes to a
+   node without a copy, metal0, metal2 or metal3. A detached volume rebuilds
+   offline (`offline-replica-rebuilding`); Longhorn attaches it briefly and
+   detaches it again.
+4. When the new copy is healthy and the engine shows no `WO` replica, set
+   `numberOfReplicas` back to 2 and delete the metal1 copy. The volume never
+   runs on fewer than two copies.
+5. Stop if a voter goes NotReady, the receiving node logs over 100 slow etcd
+   requests a minute for three minutes in a row, or its NVMe reaches 70 °C:
+   delete the copy being built and set the count back to 2.
+
+If metal1 freezes while it still holds a copy, Longhorn rebuilds that copy
+elsewhere after its replenishment wait. While only two voters are up, set a
+large detached volume's `offlineRebuilding` to `disabled` so it keeps its
+one healthy copy and does not rebuild at full speed onto a voter's drive;
+set it back to `ignored` once its new copy is built. Before letting it
+rebuild, make sure metal1's Longhorn node reads `allowScheduling: false`, so
+Longhorn builds a new copy elsewhere instead of reusing the failed one on
+metal1. Delete the failed metal1 copy once the new one is healthy.
+
+A VolSync cache needs no rebuild: replace it as in
+[Replace a legacy Restic source cache](operations/backups.md#replace-a-legacy-restic-source-cache).
+A Direct mover for an application scaled to zero stays Pending, because it
+must run beside the application's pod, and holds its cache open. On
+2026-12-28 deleting the cache claim and then that mover's Job, after
+matching both owners to the `ReplicationSource`, removed the old cache
+within seconds; VolSync recreated the Job and an empty one-copy cache on
+`longhorn-volsync-clone` at once, and the new mover waits for the
+application as before.
