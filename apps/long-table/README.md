@@ -2,7 +2,7 @@
 
 The app runs at `https://table.kleinsorge.dev`. The shared gateway excludes this hostname from public DNS and denies requests outside the configured home network. The app uses the local speech service and stores its library, journal, and audio cache on the `long-table-data` Longhorn claim.
 
-During the December 27 recovery, the web deployment runs at one replica with a 1 GiB memory request. The journal and voice list are available without a model call. Speech stays paused, and automatic daily sessions stay disabled. Recheck capacity before restoring speech and confirm Claude allowance before re-enabling daily sessions.
+The web Deployment runs at one replica with a 1 GiB memory request. The journal and voice list are available without a model call. The web Deployment's `TABLE_DAILY_ENABLED` setting controls daily sessions independently of the local speech service.
 
 The table and speech images are built from the merged `long-table` default branch. `deployment.yaml` and `speech.yaml` name the images, and the `images` entries in `kustomization.yaml` (written by Kargo) set the deployed commit id and registry digest of each image. Read the deployed builds from `kubectl kustomize apps/long-table`; the tags in `deployment.yaml` and `speech.yaml` are only the starting values. The table reads `CLAUDE_CODE_OAUTH_TOKEN` from the SOPS-managed `long-table-claude-token` Secret. No client bundle or served file contains that value.
 
@@ -10,7 +10,9 @@ The table and speech images are built from the merged `long-table` default branc
 
 The speech service loads Kokoro on its first speech request and faster-whisper on its first transcription, then keeps both loaded. A local run of speech build `391174f5e35fa733289ed7aa59635ba3ec99cbd7` used 86 MiB idle, about 1.5 GiB after speech, about 3.2 GiB once transcription had loaded, and 4.2 GiB at peak with speech and transcription at once. It never reached the 5Gi limit.
 
-Its 2Gi request is below the fully loaded figure because no voter had 3Gi of unreserved memory while metal0 is out of the cluster. Only metal3 had room. With both models loaded, the service can bring a voter near the kubelet's 2Gi soft-eviction threshold. The kubelet then evicts the pod furthest over its request, which is likely this one. The Deployment replaces it, and it reloads its models on the next request. Raise the request to about 3.5Gi once the voter memory upgrade in [ADR 0002](../../docs/adr/0002-stage-control-plane-memory-upgrades.md) gives a voter room for it.
+The speech Deployment runs one replica on `metal0`, requests 4608Mi (4.5 GiB) and keeps its 5Gi limit. The worker had 22.5 GiB available before restoration; the voters that run workloads had only 6.4 and 4.0 GiB. With a 2 GiB kubelet soft-eviction threshold and daily variation in available memory, neither voter is a safe fallback. If `metal0` is unavailable, new speech pods stay Pending rather than run on a voter. The speech pod uses temporary local storage, not the web app's Longhorn claim.
+
+After reconciliation, check that the speech Deployment has one Ready replica on `metal0` and the Service has a Ready endpoint. From the table, verify that reading aloud produces playable audio and transcription returns the words of a short recording. Treat the first requests separately from later ones because the first requests load the models. Check for OOM kills or evictions and confirm that the worker remains above the kubelet's soft-eviction threshold.
 
 ## Redeploy
 

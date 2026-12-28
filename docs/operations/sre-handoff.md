@@ -1475,3 +1475,23 @@ and regenerates GRUB.
 - If the new pod is still not Ready near the startup deadline, check migration
   logs, probe events and node I/O pressure before retrying. If the probe change
   itself regresses readiness, revert it in Git and allow Argo CD to reconcile.
+
+### Long Table speech restoration, 2026-12-28 UTC
+
+- At 13:25 UTC, the web pod was Ready but the speech Deployment wanted zero
+  replicas and its Service had no endpoint. The API and etcd passed readiness.
+  Kubelet reported 22.51 GiB available on metal0, 6.41 GiB on metal2 and
+  4.04 GiB on metal3. The 4.2 GiB speech peak would leave metal2 just above
+  the 2 GiB soft-eviction threshold at that instant, and metal3 below it.
+- Git restores one speech replica with a 4608Mi request and the original 5Gi
+  limit. Only metal0 can take it. The speech container mounts only a temporary
+  directory; the web Deployment, its Longhorn claim and its daily-session
+  setting do not change.
+- After reconciliation, confirm one Ready speech pod and one Ready Service
+  endpoint on metal0. Check the worker's available memory, then verify
+  speech audio and transcription through the table. Record first-request
+  timings separately because each model loads on its first use. Check for
+  OOM kills, restarts or new memory pressure, and rerun the cluster smoke test.
+- If the worker cannot maintain headroom or speech fails after rollout,
+  investigate before allowing any voter placement. Reverting the change in
+  Git pauses speech again without changing table data.
