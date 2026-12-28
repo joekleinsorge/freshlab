@@ -7,6 +7,26 @@ data:
   10-remove-stale-lock.sh: |
     #!/bin/bash
     rm -f /config/qBittorrent/lockfile
+  20-open-web-ui.sh: |
+    #!/bin/bash
+    # The web UI opens without a login for clients on the home LAN and the
+    # cluster networks, which is where every request arrives from. qBittorrent
+    # keeps this in its config file, with no environment variable to set it.
+    conf=/config/qBittorrent/qBittorrent.conf
+    [ -f "$conf" ] || exit 0
+    tmp=$(mktemp)
+    {
+      grep -vE '^WebUI\\(AuthSubnetWhitelistEnabled|AuthSubnetWhitelist|LocalHostAuth)=' "$conf" | awk '
+        { print }
+        /^\[Preferences\]/ {
+          print "WebUI\\AuthSubnetWhitelistEnabled=true"
+          print "WebUI\\AuthSubnetWhitelist=10.244.0.0/16, 10.96.0.0/12, 192.168.0.0/16"
+          print "WebUI\\LocalHostAuth=false"
+        }'
+    } > "$tmp"
+    # Write through the existing file so its owner and mode stay as they are.
+    cat "$tmp" > "$conf"
+    rm -f "$tmp"
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -16,7 +36,7 @@ metadata:
   annotations:
     reloader.stakater.com/auto: "true"
 spec:
-  # Back on 2026-12-27, pinned to metal0. Set to 0 to turn it off; data and backups are kept.
+  # Back on 2026-12-27, pinned to metal0. Set to 0 to turn it off, and mark its appRoutes entry `paused`; data and backups are kept.
   replicas: 1
   strategy:
     type: Recreate

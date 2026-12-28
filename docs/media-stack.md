@@ -41,16 +41,16 @@ Jellyfin serves Plex's libraries from the same NAS share, mounted read-only.
 See [apps/jellyfin/README.md](../apps/jellyfin/README.md) for its setup,
 sizing and restore steps.
 
-## Reactivate Autobrr
+## Sign-in
 
-Autobrr is paused in Git, and Renovate skips it while it is paused. Before
-reactivating it, check that `autobrr-config` is bound and has a recent successful
-VolSync backup. Set `replicas` to `1` in `apps/autobrr/app.yaml`, remove `paused`
-from Autobrr's `appRoutes` entry in `system/istio-system/values.yaml` so its web
-page is routed again, and remove the `apps/autobrr/**` entry from the
-paused-workload rule in `renovate.json`. Keep the
-existing image pin for the first rollout so startup and image updates can be
-verified separately.
+Radarr, Sonarr and Prowlarr use `AUTH__METHOD=External` and qBittorrent's
+web UI accepts the home and cluster networks without a login (an init script sets
+it in its config file). Autobrr runs with its login disabled for requests from
+the pod network. Seerr keeps its own login: it stores that setting in its database,
+which Git does not manage. To turn an app off, set `replicas` to `0` and mark its
+`appRoutes` entry `paused` in `system/istio-system/values.yaml`.
+
+## Autobrr
 
 Autobrr runs as UID/GID 65532 with a read-only root filesystem. The pod's
 `fsGroup` gives it read/write access to `/config`, including files left by the

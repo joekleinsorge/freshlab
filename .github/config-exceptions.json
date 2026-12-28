@@ -301,7 +301,7 @@
     },
     {
       "manifest": "apps/prowlarr/app.yaml",
-      "sha256": "265bfcdfd7fbe3d329d6c3a595294317c3c22b3c9fec55593300a806787dfd96",
+      "sha256": "6ae41834d3d3cddc85c5835aaaa44e0caf91c60024b99cc4a910d04372861629",
       "reviewed": "2026-12-27",
       "reasons": {
         "KSV-0014": "Trivy requires a read-only root filesystem. The image writes to its own root filesystem at start, so it cannot be enforced without a change reviewed on a running cluster.",
@@ -322,7 +322,7 @@
     },
     {
       "manifest": "apps/qbittorrent/app.yaml",
-      "sha256": "86609f8dbe628374e0cebba09f859bc56e5a0f0244ccfbf2162d436a53f026c8",
+      "sha256": "a647483dfaee811d0610f9ff73c7328db3af095d460ec7c91bc8389ec6e3dec1",
       "reviewed": "2026-12-27",
       "reasons": {
         "KSV-0014": "Trivy requires a read-only root filesystem. The image writes to its own root filesystem at start, so it cannot be enforced without a change reviewed on a running cluster.",
@@ -343,7 +343,7 @@
     },
     {
       "manifest": "apps/radarr/app.yaml",
-      "sha256": "04ed95224aaba481edb5735a351990e60a562e26156666b4db3660afd8794953",
+      "sha256": "42e166a3c3f06dac853653d634418366bbcf5de172af2000c8842ceaee4365be",
       "reviewed": "2026-12-27",
       "reasons": {
         "KSV-0014": "Trivy requires a read-only root filesystem. The image writes to its own root filesystem at start, so it cannot be enforced without a change reviewed on a running cluster.",
@@ -364,7 +364,7 @@
     },
     {
       "manifest": "apps/sonarr/app.yaml",
-      "sha256": "3a4d5036b8e08446c319e3d860c6fc6d4d9abe1cd8e8d12868e7964f57704243",
+      "sha256": "93536b1d009e76f8f867519c8c8da69e6603e671345cbfca1e44612706efb656",
       "reviewed": "2026-12-27",
       "reasons": {
         "KSV-0014": "Trivy requires a read-only root filesystem. The image writes to its own root filesystem at start, so it cannot be enforced without a change reviewed on a running cluster.",
@@ -385,7 +385,7 @@
     },
     {
       "manifest": "apps/seerr/app.yaml",
-      "sha256": "8f1458cbfe84f4ddba729d7c0789dece439e4d22c0ac4589f9fd76c6ca0e24fb",
+      "sha256": "e3b04615b6f5006bdf2c47660ec07a71bf17ce406fc61c75619f73c538943fed",
       "reviewed": "2026-12-27",
       "reasons": {
         "KSV-0014": "Trivy requires a read-only root filesystem. The image writes to its own root filesystem at start, so it cannot be enforced without a change reviewed on a running cluster."

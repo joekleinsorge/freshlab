@@ -6,7 +6,7 @@ metadata:
   annotations:
     reloader.stakater.com/auto: "true"
 spec:
-  # Back on 2026-12-27, pinned to metal0. Set to 0 to turn it off; data and backups are kept.
+  # Back on 2026-12-27, pinned to metal0. Set to 0 to turn it off, and mark its appRoutes entry `paused`; data and backups are kept.
   replicas: 1
   strategy:
     type: Recreate
