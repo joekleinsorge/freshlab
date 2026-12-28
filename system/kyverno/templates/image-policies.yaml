@@ -73,15 +73,6 @@ spec:
             -----END PUBLIC KEY-----
     # Rollout portal releases are built, signed and pushed from a Mac while GitHub Actions minutes are used up, each with a one-time local key whose private half is discarded after the release, so these keys are trusted only for portal images.
     # Only the pinned release's key and the previous release's, which a revert of the pin restores, are kept: every key a portal image fails costs about 2 s of the webhook's 10 s fail-closed timeout.
-    # Rollout portal 0.3.2.
-    - name: rolloutportal032
-      cosign:
-        key:
-          data: |
-            -----BEGIN PUBLIC KEY-----
-            MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExuIHwgOZiXNQpL/9Bz9G+p1IuFOm
-            Idt2oy9CJx025LhqB+q3r68MYrDhxMwCZfgxT5+FGIDPAqtf/Da9SbnfGA==
-            -----END PUBLIC KEY-----
     # Rollout portal 0.3.3.
     - name: rolloutportal033
       cosign:
@@ -90,6 +81,15 @@ spec:
             -----BEGIN PUBLIC KEY-----
             MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZfcJFFy+mIoY0ENTyeHi2LTPQaHt
             eV/sfU0Xhrr+tkDJ0In3dm+jypHCVgbSVTdasAdeZu8ho0oNn2S6EFTR1Q==
+            -----END PUBLIC KEY-----
+    # Rollout portal 0.3.4.
+    - name: rolloutportal034
+      cosign:
+        key:
+          data: |
+            -----BEGIN PUBLIC KEY-----
+            MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8Rw2FO9MGJk3jp7sN7iTrybefoOS
+            ylMDU7IXDKs2UdkiBiuOTNtavi9p+0jFOI9XWTCdoAvGKXC24AnB7StWHQ==
             -----END PUBLIC KEY-----
     # Rollout demo releases published from a Mac while GitHub Actions minutes are used up carry this one-time local key's signature; its private half is discarded after those releases, and a later local publish adds a new key. Actions-built releases keep their keyless one.
     - name: rolloutdemo
@@ -110,6 +110,6 @@ spec:
             : image.startsWith('ghcr.io/joekleinsorge/rollout-demo@')
               ? verifyImageSignatures(image, [attestors.github, attestors.rolloutdemo])
             : image.startsWith('ghcr.io/joekleinsorge/rollout-portal:')
-              ? ([attestors.rolloutportal033, attestors.rolloutportal032].exists(a, verifyImageSignatures(image, [a]) > 0) ? 1 : 0)
+              ? ([attestors.rolloutportal034, attestors.rolloutportal033].exists(a, verifyImageSignatures(image, [a]) > 0) ? 1 : 0)
               : verifyImageSignatures(image, [attestors.github])
         ).all(e, e > 0)
