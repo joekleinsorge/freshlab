@@ -45,7 +45,8 @@ leader.
 
 Workloads get metal0's 27.6 GiB of allocatable memory beside metal2's and
 metal3's 19.7 GiB. metal0 rejoined on 2026-12-28 after two weeks out of the
-cluster, and reaches storage over a 100 Mb/s link. Without metal0, losing
+cluster. Its link negotiates 1000 Mb/s, but its Longhorn copies sit on a
+mechanical HDD (HW-005), the cluster's slowest storage. Without metal0, losing
 metal2 or metal3 leaves one node to run every workload and every volume on a
 single copy until that node returns. While Redis runs two pods on one node,
 losing that node leaves one sentinel, below their quorum of two, so Redis

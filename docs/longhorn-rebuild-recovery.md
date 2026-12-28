@@ -279,9 +279,8 @@ the node is uncordoned.
 
 Eviction of a node that still holds copies rebuilds all of them at once
 onto the other nodes, including metal2's and metal3's P300 drives, which
-stall etcd under large rebuilds. Move
-copies off a node first, one volume at a time, and only then request
-eviction:
+stall etcd under large rebuilds. Move copies off a node first, one volume at
+a time, and only then request eviction:
 
 1. Check that all three voters are Ready, no rebuild or VolSync mover is
    running, no backup starts in the next few minutes, and the receiving
@@ -291,9 +290,9 @@ eviction:
 2. Check the volume has exactly two healthy copies, one on metal1.
 3. Raise the volume's `numberOfReplicas` to 3. metal1 is cordoned and
    `disable-scheduling-on-cordoned-node` is on, so the new copy goes to a
-   node without a copy, metal0, metal2 or metal3. A detached volume rebuilds offline
-   (`offline-replica-rebuilding`); Longhorn attaches it briefly and detaches
-   it again.
+   node without a copy, metal0, metal2 or metal3. A detached volume rebuilds
+   offline (`offline-replica-rebuilding`); Longhorn attaches it briefly and
+   detaches it again.
 4. When the new copy is healthy and the engine shows no `WO` replica, set
    `numberOfReplicas` back to 2 and delete the metal1 copy. The volume never
    runs on fewer than two copies.
@@ -305,7 +304,10 @@ If metal1 freezes while it still holds a copy, Longhorn rebuilds that copy
 elsewhere after its replenishment wait. While only two voters are up, set a
 large detached volume's `offlineRebuilding` to `disabled` so it keeps its
 one healthy copy and does not rebuild at full speed onto a voter's drive;
-set it back to `ignored` once its new copy is built.
+set it back to `ignored` once its new copy is built. Before letting it
+rebuild, make sure metal1's Longhorn node reads `allowScheduling: false`, so
+Longhorn builds a new copy elsewhere instead of reusing the failed one on
+metal1. Delete the failed metal1 copy once the new one is healthy.
 
 A VolSync cache needs no rebuild: replace it as in
 [Replace a legacy Restic source cache](operations/backups.md#replace-a-legacy-restic-source-cache).
