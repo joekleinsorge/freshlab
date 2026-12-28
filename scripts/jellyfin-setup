@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Configure Jellyfin to serve the same NAS libraries as Plex and to sign in
-# with Dex.
+# Configure Jellyfin to serve the same NAS libraries as Plex, to open without
+# a password from a listed home account, and to sign in with Dex.
 #
 # Safe to re-run: the first-run wizard is completed only while it is still
 # open, only missing libraries are added, and the SSO plugin is installed (with
@@ -10,6 +10,7 @@ set -euo pipefail
 
 url="${JELLYFIN_URL:-https://jellyfin.kleinsorge.dev}"
 admin="${JELLYFIN_ADMIN_USER:-admin}"
+home_user="${JELLYFIN_HOME_USER:-freshlab}"
 dex_url="${DEX_URL:-https://dex.kleinsorge.dev}"
 
 # The admin password comes from the SOPS-managed jellyfin-admin Secret. It is
@@ -211,6 +212,40 @@ api GET "/Plugins/${sso_id}/Configuration" \
 api GET /System/Configuration/branding \
   | jq '.LoginDisclaimer = "<form action=\"/sso/OID/start/dex\"><button class=\"raised block emby-button button-submit\" type=\"submit\">Sign in with Dex</button></form>"' \
   | api POST /System/Configuration/branding --data @- >/dev/null
+
+# Jellyfin has no anonymous mode, and the site is reachable only from the home
+# network, so a passwordless account listed on the login page stands in for
+# one: a click on its tile signs in, and Remember Me keeps the browser signed
+# in. It is not an administrator, so server settings still need the local
+# admin or Dex. Remote access stays on because requests arrive from the
+# gateway's pod addresses. Lockout is off because every typed password fails
+# for an account that has none, and three failures would disable it.
+echo "Configuring the passwordless ${home_user} account"
+home_id="$(api GET /Users | jq -r --arg name "${home_user}" '[.[] | select(.Name == $name)][0].Id // ""')"
+if [[ -z "${home_id}" ]]; then
+  home_id="$(jq -n --arg name "${home_user}" '{Name: $name}' \
+    | api POST /Users/New --data @- | jq -r .Id)"
+fi
+if [[ "$(api GET "/Users/${home_id}" | jq -r .HasPassword)" == true ]]; then
+  api POST "/Users/Password?userId=${home_id}" --data '{"ResetPassword":true}' >/dev/null
+fi
+api GET "/Users/${home_id}" \
+  | jq '.Policy + {
+      IsAdministrator: false,
+      IsHidden: false,
+      IsDisabled: false,
+      EnableAllFolders: true,
+      EnabledFolders: [],
+      EnableRemoteAccess: true,
+      EnableMediaPlayback: true,
+      EnableAudioPlaybackTranscoding: true,
+      EnableVideoPlaybackTranscoding: true,
+      EnablePlaybackRemuxing: true,
+      EnableContentDeletion: false,
+      EnableContentDeletionFromFolders: [],
+      LoginAttemptsBeforeLockout: -1
+    }' \
+  | api POST "/Users/${home_id}/Policy" --data @- >/dev/null
 
 echo "Starting a library scan"
 api POST /Library/Refresh >/dev/null

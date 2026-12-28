@@ -25,7 +25,7 @@ The Deployment uses the `Recreate` strategy and has no PodDisruptionBudget, so n
 
 ## First setup and rebuilds
 
-`scripts/jellyfin-setup` completes the first-run wizard, adds the six libraries, enables GPU transcoding, sets up Dex sign-in and starts a library scan. It reads the admin password from the `jellyfin-admin` Secret, which comes from `freshlab-secrets/jellyfin-admin.sops.yaml`. It is safe to re-run: the wizard step runs only while the wizard is open, only missing libraries are added, and the SSO plugin is installed only while it is missing.
+`scripts/jellyfin-setup` completes the first-run wizard, adds the six libraries, enables GPU transcoding, sets up the passwordless `freshlab` account and Dex sign-in, and starts a library scan. It reads the admin password from the `jellyfin-admin` Secret, which comes from `freshlab-secrets/jellyfin-admin.sops.yaml`. It is safe to re-run: the wizard step runs only while the wizard is open, only missing libraries are added, and the SSO plugin is installed only while it is missing.
 
 ```shell
 ./scripts/jellyfin-setup
@@ -35,7 +35,9 @@ Until the script has run, anyone on the home network who opens the site can crea
 
 ## Sign-in
 
-People sign in with **Sign in with Dex** on the login page, using their Dex account. The script installs the SSO Authentication plugin 5.1.1 from [k0lin/jellyfin-plugin-sso](https://github.com/k0lin/jellyfin-plugin-sso), and refuses to install it unless the repository's checksum matches the reviewed release. Installing it restarts Jellyfin once. The script then points the plugin's `dex` provider at `https://dex.kleinsorge.dev` with the `jellyfin-sso` client.
+Jellyfin is reachable only from the home network and opens without a password or Dex. Jellyfin has no anonymous mode, so the login page lists a passwordless account, `freshlab`: click its tile, then **Sign In** with the password field left empty. **Remember Me** is on by default, so the browser stays signed in afterwards. The account sees every library and can play and transcode, but it is not an administrator and cannot delete media. Its lockout is off, because any password typed for it fails and three failures would otherwise disable it. Set `JELLYFIN_HOME_USER` to give the account another name.
+
+People can still sign in with **Sign in with Dex** on the login page, using their Dex account. The script installs the SSO Authentication plugin 5.1.1 from [k0lin/jellyfin-plugin-sso](https://github.com/k0lin/jellyfin-plugin-sso), and refuses to install it unless the repository's checksum matches the reviewed release. Installing it restarts Jellyfin once. The script then points the plugin's `dex` provider at `https://dex.kleinsorge.dev` with the `jellyfin-sso` client.
 
 - Only members of Dex's `freshlab-admins` group can sign in, and they are Jellyfin administrators with every library.
 - Each Dex user gets a Jellyfin account named after their email, such as `admin@kleinsorge.dev`. The account has a random password, so only Dex can sign in to it.
