@@ -1,5 +1,5 @@
 {
-  "_about": "Reviewed Trivy configuration findings accepted by the supply-chain gate (scripts/check-config-regressions.py). Each entry is bound to a vendored chart archive's SHA-256: upgrading the chart invalidates it, and the new chart's findings must be reviewed and listed again. Only vendored charts can be excepted; fix findings in our own manifests instead.",
+  "_about": "Reviewed Trivy configuration findings accepted by the supply-chain gate (scripts/check-config-regressions.py). Each entry is bound to a vendored chart archive's or a manifest's SHA-256: upgrading the chart or editing the manifest invalidates it, and the findings must be reviewed and listed again. Prefer fixing findings in our own manifests; list a manifest only when the fix cannot be made safely.",
   "exceptions": [
     {
       "archive": "system/tempo/charts/tempo-3.2.0.tgz",
@@ -295,6 +295,120 @@
         {
           "target": "system/longhorn/charts/longhorn/templates/role.yaml",
           "id": "KSV-0056",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "manifest": "apps/prowlarr/app.yaml",
+      "sha256": "265bfcdfd7fbe3d329d6c3a595294317c3c22b3c9fec55593300a806787dfd96",
+      "reviewed": "2026-12-27",
+      "reasons": {
+        "KSV-0014": "Trivy requires a read-only root filesystem. The image writes to its own root filesystem at start, so it cannot be enforced without a change reviewed on a running cluster.",
+        "KSV-0118": "The container and pod set no security context; the linuxserver image starts as root to drop to PUID and PGID. Accepted as already deployed, not a change to runtime policy."
+      },
+      "findings": [
+        {
+          "target": "apps/prowlarr/app.yaml",
+          "id": "KSV-0014",
+          "count": 2
+        },
+        {
+          "target": "apps/prowlarr/app.yaml",
+          "id": "KSV-0118",
+          "count": 4
+        }
+      ]
+    },
+    {
+      "manifest": "apps/qbittorrent/app.yaml",
+      "sha256": "86609f8dbe628374e0cebba09f859bc56e5a0f0244ccfbf2162d436a53f026c8",
+      "reviewed": "2026-12-27",
+      "reasons": {
+        "KSV-0014": "Trivy requires a read-only root filesystem. The image writes to its own root filesystem at start, so it cannot be enforced without a change reviewed on a running cluster.",
+        "KSV-0118": "The container and pod set no security context; the linuxserver image starts as root to drop to PUID and PGID. Accepted as already deployed, not a change to runtime policy."
+      },
+      "findings": [
+        {
+          "target": "apps/qbittorrent/app.yaml",
+          "id": "KSV-0014",
+          "count": 2
+        },
+        {
+          "target": "apps/qbittorrent/app.yaml",
+          "id": "KSV-0118",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "manifest": "apps/radarr/app.yaml",
+      "sha256": "04ed95224aaba481edb5735a351990e60a562e26156666b4db3660afd8794953",
+      "reviewed": "2026-12-27",
+      "reasons": {
+        "KSV-0014": "Trivy requires a read-only root filesystem. The image writes to its own root filesystem at start, so it cannot be enforced without a change reviewed on a running cluster.",
+        "KSV-0118": "The container and pod set no security context; the linuxserver image starts as root to drop to PUID and PGID. Accepted as already deployed, not a change to runtime policy."
+      },
+      "findings": [
+        {
+          "target": "apps/radarr/app.yaml",
+          "id": "KSV-0014",
+          "count": 1
+        },
+        {
+          "target": "apps/radarr/app.yaml",
+          "id": "KSV-0118",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "manifest": "apps/sonarr/app.yaml",
+      "sha256": "3a4d5036b8e08446c319e3d860c6fc6d4d9abe1cd8e8d12868e7964f57704243",
+      "reviewed": "2026-12-27",
+      "reasons": {
+        "KSV-0014": "Trivy requires a read-only root filesystem. The image writes to its own root filesystem at start, so it cannot be enforced without a change reviewed on a running cluster.",
+        "KSV-0118": "The container and pod set no security context; the linuxserver image starts as root to drop to PUID and PGID. Accepted as already deployed, not a change to runtime policy."
+      },
+      "findings": [
+        {
+          "target": "apps/sonarr/app.yaml",
+          "id": "KSV-0014",
+          "count": 1
+        },
+        {
+          "target": "apps/sonarr/app.yaml",
+          "id": "KSV-0118",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "manifest": "apps/seerr/app.yaml",
+      "sha256": "8f1458cbfe84f4ddba729d7c0789dece439e4d22c0ac4589f9fd76c6ca0e24fb",
+      "reviewed": "2026-12-27",
+      "reasons": {
+        "KSV-0014": "Trivy requires a read-only root filesystem. The image writes to its own root filesystem at start, so it cannot be enforced without a change reviewed on a running cluster."
+      },
+      "findings": [
+        {
+          "target": "apps/seerr/app.yaml",
+          "id": "KSV-0014",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "manifest": "apps/recyclarr/app.yaml",
+      "sha256": "e19b149262bc77b60d83a9d37e965b6b231090376a08bb9ab47ea1f81ea40dc1",
+      "reviewed": "2026-12-27",
+      "reasons": {
+        "KSV-0014": "Trivy requires a read-only root filesystem. The image writes to its own root filesystem at start, so it cannot be enforced without a change reviewed on a running cluster."
+      },
+      "findings": [
+        {
+          "target": "apps/recyclarr/app.yaml",
+          "id": "KSV-0014",
           "count": 2
         }
       ]

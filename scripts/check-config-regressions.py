@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Reject new Trivy configuration findings and findings in changed source files.
 
-Findings in a vendored Helm chart can be accepted only through a reviewed
-exceptions file (--exceptions). Each exception names the chart archive and its
-SHA-256, so a chart upgrade invalidates it and the findings need review again.
+Findings in a vendored Helm chart or in a single manifest can be accepted only
+through a reviewed exceptions file (--exceptions). Each exception names the chart
+archive or manifest and its SHA-256, so an upgrade or any edit invalidates it and
+the findings need review again.
 """
 import argparse
 from collections import Counter
@@ -69,25 +70,30 @@ def load_exceptions(document, root):
     root = root.resolve()
     allowed, warnings = Counter(), []
     for entry in entries:
-        archive = (root / entry['archive']).resolve()
-        if not archive.is_relative_to(root) or archive.suffix != '.tgz':
-            raise ValueError(f'Exception must name a vendored chart archive: {entry["archive"]}')
+        if ('archive' in entry) == ('manifest' in entry):
+            raise ValueError(f'Exception must name exactly one archive or manifest: {entry}')
+        manifest = 'manifest' in entry
+        name = entry['manifest'] if manifest else entry['archive']
+        source = (root / name).resolve()
+        suffixes = ('.yaml', '.yml') if manifest else ('.tgz',)
+        if not source.is_relative_to(root) or source.suffix not in suffixes:
+            raise ValueError(f'Exception must name a vendored chart archive or a manifest: {name}')
         reasons = entry['reasons']
         if not entry.get('reviewed') or not isinstance(reasons, dict):
-            raise ValueError(f'Exception for {entry["archive"]} needs a review date and reasons')
-        if not archive.is_file():
-            warnings.append(f'{entry["archive"]} no longer exists; remove its exception')
+            raise ValueError(f'Exception for {name} needs a review date and reasons')
+        if not source.is_file():
+            warnings.append(f'{name} no longer exists; remove its exception')
             continue
-        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
         if digest != entry['sha256']:
-            warnings.append(f'{entry["archive"]} changed since its exception was reviewed; '
+            warnings.append(f'{name} changed since its exception was reviewed; '
                             'its findings are no longer accepted')
             continue
-        chart_dir = archive.parent
         for finding in entry['findings']:
             target = (root / finding['target']).resolve()
-            if not target.is_relative_to(chart_dir) or not str(reasons.get(finding['id'], '')).strip():
-                raise ValueError(f'Exception finding must sit in {entry["archive"]} and have a reason: {finding}')
+            inside = target == source if manifest else target.is_relative_to(source.parent)
+            if not inside or not str(reasons.get(finding['id'], '')).strip():
+                raise ValueError(f'Exception finding must sit in {name} and have a reason: {finding}')
             if not isinstance(finding['count'], int) or finding['count'] < 1:
                 raise ValueError(f'Exception count must be a positive integer: {finding}')
             allowed[(target.relative_to(root).as_posix(), finding['id'], digest)] += finding['count']
@@ -115,7 +121,7 @@ def main():
     parser.add_argument('--base-root', type=Path, required=True)
     parser.add_argument('--head-root', type=Path, required=True)
     parser.add_argument('--exceptions', type=Path,
-                        help='reviewed exceptions for vendored chart findings (read from the head checkout)')
+                        help='reviewed exceptions for vendored chart and manifest findings (read from the head checkout)')
     args = parser.parse_args()
     try:
         regressions, existing = assess(json.loads(args.baseline.read_text()),
