@@ -1,5 +1,6 @@
 {
   "expected_nodes": [
+    "metal0",
     "metal1",
     "metal2",
     "metal3"
