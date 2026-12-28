@@ -57,6 +57,13 @@ Grafana’s Dex client secret and the provisioning reload credentials enter the
 pod through Secret references. The sidecar reloads provisioning through
 Grafana’s loopback endpoint.
 
+Each new platform Grafana pod migrates a fresh SQLite database on `emptyDir`.
+The HTTP startup probe lets Grafana take up to about 20 minutes to listen before
+Kubernetes restarts it. Liveness waits for startup to succeed; readiness still
+requires `/api/health` to confirm the database is healthy. After a rollout,
+check that the new Grafana container is Ready with zero restarts, especially
+if the pod lands on metal0.
+
 When updating the chart, check the upstream sidecar version against the local
 image pin. After reconciliation, confirm the Argo CD revision and pod readiness.
 Check that Grafana opens without a sign-in and still shows a dashboard from an

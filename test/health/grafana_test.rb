@@ -42,3 +42,16 @@ unless client_secret == {"name" => "grafana-secrets", "key" => "GRAFANA_SSO_CLIE
 end
 
 puts "Grafana render: ConfigMap-only RBAC, dashboard and datasource watches, local reload hooks, and Dex Secret reference verified."
+
+# The cold-start incident requires a pod with a fresh SQLite database to become Ready without a probe-induced restart.
+grafana = pod.fetch("containers").find { |container| container.fetch("name") == "grafana" }
+startup = grafana.fetch("startupProbe", {})
+unless startup["httpGet"] == {"path" => "/healthz", "port" => "grafana"} &&
+       startup.fetch("periodSeconds", 0) * startup.fetch("failureThreshold", 0) == 20 * 60
+  raise "Grafana must give the HTTP listener a 20-minute startup probe budget before liveness can restart it"
+end
+unless grafana.dig("readinessProbe", "httpGet") == {"path" => "/api/health", "port" => "grafana"}
+  raise "Grafana must check database health before becoming Ready"
+end
+
+puts "Grafana render: bounded startup probe and database-aware readiness verified."
