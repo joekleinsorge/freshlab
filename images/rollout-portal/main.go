@@ -58,6 +58,8 @@ type AppConfig struct {
 	Image        string                  `json:"image"`
 	Metrics      map[string]MetricConfig `json:"metrics"`
 	Environments []EnvConfig             `json:"environments"`
+	// ErrorDemo names a build that is broken on purpose, for Inject errors.
+	ErrorDemo *ErrorDemoConfig `json:"errorDemo,omitempty"`
 }
 
 type EnvConfig struct {
@@ -124,6 +126,11 @@ func loadConfig(path string) (*Config, error) {
 		for _, env := range app.Environments {
 			if !validName(env.Name) || !validName(env.Namespace) || !validName(env.Rollout) {
 				return nil, fmt.Errorf("app %q: environment %q needs a name, namespace and rollout", app.Name, env.Name)
+			}
+		}
+		if app.ErrorDemo != nil {
+			if err := app.ErrorDemo.validate(&app); err != nil {
+				return nil, fmt.Errorf("app %q: errorDemo %w", app.Name, err)
 			}
 		}
 	}
@@ -256,6 +263,7 @@ type Server struct {
 	// traffic is nil when the config has no traffic section.
 	traffic *Traffic
 	steps   *StepLog
+	demo    *ErrorDemo
 	log     *slog.Logger
 	pod     string
 	now     func() time.Time
@@ -274,6 +282,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /api/apps/{app}/traffic", s.handleTraffic)
 	mux.HandleFunc("POST /api/apps/{app}/envs/{env}/rollout/{action}", s.handleRolloutAction)
 	mux.HandleFunc("POST /api/apps/{app}/envs/{env}/deploy", s.handleDeploy)
+	mux.HandleFunc("POST /api/apps/{app}/envs/{env}/error-demo", s.handleErrorDemo)
 	return securityHeaders(mux)
 }
 
@@ -385,16 +394,29 @@ func (s *Server) envView(app *AppConfig, d *envData, freight []Freight, freightE
 			versions[ps.Hash] = imageVersion(ps.Image, freightByDigest(freight))
 		}
 	}
+	// A build broken on purpose is no version to return to, and returning
+	// from it is the end of the error demo, not a release that finished.
+	history, broken := versions, ""
+	if dm := app.ErrorDemo; dm != nil {
+		history, broken = withoutVersion(versions, dm.Version), dm.Version
+	}
 	in := envInput{Config: d.cfg, Rollout: d.ro, Versions: versions, Run: d.run, Events: d.events,
-		Metrics: app.Metrics, Argo: argo, Now: s.now(), Previous: previousVersion(d.ro, d.sets, versions)}
+		Metrics: app.Metrics, Argo: argo, Now: s.now(), Previous: previousVersion(d.ro, d.sets, history), Broken: broken}
 	if d.stage != nil {
 		in.DeployFailed = failedDeploy(d.stage, freight)
-		if rb := rollbackVersion(d.ro, d.sets, versions); rb != "" && deployableFreight(freight, d.stage, rb) != nil {
+		if rb := rollbackVersion(d.ro, d.sets, history); rb != "" && deployableFreight(freight, d.stage, rb) != nil {
 			in.RollbackTo = rb
 		}
 	}
 	ev := buildEnvView(in)
 	ev.ActiveSince = s.steps.ActiveSince(d.cfg.Namespace, d.cfg.Rollout, d.ro, d.events, d.sets)
+	if dm := app.ErrorDemo; dm != nil && dm.Environment == d.cfg.Name {
+		ev.ErrorDemo = s.demo.View(app.Name, d.cfg.Name)
+		present := findFreight(freight, dm.freightName(app.Image)) != nil
+		if freightErr == nil && demoBlocked(dm, d.cfg.Name, present, d.stage, d.ro, false) == "" {
+			ev.Actions = append(ev.Actions, demoAction(dm, d.cfg.Name, ev.Version))
+		}
+	}
 	switch {
 	case freightErr != nil:
 		ev.Errors = append(ev.Errors, ErrorView{Headline: "Deploys are unavailable right now.", Detail: freightErr.Error()})
@@ -426,7 +448,7 @@ func (s *Server) link(ctx context.Context, app *AppConfig, data []envData, envs 
 		promotable = deployableFreight(freight, target, from.Version)
 	}
 	busy := target != nil && target.Status.CurrentPromotion != nil && target.Status.CurrentPromotion.Name != ""
-	return linkView(from, to, newest, oldest, changes, promotable, busy)
+	return holdBroken(linkView(from, to, newest, oldest, changes, promotable, busy), newest, app.ErrorDemo)
 }
 
 func (d *envData) stableHash() string {
@@ -639,6 +661,10 @@ func (s *Server) handleRolloutAction(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
+	if (action == ActionPromoteFull || action == ActionRetry) && rollsBroken(app, &ro) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": app.ErrorDemo.Version + " is broken on purpose, so it never takes all traffic."})
+		return
+	}
 	patches, err := planAction(action, &ro)
 	if err != nil {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": strings.TrimPrefix(err.Error(), errNotApplicable.Error()+": ")})
@@ -677,6 +703,10 @@ func (s *Server) handleDeploy(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil || !versionName.MatchString(body.Version) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Choose a version to deploy."})
+		return
+	}
+	if d := app.ErrorDemo; d != nil && body.Version == d.Version {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": body.Version + " is broken on purpose; only Inject errors deploys it."})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -766,6 +796,7 @@ func main() {
 
 	s := &Server{cfg: cfg, kube: kube, reg: NewRegistry("https://ghcr.io"), gh: NewGitHub("https://api.github.com", "https://github.com"),
 		steps: NewStepLog(kube, cfg), log: log, pod: os.Getenv("POD_NAME"), now: time.Now}
+	s.demo = NewErrorDemo(kube, cfg, log, s.recordEvent)
 	if t := cfg.Traffic; t != nil {
 		var prom *Prometheus
 		var loki *Loki
@@ -786,6 +817,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	go s.steps.Run(ctx)
+	go s.demo.Run(ctx)
 	if s.traffic != nil {
 		go s.traffic.gateway.Run(ctx)
 	}

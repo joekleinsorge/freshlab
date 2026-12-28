@@ -193,9 +193,11 @@ from `apps/shop-api`. Each namespace is named for its Application. Each service
 is its own Kargo project, `kargo-shop-web` and `kargo-shop-api`, with Stages
 named `dev` and `prod`, a SemVer Warehouse and an automatic dev Stage; prod
 waits for the rollout portal's Promote after a two-minute soak. Both Warehouses
-admit only the exact 1.1.1 release that every overlay pins. Admit the known-bad
-1.2.1 in one project at a time and restore that dev Stage's verified 1.1.1
-Freight and Git pin before moving on.
+admit only the exact 1.1.1 release that every overlay pins. The rollout
+portal's **Inject errors** runs the known-bad shop-api 1.2.1 in dev and
+returns dev to its earlier build on its own. Admit shop-web 1.2.1 by hand, one
+project at a time, and restore that dev Stage's verified 1.1.1 Freight and Git
+pin before moving on.
 The full sequence and cleanup are in `apps/shop-web/README.md`. The code is in
 the private `joekleinsorge/demo-shop` repository; images are public, so no pull
 secret exists.
@@ -274,5 +276,7 @@ https://deploy.kleinsorge.dev (no login, like the Rollouts dashboard, so the sha
 traffic split, analysis results, and buttons to pause, resume, skip a step,
 promote fully, abort, retry, promote Freight, or roll back to the previous
 Freight. Rollbacks and promotions go through Kargo, so they land in Git.
-Pipelines are listed in `platform/rollout-portal/config.json`; each grants the
+**Inject errors** deploys an app's build that fails on purpose (shop-api 1.2.1)
+to dev so its canary fails and rolls back, then returns dev to its earlier
+build: two commits to `main` per demo. Pipelines are listed in `platform/rollout-portal/config.json`; each grants the
 portal a narrow Role. See `images/rollout-portal/README.md`.

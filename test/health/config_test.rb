@@ -1,6 +1,7 @@
 require "yaml"
 require "open3"
 require "json"
+require "digest"
 
 def render(path)
   output, status = Open3.capture2("helm", "template", File.basename(path), path, "-n", File.basename(path))
@@ -867,8 +868,19 @@ portal_config.fetch("apps").each do |app|
     {"apiGroups" => ["kargo.akuity.io"], "resources" => ["freights"], "verbs" => %w[get list]},
     {"apiGroups" => ["kargo.akuity.io"], "resources" => ["promotions"], "verbs" => ["create"]}
   ]
+  if (demo = app["errorDemo"])
+    # Kargo names a Freight after its contents (GenerateFreightID), so the
+    # one build the portal may delete is the demo's broken build.
+    freight = Digest::SHA1.hexdigest("Warehouse/#{demo.fetch('warehouse')}:#{app.fetch('image')}:#{demo.fetch('version')}@#{demo.fetch('digest')}")
+    allowed_rules = [
+      allowed_rules[0],
+      {"apiGroups" => ["kargo.akuity.io"], "resources" => ["freights"], "verbs" => %w[get list create]},
+      {"apiGroups" => ["kargo.akuity.io"], "resources" => ["freights"], "resourceNames" => [freight], "verbs" => ["delete"]},
+      {"apiGroups" => ["kargo.akuity.io"], "resources" => ["promotions"], "verbs" => %w[create list]}
+    ]
+  end
   check(objects.select { |r| r["kind"] == "Role" }.map { |r| r["rules"] } == [allowed_rules],
-        "#{project} must let the rollout portal promote exactly its configured Stages and read Freight")
+        "#{project} must let the rollout portal promote exactly its configured Stages and read Freight, and delete only its error demo's build")
   check(objects.select { |r| r["kind"] == "RoleBinding" }.map { |r| r.slice("roleRef", "subjects") } == [portal_binding],
         "#{project} must bind only its rollout-portal Role to the rollout portal ServiceAccount")
 end

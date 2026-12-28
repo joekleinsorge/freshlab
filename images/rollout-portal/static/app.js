@@ -92,9 +92,9 @@
 
   function actionButton(app, env, a) {
     const base = `/api/apps/${encodeURIComponent(app.name)}/envs/${encodeURIComponent(env.name)}`;
-    const fn = a.version
-      ? () => post(base + '/deploy', { version: a.version })
-      : () => post(`${base}/rollout/${a.id}`);
+    let fn = () => post(`${base}/rollout/${a.id}`);
+    if (a.version) fn = () => post(base + '/deploy', { version: a.version });
+    if (a.id === 'error-demo') fn = () => post(base + '/error-demo');
     const btn = h('button', { type: 'button', class: a.id === 'rollback' ? 'rollback' : a.danger ? 'danger' : '' }, a.label);
     btn.addEventListener('click', () => run(btn, fn, a.confirm));
     return btn;
@@ -187,6 +187,16 @@
       i === env.errors.length - 1 && retry.length ? h('div', { class: 'buttons' }, retry.map((a) => actionButton(app, env, a))) : null));
   }
 
+  // The error demo's note stays in its column from Inject errors until the
+  // environment is back on its earlier build, and a while after.
+  function demoPanel(env) {
+    const d = env.errorDemo;
+    if (!d) return null;
+    return h('div', { class: 'panel demo' },
+      h('h3', {}, 'Error demo'),
+      h('p', {}, d.text, d.until && h('span', { 'data-until': d.until }, countdown(d.until)), d.until && '.'));
+  }
+
   // The idle line's rate comes from the gateway, which the page asks every
   // 2 s; until it answers the line shows the version alone.
   function envTraffic(name) {
@@ -208,7 +218,7 @@
     const pods = env.pods.total
       ? (env.pods.ready === env.pods.total ? plural(env.pods.total, 'pod') : `${env.pods.ready} of ${plural(env.pods.total, 'pod')} ready`)
       : 'no pods';
-    const idleButtons = env.canary ? [] : env.actions.filter((a) => a.id === 'rollback' || a.id === 'resume' || a.id === 'pause');
+    const idleButtons = env.canary ? [] : env.actions.filter((a) => ['rollback', 'resume', 'pause', 'error-demo'].includes(a.id));
     const col = h('div', { class: 'env' },
       h('div', { class: 'label' }, env.name),
       null,
@@ -221,6 +231,8 @@
         h('span', { 'data-active-since': env.activeSince }, activeTime(env.activeSince))),
         h('span', {}, `Started ${new Date(env.activeSince).toLocaleString()}`))
       : h('p', { class: 'active-time' }, 'Active time unavailable'));
+    const demo = demoPanel(env);
+    if (demo) col.append(demo);
     col.append(...errorPanels(app, env));
     if (env.canary) col.append(canaryPanel(app, env));
     else {

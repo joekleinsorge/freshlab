@@ -133,3 +133,12 @@ func (k *Kube) MergePatch(ctx context.Context, path string, patch any) error {
 func (k *Kube) Create(ctx context.Context, path string, obj any, out any) error {
 	return k.do(ctx, http.MethodPost, path, "application/json", obj, out)
 }
+
+func (k *Kube) Delete(ctx context.Context, path string) error {
+	return k.do(ctx, http.MethodDelete, path, "", nil, nil)
+}
+
+func isConflict(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.Code == http.StatusConflict
+}

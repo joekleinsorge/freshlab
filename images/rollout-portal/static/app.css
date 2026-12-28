@@ -71,6 +71,8 @@ main { padding: 28px var(--pad) 64px; }
 .panel.error h3 { color: var(--red); }
 .panel.canary { background: var(--canary-soft); }
 .panel.canary.failed { background: var(--red-soft); }
+.panel.demo { border: 1.5px solid var(--line); }
+.panel.demo p { margin: 0; }
 .panel-meta { margin-bottom: 8px; }
 .panel-meta h3 { margin-bottom: 2px; }
 .panel-meta .when { color: var(--muted); font-size: 13px; font-family: var(--mono); }

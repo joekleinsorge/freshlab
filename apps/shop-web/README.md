@@ -123,10 +123,15 @@ and soaked.
    history and recent requests. After it settles, check new measured
    requests go to stable only. In **What changed**, compare the file and line
    counts for the release to `dev.kleinsorge.diffstat` on its running image.
-4. To show automatic rollback, admit 1.2.1 in **one** project, preferably by
-   creating its Freight (below): the Warehouse then stays on `"1.1.1"` and
-   recovery needs no merge. Leave the other project on 1.1.1: a bad API also
-   makes the storefront answer 502s.
+4. To show automatic rollback in shop-api, press **Inject errors** in the
+   portal's shop-api dev column. It admits 1.2.1, deploys it to dev, returns
+   dev to the build before it once the canary has been stopped, and deletes
+   the 1.2.1 Freight, all on its own (see the portal's
+   [Error demo](../../images/rollout-portal/README.md#error-demo)). For
+   shop-web, admit 1.2.1 by creating its Freight (below): the Warehouse then
+   stays on `"1.1.1"` and recovery needs no merge. Run one fault at a time
+   and leave the other project on 1.1.1: a bad API also makes the storefront
+   answer 502s.
    Record the selected app's dev portal: 1.2.1 serves cleanly at 10%, then both
    named versions have measured traffic during the configured 25% pause.
    Capture the history and recent requests, then the failed analysis and new
@@ -165,8 +170,9 @@ EOF
 
 ### Recover dev after each fault
 
-The Rollout abort sends traffic to stable; it does not restore the digest in
-Git. A Warehouse constraint also does not withdraw existing Freight. Wait
+Inject errors recovers shop-api dev itself. The rest of this section is for a
+fault started by hand. The Rollout abort sends traffic to stable; it does not
+restore the digest in Git. A Warehouse constraint also does not withdraw existing Freight. Wait
 for the fault Promotion to become terminal before restoring the digest. It
 already is when the canary fails: the Promotion succeeds once Argo CD syncs.
 The portal then shows **Canary failed** with **Retry 1.2.1**, and no button

@@ -37,6 +37,7 @@ Buttons appear only when they act:
 | Retry the deploy | after a deploy that did not finish | Asks the pipeline to deploy that version again. |
 | Roll back to X | when idle and an earlier version exists | Asks the pipeline to deploy the previous version. |
 | Promote X to prod | when dev has settled on a version cleared for prod | Asks the pipeline to deploy it. |
+| Inject errors | when idle, in the one environment an app's `errorDemo` names | Deploys the app's build that is broken on purpose; see [Error demo](#error-demo). |
 
 Health checks are plain rows. Each metric's label and format (`percent` for a
 0-1 fraction, `milliseconds` for seconds, `number`) come from `metrics` in
@@ -97,7 +98,49 @@ Services, so a Service that is not named in the Rollout is never read.
 Rollout controls change the Rollout's live state, as the Argo Rollouts CLI and
 the Argo CD actions do. Argo CD does not report them as drift because Git
 never sets those fields. Every action is logged with the user and leaves an
-Event on the Rollout (reason `PortalAction` or `PortalDeploy`).
+Event on the Rollout (reason `PortalAction`, `PortalDeploy` or
+`PortalErrorDemo`).
+
+## Error demo
+
+Inject errors lets anyone watch a canary fail its health checks and roll back
+on its own. An app's `errorDemo` in `config.json` names an environment before
+the last one, and one build of the app that is broken on purpose: shop-api
+1.2.1 answers half of its requests with errors from 70 s after it starts. A
+press, after a confirm, goes like this:
+
+1. The portal creates that build's Freight, since the pipeline's Warehouse
+   admits only good releases, and asks the pipeline to deploy it. The deploy
+   is an ordinary one: a commit to `main` and an Argo CD sync.
+2. The canary starts and the Live traffic band shows it. Once the errors
+   begin, the background analysis fails and Argo Rollouts aborts the canary:
+   all traffic goes back to the stable version within one 30 s measurement.
+3. The stopped canary's pods stay for the Rollout's
+   `abortScaleDownDelaySeconds` (120 s for shop-api, 30 s by default) and then
+   go. The page counts down to that moment.
+4. The portal then deploys the environment's previous build again (a second
+   commit to `main`) and, once the environment runs it, deletes the broken
+   build's Freight, so nothing can deploy it later.
+
+A note at the top of the environment's column says where the demo is, and for
+10 minutes afterwards how it ended. If the canary neither fails nor finishes
+within 15 minutes (for example because someone paused it), or if it passes,
+the portal returns the environment all the same. The demo's state lives in
+the cluster, so a portal restart picks it up again from the broken build's
+Freight.
+
+The broken build never takes all traffic and never reaches prod by the
+portal: Send all traffic, Retry and Retry the deploy are not offered for it and
+refused by the server, Deploy by version refuses it, Promote is never offered
+for it, and prod has no automatic promotion. The Freight is created with a
+discovery time of 1970, older than every real build, so the pipeline never
+auto-promotes it either. While the demo runs, the pipeline's own stage check
+may mark the build verified in dev, so a person in the pipeline's own UI could
+still promote it to prod until it is deleted at the end of the demo.
+
+Inject errors is offered only when it would start: the environment takes new
+builds directly, has an earlier build to return to, is healthy with no rollout
+or deploy under way, and is not already running the broken build.
 
 ## Access
 
@@ -129,7 +172,11 @@ cluster-wide rights. Each pipeline grants it:
 - in `istio-system`, `system/istio-system/templates/rollout-portal-access.yaml`:
   list the gateway's pods, which is how the portal finds the metrics to read;
 - in the pipeline's project, a Role in `kargo.yaml`: get and `promote` the named
-  Stages, read Freight, create Promotions.
+  Stages, read Freight, create Promotions. With an `errorDemo` it may also
+  create Freight, list Promotions and delete the one Freight of the broken
+  build. Kargo names a Freight after its contents (the SHA-1 of
+  `Warehouse/<warehouse>:<image>:<tag>@<digest>`), so that rule names it;
+  `test/health/config_test.rb` checks the name against the config.
 
 ## Adding a pipeline
 
