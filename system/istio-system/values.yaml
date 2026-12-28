@@ -73,7 +73,6 @@ externallyManagedNamespaces:
   - hermes
   - jellyfin
   - kube-prometheus-stack
-  - media-auth
   - paperless
   - plex
   - prowlarr
@@ -94,19 +93,10 @@ publicGatewayAddress: 192.168.1.228
 # rollout-portal-home-only.
 longTableHomeCIDR: 192.168.1.0/24
 
-# Hostnames served through the media-auth gateway, each as <name>.kleinsorge.dev.
-# auth is the shared OAuth callback host; keep the rest in step with the
-# protected appRoutes and the nginx upstream map in media-auth-resources.yaml.
-mediaAuthHosts:
-  - auth
-  - autobrr
-  - prowlarr
-  - qbittorrent
-  - radarr
-  - sonarr
-  - tautulli
-
 # Retired entries retain Namespace ownership without rendering a public route.
+# Paused entries are apps scaled to zero: they render no route until the app
+# runs again, because the smoke test checks every route and a route to a
+# stopped app answers 503. Remove `paused` when scaling the app back up.
 appRoutes:
   - {namespace: authelia, name: authelia, hostname: authelia.kleinsorge.dev, service: authelia, port: 80}
   - {namespace: dex, name: dex, hostname: dex.kleinsorge.dev, service: dex, port: 5556}
@@ -139,14 +129,14 @@ appRoutes:
   - {namespace: librespeed, name: librespeed, hostname: speed.kleinsorge.dev, service: librespeed, port: 80}
   - {namespace: longhorn, name: longhorn, hostname: longhorn.kleinsorge.dev, service: longhorn-frontend, port: 80, createNamespace: false}
   - {namespace: paperless, name: paperless, hostname: paperless.kleinsorge.dev, service: paperless, port: 8000}
-  - {namespace: autobrr, name: autobrr, hostname: autobrr.kleinsorge.dev, service: autobrr, port: 7474, dataplaneMode: none, protected: true}
+  - {namespace: autobrr, name: autobrr, hostname: autobrr.kleinsorge.dev, service: autobrr, port: 7474, dataplaneMode: none, paused: true}
   - {namespace: plex, name: plex, hostname: plex.kleinsorge.dev, service: plex, port: 32400}
-  - {namespace: prowlarr, name: prowlarr, hostname: prowlarr.kleinsorge.dev, service: prowlarr, port: 9696, dataplaneMode: none, protected: true}
-  - {namespace: qbittorrent, name: qbittorrent, hostname: qbittorrent.kleinsorge.dev, service: qbittorrent, port: 8080, dataplaneMode: none, protected: true}
-  - {namespace: radarr, name: radarr, hostname: radarr.kleinsorge.dev, service: radarr, port: 7878, dataplaneMode: none, protected: true}
+  - {namespace: prowlarr, name: prowlarr, hostname: prowlarr.kleinsorge.dev, service: prowlarr, port: 9696, dataplaneMode: none, paused: true}
+  - {namespace: qbittorrent, name: qbittorrent, hostname: qbittorrent.kleinsorge.dev, service: qbittorrent, port: 8080, dataplaneMode: none, paused: true}
+  - {namespace: radarr, name: radarr, hostname: radarr.kleinsorge.dev, service: radarr, port: 7878, dataplaneMode: none, paused: true}
   - {namespace: romm, name: romm, hostname: romm.kleinsorge.dev, service: romm, port: 80}
   # Rollout controls with no login, like the Argo Rollouts dashboard.
   - {namespace: rollout-portal, name: rollout-portal, hostname: deploy.kleinsorge.dev, service: rollout-portal, port: 80}
   # Seerr is scaled to zero. Restore its route here when re-enabling the app.
-  - {namespace: sonarr, name: sonarr, hostname: sonarr.kleinsorge.dev, service: sonarr, port: 8989, dataplaneMode: none, protected: true}
-  - {namespace: tautulli, name: tautulli, hostname: tautulli.kleinsorge.dev, service: tautulli, port: 8181, dataplaneMode: none, protected: true}
+  - {namespace: sonarr, name: sonarr, hostname: sonarr.kleinsorge.dev, service: sonarr, port: 8989, dataplaneMode: none, paused: true}
+  - {namespace: tautulli, name: tautulli, hostname: tautulli.kleinsorge.dev, service: tautulli, port: 8181, dataplaneMode: none, paused: true}

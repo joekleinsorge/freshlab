@@ -1,8 +1,8 @@
 # Remind
 
 Remind serves the Kindle highlight library at https://remind.kleinsorge.dev.
-The application listens on pod loopback; the Service exposes only OAuth2 Proxy.
-Dex grants access to `freshlab-admins` and uses the `remind-sso` static client.
+Remind is reachable only from the home network, so the Service exposes the
+application directly with no sign-in.
 The root ApplicationSet disables namespace creation for Remind: its restricted
 namespace is created by `freshlab-secrets`, and the apps project cannot create
 cluster-scoped Namespace resources.
@@ -19,9 +19,8 @@ store supports one writer.
 
 ## Credentials
 
-SOPS/KSOPS manages `remind-sso`, `ghcr-pull`, and
-`remind-data-volsync-restic` through `freshlab-secrets`. The matching Dex client
-secret is stored in `dex-secrets`; rotate both sides together. The optional
+SOPS/KSOPS manages `ghcr-pull` and `remind-data-volsync-restic` through
+`freshlab-secrets`. The optional
 `remind-sendgrid` secret enables email when it contains `SENDGRID_API_KEY`,
 `SENDER_EMAIL`, `RECIPIENT_EMAIL`, and `REMIND_EMAIL_TIME=05:00`.
 Email scheduling is disabled unless configured explicitly. Provider acceptance
@@ -72,7 +71,5 @@ kubectl logs deployment/remind -c remind -n remind
 curl -I https://remind.kleinsorge.dev/
 ```
 
-The public route must redirect unauthenticated requests to Dex. `/healthz`
-intentionally bypasses login. Library, export, import, review, and status APIs
-remain behind the auth proxy. The Daily email tab and authenticated
-`/api/status` endpoint expose persisted delivery outcomes.
+The public route must answer with the library, not a sign-in page. The Daily
+email tab and the `/api/status` endpoint expose persisted delivery outcomes.

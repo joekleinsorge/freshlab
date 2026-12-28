@@ -139,6 +139,12 @@ spec:
               value: groups
             - name: OIDC_ROLE_ADMIN
               value: freshlab-admins
+            # RomM is reachable only from the home network, so visitors browse
+            # and play without signing in. Kiosk mode is RomM's only open mode
+            # and is read-only: scans, uploads, edits and server-side saves
+            # still need the Dex sign-in above.
+            - name: KIOSK_MODE
+              value: "true"
           volumeMounts:
             - name: romm-resources
               mountPath: /romm/resources

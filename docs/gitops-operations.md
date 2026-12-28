@@ -27,10 +27,16 @@ restricted by dedicated AppProjects.
 
 ## Access
 
-Dex is the shared OIDC provider for Grafana, Argo CD, and Argo Workflows.
-The built-in Dex administrator belongs to `freshlab-admins`; Argo CD maps that
-group to the admin role while all other authenticated users are read-only.
-Argo Workflows uses the same group for its administrative service account.
+Grafana, Argo CD and Argo Workflows are reachable only from the home network,
+so they open without a sign-in. Grafana gives anonymous visitors its Admin
+role. Argo CD enables its anonymous user and makes `role:admin` the default
+role for every account. Argo Workflows' `server` auth mode runs requests that
+carry no token as its server service account.
+
+Dex is the shared OIDC provider and stays as an optional sign-in for all
+three. The built-in Dex administrator belongs to `freshlab-admins`; Argo CD maps
+that group to the admin role, and Argo Workflows uses the same group for its
+administrative service account.
 
 Kargo's UI runs OIDC discovery and its PKCE token exchange from the browser,
 so its origin is listed in Dex's `web.allowedOrigins`. Add any other client
@@ -53,9 +59,9 @@ Grafana’s loopback endpoint.
 
 When updating the chart, check the upstream sidecar version against the local
 image pin. After reconciliation, confirm the Argo CD revision and pod readiness.
-Check that Grafana still shows a dashboard from an application namespace, that
-the datasource sidecar reports a successful reload, and that Dex sign-in returns
-to Grafana.
+Check that Grafana opens without a sign-in and still shows a dashboard from an
+application namespace, that the datasource sidecar reports a successful reload,
+and that Dex sign-in returns to Grafana.
 
 ### Tracing
 

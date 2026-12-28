@@ -25,6 +25,10 @@ or a separately configured emulator streaming service.
 
 ## Sign-in
 
+RomM runs in kiosk mode (`KIOSK_MODE`), so anyone on the home network can
+browse and play without signing in. Kiosk visitors are read-only: scanning,
+uploading, editing and keeping saves or states on the server need a sign-in.
+
 RomM signs in through Dex with the `romm-sso` client. Its client secret is
 sealed twice, in `freshlab-secrets/romm-sso.sops.yaml` for RomM and
 `freshlab-secrets/dex-romm-sso.sops.yaml` for Dex; rotate both together. RomM

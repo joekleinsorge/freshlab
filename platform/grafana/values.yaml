@@ -56,6 +56,11 @@ grafana:
   grafana.ini:
     server:
       root_url: https://grafana.kleinsorge.dev
+    # Grafana is reachable only from the home network, so visitors use it
+    # without signing in. Dex stays as an optional sign-in.
+    auth.anonymous:
+      enabled: true
+      org_role: Admin
     auth.generic_oauth:
       enabled: true
       allow_sign_up: true
