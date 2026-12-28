@@ -1515,20 +1515,21 @@ and regenerates GRUB.
   of the last two weeks, 1.5 GiB on Dec 27 and 1.9-2.7 GiB on Dec 17-18.
   Such a peak on metal3 can bring the soft eviction, which removes a pod with
   no memory request first. The mover's largest run used 383 MiB.
-- Git: `apps/plex/ss.yaml` sets `replicas: 1`. Removing the Kustomize
-  override alone would leave the live count at 0: Argo CD applies only fields
-  that differ, and no field manager owns the count scaled to 0 on Dec 27. A
-  server-side dry-run apply as `argocd-controller` returned 0 without the
-  field and 1 with it. Tautulli's override and its route's `paused` flag are
-  removed. `TABLE_DAILY_ENABLED` is `1`; the web container peaked at 326 MiB
-  over the two weeks the daily session ran, within its 1 GiB request.
+- Git: `apps/plex/kustomization.yaml` sets the existing override to one
+  replica. Removing the override would omit `spec.replicas` and leave the
+  live count at 0. A server-side dry-run apply as `argocd-controller`
+  returned 0 without the field and 1 with it. The raw StatefulSet and its
+  security settings are unchanged. Tautulli's override and its route's
+  `paused` flag are removed. `TABLE_DAILY_ENABLED` is `1`; the web container
+  peaked at 326 MiB over the two weeks the daily session ran, within its
+  1 GiB request.
 - After reconciliation: plex-0 Ready on metal2 or metal3 with no preemption
   events, Plex's Direct backup completes, `scripts/check-cluster-state.py`
   no longer lists `plex/pms-config-plex-0`, Tautulli and Plex answer through
-  the gateway, and the journal holds `daily-2026-12-28` after 08:00 UTC.
+  the gateway, and the journal records the next scheduled daily session.
 - Stop if the API's readiness fails, metal3's kubelet reports under 2 GiB
   available for longer than the 90 s soft-eviction grace, or Plex's volume
   cannot attach.
-- Rollback: set Plex's `replicas` to 0, restore Tautulli's override and
+- Rollback: set Plex's replica override to 0, restore Tautulli's override and
   `paused` flag, and set `TABLE_DAILY_ENABLED` to `0`. No claim, volume or
   backup changes.
