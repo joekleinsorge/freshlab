@@ -97,33 +97,98 @@ ghcr.io/joekleinsorge/shop-api:1.1.1@sha256:93263d8d02362a3255988d9707f945ab18a2
 ghcr.io/joekleinsorge/shop-api:1.2.1@sha256:62475ffc4b5822b6f1fa2ac8aff9dc3a62905d41bf43319a100c0dd4cead2971
 ```
 
+Steps 1 and 2 ran once, when the shop was first deployed. Git now pins 1.1.1
+in every overlay and both Warehouses admit `"1.1.1"`, so a rebuilt cluster
+starts at the end of step 2: dev registers 1.1.1 as Freight without a digest
+change, and the portal offers **Promote 1.1.1 to prod** once it has verified
+and soaked.
+
 1. Start with `"1.0.1"` in both Warehouses. Dev registers the pinned image
-   as Freight and verifies it without a digest change. Once dev has verified
-   and soaked for two minutes, the portal offers **Promote 1.0.1 to prod**
-   even though both environments already serve it. Wait for that Freight to
-   be current and verified in prod for both services before admitting 1.1.1.
-2. Merge `"1.1.1"` in both Warehouses. Let dev canary and verify each app,
-   then press **Promote 1.1.1 to prod** after the soak. Wait for both prod
-   Stages to verify and save each dev Freight name and exact stable digest
-   from the verified 1.1.1 Freight before starting a fault demo.
+   as Freight and verifies it without a digest change. If that first dev
+   Promotion errors with `Argo CD Application ... is not authorized`, the shop
+   Applications were generated before the root ApplicationSet added their
+   `kargo.akuity.io/authorized-stage` annotation: once the `argocd`
+   Application has synced, press **Retry the deploy** in the portal. Once dev
+   has verified and soaked for two minutes, the portal offers **Promote 1.0.1
+   to prod** even though both environments already serve it. Wait for that
+   Freight to be current and verified in prod for both services before
+   admitting 1.1.1.
+2. Admit 1.1.1 in both projects, by merging `"1.1.1"` in both Warehouses or
+   by creating its Freight (below). Let dev canary and verify each app, then
+   press **Promote 1.1.1 to prod** after the soak. Wait for both prod Stages
+   to verify and save each dev Freight name and exact stable digest from the
+   verified 1.1.1 Freight before starting a fault demo.
 3. For each app's dev and prod canary, check the app picker, named stable and
    canary versions, measured requests on both sides against the set weight,
    history and recent requests. After it settles, check new measured
    requests go to stable only. In **What changed**, compare the file and line
    counts for the release to `dev.kleinsorge.diffstat` on its running image.
-4. To show automatic rollback, merge `"1.2.1"` in **one** Warehouse. Leave
-   the other on `"1.1.1"`: a bad API also makes the storefront answer 502s.
+4. To show automatic rollback, admit 1.2.1 in **one** project, preferably by
+   creating its Freight (below): the Warehouse then stays on `"1.1.1"` and
+   recovery needs no merge. Leave the other project on 1.1.1: a bad API also
+   makes the storefront answer 502s.
    Record the selected app's dev portal: 1.2.1 serves cleanly at 10%, then both
    named versions have measured traffic during the configured 25% pause.
    Capture the history and recent requests, then the failed analysis and new
    measured requests on stable 1.1.1 alone. Set weight does not prove traffic.
    Do not start the other fault until the first app has completed recovery.
 
+### Admit one exact tag by creating its Freight
+
+A Warehouse admits a tag only after a merge and a discovery. To admit one
+release without changing the Warehouse, create its Freight in the app's
+project; dev auto-promotes it as if the Warehouse had found it. Confirm the
+tag still resolves to the recorded digest first. Kargo names discovered
+Freight by the SHA-1 of `Warehouse/<app>:<repoURL>:<tag>@<digest>`; use the
+same name so a later Warehouse discovery of that tag finds this Freight
+instead of adding a second one.
+
+```shell
+app=shop-web tag=1.1.1 digest=sha256:369db31e82c3c295280d8ed15ad739cf57dc59de26a87cf6cf22f20c5df60b40
+repo=ghcr.io/joekleinsorge/$app
+name=$(printf 'Warehouse/%s:%s:%s@%s' "$app" "$repo" "$tag" "$digest" | shasum -a 1 | cut -d' ' -f1)
+kubectl --context freshlab create -f - <<EOF
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Freight
+metadata:
+  name: $name
+  namespace: kargo-$app
+origin:
+  kind: Warehouse
+  name: $app
+images:
+  - repoURL: $repo
+    tag: "$tag"
+    digest: $digest
+EOF
+```
+
 ### Recover dev after each fault
 
 The Rollout abort sends traffic to stable; it does not restore the digest in
 Git. A Warehouse constraint also does not withdraw existing Freight. Wait
-for the fault Promotion to become terminal before restoring the digest.
+for the fault Promotion to become terminal before restoring the digest. It
+already is when the canary fails: the Promotion succeeds once Argo CD syncs.
+The portal then shows **Canary failed** with **Retry 1.2.1**, and no button
+returns dev to 1.1.1.
+
+If the fault Freight was created by hand, the Warehouse never admitted 1.2.1
+and Kargo does not auto-promote a Freight again once a Promotion of it to dev
+exists, so skip steps 1 and 4. Run steps 2 and 3 with auto-promotion left on.
+Without the `kargo` CLI, step 2 is a Promotion object:
+
+```shell
+kubectl --context freshlab create -f - <<EOF
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Promotion
+metadata:
+  name: dev.recover.${stable_freight:0:7}
+  namespace: $project
+spec:
+  stage: dev
+  freight: $stable_freight
+EOF
+```
 
 1. Merge the affected Warehouse back to `"1.1.1"` and set its dev
    `autoPromotionEnabled` to `false` in the same change. Wait for both changes

@@ -182,9 +182,9 @@ from `apps/shop-api`. Each namespace is named for its Application. Each service
 is its own Kargo project, `kargo-shop-web` and `kargo-shop-api`, with Stages
 named `dev` and `prod`, a SemVer Warehouse and an automatic dev Stage; prod
 waits for the rollout portal's Promote after a two-minute soak. Both Warehouses
-start on the exact 1.0.1 bootstrap; register and verify it in both environments
-before admitting 1.1.1. Admit the known-bad 1.2.1 in one project at a time and
-restore that dev Stage's verified 1.1.1 Freight and Git pin before moving on.
+admit only the exact 1.1.1 release that every overlay pins. Admit the known-bad
+1.2.1 in one project at a time and restore that dev Stage's verified 1.1.1
+Freight and Git pin before moving on.
 The full sequence and cleanup are in `apps/shop-web/README.md`. The code is in
 the private `joekleinsorge/demo-shop` repository; images are public, so no pull
 secret exists.
