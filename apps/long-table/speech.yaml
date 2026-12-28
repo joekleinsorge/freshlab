@@ -8,9 +8,7 @@ metadata:
     app.kubernetes.io/name: long-table
     app.kubernetes.io/component: speech
 spec:
-  # 0 while metal3 runs the cluster alone after metal1 and metal2 froze on
-  # 2026-12-27; it has no memory to spare. The normal count is 1.
-  replicas: 0
+  replicas: 1
   selector:
     matchLabels: {app: long-table-speech}
   template:
@@ -25,26 +23,19 @@ spec:
         runAsUser: 10001
         runAsGroup: 10001
         seccompProfile: {type: RuntimeDefault}
-      affinity:
-        nodeAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            nodeSelectorTerms:
-              - matchExpressions:
-                  - key: kubernetes.io/hostname
-                    operator: NotIn
-                    values: [metal0]
+      # Only the worker has measured headroom for both models plus the
+      # kubelet's eviction reserve. Keep the pod off the control plane.
+      nodeSelector:
+        kubernetes.io/hostname: metal0
       containers:
         - name: speech
           image: ghcr.io/joekleinsorge/long-table-speech:391174f5e35fa733289ed7aa59635ba3ec99cbd7@sha256:cf9c7508e2b7fbaa2b8063b63c4663cd4823cb82d1cb77d339a9cbc3b8f5bab3
           ports:
             - {name: http, containerPort: 8000, protocol: TCP}
           resources:
-            # Measured locally: 86 MiB idle, ~1.5 GiB once speech has run,
-            # ~3.2 GiB once transcription has loaded too, 4.2 GiB peak with
-            # requests at once. 3Gi fit no voter while metal0 is out, so the
-            # request stays under metal3's free share until the voter RAM
-            # upgrade; the limit covers the measured peak.
-            requests: {cpu: 500m, memory: 2Gi}
+            # Reserve more than the measured 4.2 GiB simultaneous peak;
+            # the models stay in memory after their first requests.
+            requests: {cpu: 500m, memory: 4608Mi}
             limits: {cpu: "2", memory: 5Gi}
           readinessProbe:
             tcpSocket: {port: http}
