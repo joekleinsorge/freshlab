@@ -10,7 +10,7 @@ resources:
 images:
   - name: ghcr.io/joekleinsorge/shop-api
     newName: ghcr.io/joekleinsorge/shop-api
-    digest: sha256:aad78fbc4659f894a8597e97043e291b111d8e81a02c2aa617b683709f0fb20b
+    digest: sha256:93263d8d02362a3255988d9707f945ab18a2dac30e035df1e9746004514c5ab5
 patches:
   - target:
       kind: Rollout
