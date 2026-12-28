@@ -1348,6 +1348,13 @@ and regenerates GRUB.
   voice and journal routes, claim identity, `RW` placement, and API readiness.
   Stop if the API reads time out, an eligible node runs low on memory or disk,
   or the claim cannot attach without metal1.
+- RomM restoration: RomM and its database return with one pod each, pinned
+  to metal0, the only node with memory to spare. Over the ten days before
+  the pause RomM peaked at 671 MiB and MariaDB at 158 MiB. Its five claims
+  keep their two copies on metal2 and metal3. Kiosk mode stays on, so the
+  library opens without a sign-in. Verify `/api/heartbeat`, the library page
+  without a session, both pods on metal0 and the next VolSync backups. Stop
+  if a claim cannot attach on metal0 or metal0 runs low on memory.
 - Remaining risk: fresh workloads must stay off metal1's NVMe. Its return
   restored a third vote, but it is not dependable capacity. Freshlab has
   frozen two voters together twice in 15 days. Remove the Plex and Tautulli
