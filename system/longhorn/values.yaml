@@ -4,8 +4,9 @@ storageNodes:
   #
   # Tags keep chosen volumes off metal1, whose NVMe also holds etcd's WAL and
   # stalled it under copy and rebuild writes (2026-12-24); metal1 now holds no
-  # copies at all (below).  volsync-copy: the longhorn-volsync-clone class requires it, so
-  # VolSync backup copies and restore-drill claims land on metal2 or metal3.
+  # copies at all (below).  volsync-copy: the longhorn-volsync-clone class
+  # requires it, so VolSync backup copies and restore-drill claims land on
+  # metal2 or metal3.
   # frigate-copy: the longhorn-frigate-copy class requires it, so both copies
   # of Frigate's recordings land on metal2 and metal3; the retired claim's
   # live volume selects it too.  Argo CD applies each node's tag list whole,
