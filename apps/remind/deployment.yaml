@@ -28,25 +28,27 @@ spec:
       containers:
         - name: remind
           image: ghcr.io/joekleinsorge/remind@sha256:64abef222861ac7875b8f053d62ce1126460d9a303f28dd7d4b84b9d082f5862
-          args: ["--serve=127.0.0.1:8080", "--config=/config/remind.json"]
+          # Remind is reachable only from the home network, so it serves the
+          # Service directly with no sign-in in front.
+          args: ["--serve=:8080", "--config=/config/remind.json"]
           env:
             - {name: REMIND_TIMEZONE, value: America/New_York}
             # Set REMIND_EMAIL_TIME=05:00 when SendGrid is configured.
           envFrom:
             - secretRef: {name: remind-sendgrid, optional: true}
+          ports:
+            - {name: http, containerPort: 8080}
           resources:
             requests: {cpu: 25m, memory: 64Mi}
             limits: {cpu: 500m, memory: 256Mi}
-          # The application binds only loopback; probes run through the proxy's
-          # one unauthenticated endpoint. All other paths require Dex login.
           readinessProbe:
-            httpGet: {path: /healthz, port: 4180}
+            httpGet: {path: /healthz, port: 8080}
             periodSeconds: 10
           livenessProbe:
-            httpGet: {path: /healthz, port: 4180}
+            httpGet: {path: /healthz, port: 8080}
             periodSeconds: 30
           startupProbe:
-            httpGet: {path: /healthz, port: 4180}
+            httpGet: {path: /healthz, port: 8080}
             periodSeconds: 3
             failureThreshold: 30
           securityContext:
@@ -56,51 +58,6 @@ spec:
           volumeMounts:
             - {name: data, mountPath: /data}
             - {name: config, mountPath: /config, readOnly: true}
-        - name: oauth2-proxy
-          image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
-          args:
-            - --provider=oidc
-            - --oidc-issuer-url=https://dex.kleinsorge.dev
-            - --skip-oidc-discovery=true
-            - --login-url=https://dex.kleinsorge.dev/auth
-            - --redeem-url=http://dex.dex.svc.cluster.local:5556/token
-            - --oidc-jwks-url=http://dex.dex.svc.cluster.local:5556/keys
-            - --skip-claims-from-profile-url=true
-            - --http-address=0.0.0.0:4180
-            - --upstream=http://127.0.0.1:8080/
-            - --redirect-url=https://remind.kleinsorge.dev/oauth2/callback
-            - --email-domain=*
-            - --allowed-group=freshlab-admins
-            - --scope=openid profile email groups
-            - --code-challenge-method=S256
-            - --cookie-domain=remind.kleinsorge.dev
-            - --cookie-samesite=lax
-            - --cookie-secure=true
-            - --reverse-proxy=true
-            - --pass-host-header=true
-            - --skip-provider-button=true
-            - --skip-auth-route=GET=^/healthz$
-          env:
-            - {name: OAUTH2_PROXY_CLIENT_ID, value: remind-sso}
-            - name: OAUTH2_PROXY_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef: {name: remind-sso, key: clientSecret}
-            - name: OAUTH2_PROXY_COOKIE_SECRET
-              valueFrom:
-                secretKeyRef: {name: remind-sso, key: cookieSecret}
-          ports:
-            - {name: auth, containerPort: 4180}
-          readinessProbe:
-            httpGet: {path: /ping, port: auth}
-          livenessProbe:
-            httpGet: {path: /ping, port: auth}
-          resources:
-            requests: {cpu: 20m, memory: 64Mi}
-            limits: {cpu: 250m, memory: 256Mi}
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities: {drop: [ALL]}
       volumes:
         - name: data
           persistentVolumeClaim: {claimName: remind-data}

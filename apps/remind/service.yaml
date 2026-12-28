@@ -6,4 +6,4 @@ metadata:
 spec:
   selector: {app: remind}
   ports:
-    - {name: http, port: 80, targetPort: auth}
+    - {name: http, port: 80, targetPort: http}

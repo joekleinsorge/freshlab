@@ -13,4 +13,4 @@ spec:
             matchLabels:
               kubernetes.io/metadata.name: istio-system
       ports:
-        - {protocol: TCP, port: 4180}
+        - {protocol: TCP, port: 8080}

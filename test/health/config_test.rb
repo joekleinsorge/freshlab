@@ -290,12 +290,29 @@ end
 
 puts "Health configuration regression checks passed."
 
+# Remind is served without a sign-in proxy, so its probes, Service and
+# NetworkPolicy must all reach the port the app itself listens on.
 remind = YAML.load_file("apps/remind/deployment.yaml")
-remind_app = remind.dig("spec", "template", "spec", "containers").find { |c| c["name"] == "remind" }
-%w[readinessProbe livenessProbe startupProbe].each do |probe|
-  check(remind_app.dig(probe, "httpGet", "port") == 4180,
-        "Remind probes must use the numeric proxy port; named ports are container-scoped")
+remind_pod = remind.dig("spec", "template", "spec")
+remind_app = remind_pod["containers"].find { |c| c["name"] == "remind" }
+remind_listen = remind_app.fetch("args").filter_map { |a| a[/\A--serve=[^:]*:(\d+)\z/, 1] }.map(&:to_i).first
+remind_ports = remind_pod["containers"].flat_map { |c| c.fetch("ports", []) }
+resolve_remind_port = lambda do |port|
+  port.is_a?(Integer) ? port : remind_app.fetch("ports", []).find { |p| p["name"] == port }&.fetch("containerPort")
 end
+check(remind_listen, "Remind must name its listen port in --serve")
+check(remind_ports.map { |p| p["containerPort"] } == [remind_listen],
+      "Remind's pod must expose only the port the app listens on")
+%w[readinessProbe livenessProbe startupProbe].each do |probe|
+  check(resolve_remind_port.call(remind_app.dig(probe, "httpGet", "port")) == remind_listen,
+        "Remind #{probe} must reach the port the app listens on")
+end
+remind_service = YAML.load_file("apps/remind/service.yaml")
+check(remind_service.dig("spec", "ports").map { |p| resolve_remind_port.call(p["targetPort"]) } == [remind_listen],
+      "Remind's Service must target the port the app listens on")
+remind_ingress = YAML.load_file("apps/remind/networkpolicy.yaml")
+check(remind_ingress.dig("spec", "ingress").flat_map { |r| r.fetch("ports", []).map { |p| p["port"] } } == [remind_listen],
+      "Remind's NetworkPolicy must admit the gateway to the port the app listens on")
 
 manual_backup_ignore = root_applicationset.dig("spec", "template", "spec", "ignoreDifferences").find do |rule|
   rule["group"] == "volsync.backube" && rule["kind"] == "ReplicationSource"
