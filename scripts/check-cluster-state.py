@@ -112,6 +112,33 @@ def assess_volume_health(state, policy):
     return failures
 
 
+def assess_vote_only_nodes(state, policy):
+    """A vote-only node keeps its etcd vote but runs no apps and holds no Longhorn copy (ADR 0004)."""
+    failures = []
+    nodes = {n["metadata"]["name"]: n for n in state["nodes"]}
+    volumes = {v["metadata"]["name"]: v for v in state["volumes.longhorn.io"]}
+    for name in policy.get("vote_only_nodes", []):
+        if not nodes.get(name, {}).get("spec", {}).get("unschedulable"):
+            failures.append(f"Node {name} is vote-only but accepts new pods; cordon it")
+        copies = sorted(
+            "/".join(filter(None, (claim.get("namespace"), claim.get("pvcName")))) or r["spec"].get("volumeName", "")
+            for r in state["replicas.longhorn.io"] if r["spec"].get("nodeID") == name
+            for claim in [volumes.get(r["spec"].get("volumeName"), {}).get("status", {}).get("kubernetesStatus", {})])
+        if copies:
+            failures.append(f"Node {name} is vote-only but holds Longhorn copies: {', '.join(copies)}")
+        # DaemonSet agents, static control-plane pods (owned by their Node) and
+        # Longhorn's per-node instance manager belong on every member.
+        apps = sorted(
+            f"{p['metadata']['namespace']}/{p['metadata']['name']}" for p in state.get("pods", [])
+            if p["spec"].get("nodeName") == name
+            and p.get("status", {}).get("phase") not in ("Succeeded", "Failed")
+            and not any(o.get("kind") in ("DaemonSet", "Node", "InstanceManager")
+                        for o in p["metadata"].get("ownerReferences", [])))
+        if apps:
+            failures.append(f"Node {name} is vote-only but runs pods: {', '.join(apps)}")
+    return failures
+
+
 def replica_failures(item, claims, volumes, replicas):
     """Return the claim's Longhorn volume name and its replica-policy failures."""
     label = f"{item['namespace']}/{item['pvc']}"
@@ -215,16 +242,17 @@ def main():
     os.environ.setdefault("KUBECONFIG", str(ROOT / "metal/kubeconfig.yaml"))
     try:
         policy = json.loads(Path(os.getenv("FRESHLAB_HEALTH_POLICY", str(POLICY))).read_text())
-        state = collect(include_pods=bool(policy.get("preserved_offline_claims")))
+        state = collect(include_pods=bool(policy.get("preserved_offline_claims") or policy.get("vote_only_nodes")))
         failures = assess(state, policy, dt.datetime.now(dt.timezone.utc))
         failures += assess_volume_health(state, policy)
+        failures += assess_vote_only_nodes(state, policy)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         print(f"Reliability checks could not complete: {error}", file=sys.stderr)
         return 1
     if failures:
         print("Reliability policy failures:\n" + "\n".join(f" - {f}" for f in failures), file=sys.stderr)
         return 1
-    print("Node pressure, Longhorn health, replica policy, backup freshness, and snapshot checks passed.")
+    print("Node pressure, Longhorn health, replica policy, backup freshness, snapshot and vote-only node checks passed.")
     return 0
 
 

@@ -4,6 +4,9 @@
     "metal2",
     "metal3"
   ],
+  "vote_only_nodes": [
+    "metal1"
+  ],
   "preserved_offline_claims": [
     {
       "namespace": "frigate",
