@@ -1125,7 +1125,9 @@ and regenerates GRUB.
 - Next bounded action: none for rebuilds. Since 16:01 no attached volume is
   degraded; Frigate and Prometheus are on one copy by choice. The 33 small
   volumes keep their second copy on metal1's drive until it is replaced.
-- Until metal1's NVMe is replaced:
+- Until metal1's NVMe is replaced (superseded on 2026-12-28: the drive will
+  not be replaced, and metal1 holds no copies; see [metal1 kept as a
+  vote-only etcd member](#metal1-kept-as-a-vote-only-etcd-member-2026-12-28-utc)):
   - Replace metal1's NVMe first (ADR 0001). No placement keeps a two-copy
     volume off both P300 drives that stall, and metal1's now stalls at normal
     load.
@@ -1143,7 +1145,8 @@ and regenerates GRUB.
     copy only on a disk that allows scheduling, so all 48 metal1 copies (323
     GiB scheduled) would rebuild in full onto metal2 and metal3, which have 90
     and 56 GiB of scheduling room. metal2's drive stalled on one such rebuild
-    on 2026-12-24.
+    on 2026-12-24. On 2026-12-28 the node was made unschedulable only after
+    its copies had been moved one at a time (ADR 0004).
   - Longer instance-manager tolerations would keep replicas running through a
     short stall, but Longhorn's `taint-toleration` setting cannot change while
     any volume is attached. It needs a window with every workload stopped.
@@ -1352,3 +1355,58 @@ and regenerates GRUB.
 - Rollback: none is needed for the data. Stop k3s on metal3 and restore
   `db.pre-reset-20261227T141724Z` only if the reset itself proves damaged;
   that brings back the three-member membership and the lost quorum with it.
+
+### metal1 kept as a vote-only etcd member, 2026-12-28 UTC
+
+- Decision: metal1's drive will not be replaced and no memory is being
+  added, so metal1 stays a third etcd voter with no workloads and no Longhorn
+  copies ([ADR 0004](../adr/0004-keep-metal1-as-a-vote-only-etcd-member.md)).
+  Two voters would stop the API whenever either one froze or restarted.
+- Impact: none for users. Every move below kept two healthy copies of each
+  volume, and no application claim, backup repository or snapshot was
+  deleted.
+- Live, one change at a time, each checked before the next:
+  - 00:47: Frigate's config volume asked for three copies, with one on
+    metal1. metal1's copy was deleted and the count set to 2, leaving copies
+    on metal2 and metal3. The `eventbus-default-stan-2` pod, the last Argo
+    Events pod on metal1, was deleted and restarted on metal2.
+  - 00:49-00:51: eight legacy VolSync caches with a copy on metal1 were
+    replaced as in [backups](backups.md): Frigate config, Authelia, autobrr,
+    Disney alerts, Long Table, qBittorrent, RomM's database and assets, and the
+    Frigate media restore destination.
+  - 02:25: Authelia's data volume asked for three copies but had two, on
+    metal2 and metal3, with nowhere to place a third. Its count was set to 2
+    and it turned healthy; no data moved.
+  - 02:26-02:28: the Disney alerts data and RomM config copies moved from
+    metal1 to metal2. Each volume's count went to 3, the metal2 copy built in
+    43 and 44 seconds with no slow etcd requests on metal2, then the count
+    went back to 2 and the metal1 copy was deleted.
+  - 02:29-02:30: OpenFi's, Jellyfin's and Plex's legacy caches were replaced.
+    Jellyfin and Plex are at zero, so their movers wait Pending and held the
+    caches open; each mover's Job was deleted after matching its owner to the
+    `ReplicationSource`, and VolSync recreated the Job and a one-copy cache on
+    `longhorn-volsync-clone` on metal2.
+- Still on metal1 at 02:37: copies of Tautulli's config, Prowlarr's config,
+  Argo CD Redis server-0's data and Jellyfin's config (6.7 GiB), plus Argo CD
+  Redis server-2 and one Redis HAProxy pod. Every remaining copy can only go
+  to metal2, which first takes Prometheus's and Frigate's second copies.
+- Git: the cluster smoke test fails while a node in `vote_only_nodes` is
+  uncordoned, holds a Longhorn copy or runs a pod other than a DaemonSet
+  agent, static pod or instance manager. Argo CD's Redis servers and HAProxy
+  prefer separate nodes instead of requiring them, so all three of each fit
+  on metal2 and metal3, and their memory requests are halved to about twice
+  their peak. metal1's Longhorn node is declared with
+  `allowScheduling: false` and `evictionRequested: true`.
+- After reconciliation: confirm Redis server-2 and HAProxy run on metal2 or
+  metal3, Redis reports one master with sentinel quorum, Argo CD answers, and
+  `scripts/check-cluster-state.py` passes its vote-only check.
+- Remaining risk: workloads have about 19.7 GiB of allocatable memory across
+  two nodes. Losing metal2 or metal3 leaves every volume on one copy and one
+  node to run every workload. Losing the node with two Redis sentinels leaves
+  one, below their quorum of two, so Redis cannot fail over until that node
+  returns. HAProxy's 64 MiB request is below its 95 MiB peak; its limit is
+  unchanged.
+- Rollback: revert the Git change and uncordon metal1 to let workloads return;
+  setting `evictionRequested: false` moves no data. Copies return to metal1
+  only one volume at a time, as in the [rebuild
+  guide](../longhorn-rebuild-recovery.md#metal1-holds-no-copies).

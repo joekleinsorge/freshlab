@@ -13,8 +13,8 @@ point-in-time copy. The temporary claim uses `longhorn-volsync-clone`, a
 one-replica class with reclaim policy `Delete`, so Longhorn writes each copy
 once. With the source's two-replica class it then rebuilt the whole copy onto a
 second node, and when that rebuild landed on metal1 the writes stalled etcd and
-the node went NotReady (2026-12-24). Until metal1's NVMe is replaced the class
-also requires the Longhorn node tag `volsync-copy`, which only metal2 and metal3
+the node went NotReady (2026-12-24). While metal1 holds no copies (ADR 0004) the
+class also requires the Longhorn node tag `volsync-copy`, which only metal2 and metal3
 carry (`system/longhorn` `storageNodes`). Without it Longhorn put every single
 copy on metal1, the only disk with unscheduled space, and the copies measured
 there pushed etcd's slow requests to 300-480 a minute on all three voters
@@ -69,9 +69,10 @@ its sole replica is unavailable, that source's backup waits.
    on the new class only after confirming their replica placement. Never
    delete the source data claim, a snapshot copy, or the `ReplicationSource`.
    Work near the next scheduled backup and do not interrupt a running mover.
-3. Delete only the identified legacy cache. If a waiting mover pod holds
-   it open, remove only that verified waiting pod with approval; do not force
-   PVC protection. VolSync allocates a new cache once it reaches cache setup
+3. Delete only the identified legacy cache. If a waiting mover holds it
+   open, remove only that verified waiting mover's Job with approval, after
+   matching its owner to the `ReplicationSource`; VolSync recreates the Job.
+   Do not force PVC protection. VolSync allocates a new cache once it reaches cache setup
    in a backup run, after the source data or snapshot copy is ready.
 4. Before proceeding to the next source, verify the replacement claim is Bound
    on the new class, the old PV and Longhorn volume are gone, and the new volume
