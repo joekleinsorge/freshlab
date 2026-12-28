@@ -1,0 +1,52 @@
+# The namespace admits nothing by default, then each workload takes only the
+# callers it has. The API is reached through the shared Gateway (browsers, the
+# load generator and the other service's calls all go that way) and scraped by
+# Prometheus. Only shop-api reaches Postgres. Egress is not restricted, as elsewhere in the
+# cluster.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: shop-api-http-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app: shop-api
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: istio-system
+          podSelector:
+            matchLabels:
+              gateway.networking.k8s.io/gateway-name: freshlab
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-prometheus-stack
+      ports:
+        - {protocol: TCP, port: 8081}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: shop-postgres-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app: shop-postgres
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: shop-api
+      ports:
+        - {protocol: TCP, port: 5432}

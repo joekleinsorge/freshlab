@@ -33,6 +33,60 @@
           "url": "https://rollout-demo.kleinsorge.dev"
         }
       ]
+    },
+    {
+      "name": "shop-web",
+      "project": "kargo-shop-web",
+      "repo": "joekleinsorge/demo-shop",
+      "sourcePath": "internal/web",
+      "image": "ghcr.io/joekleinsorge/shop-web",
+      "metrics": {
+        "success-rate": {"label": "Success rate", "format": "percent"},
+        "p95-latency": {"label": "p95 latency", "format": "milliseconds"}
+      },
+      "environments": [
+        {
+          "name": "dev",
+          "namespace": "shop-web-dev",
+          "rollout": "shop-web",
+          "argocdApp": "shop-web-dev",
+          "url": "https://shop-dev.kleinsorge.dev"
+        },
+        {
+          "name": "prod",
+          "namespace": "shop-web",
+          "rollout": "shop-web",
+          "argocdApp": "shop-web",
+          "url": "https://shop.kleinsorge.dev"
+        }
+      ]
+    },
+    {
+      "name": "shop-api",
+      "project": "kargo-shop-api",
+      "repo": "joekleinsorge/demo-shop",
+      "sourcePath": "internal/api",
+      "image": "ghcr.io/joekleinsorge/shop-api",
+      "metrics": {
+        "success-rate": {"label": "Success rate", "format": "percent"},
+        "p95-latency": {"label": "p95 latency", "format": "milliseconds"}
+      },
+      "environments": [
+        {
+          "name": "dev",
+          "namespace": "shop-api-dev",
+          "rollout": "shop-api",
+          "argocdApp": "shop-api-dev",
+          "url": "https://shop-api-dev.kleinsorge.dev/api/info"
+        },
+        {
+          "name": "prod",
+          "namespace": "shop-api",
+          "rollout": "shop-api",
+          "argocdApp": "shop-api",
+          "url": "https://shop-api.kleinsorge.dev/api/info"
+        }
+      ]
     }
   ]
 }

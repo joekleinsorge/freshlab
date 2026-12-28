@@ -626,3 +626,29 @@ func TestCheckMarksIgnoreMeasurementsWithoutData(t *testing.T) {
 		t.Fatalf("marks = %+v, want one passing check", marks)
 	}
 }
+
+// Intent: the public Recent requests feed must not show one visitor's cart
+// or order identifiers or query strings (review finding on the demo shop).
+func TestRecentRequestsShowRoutesNotVisitorIdentifiers(t *testing.T) {
+	cases := map[string]string{
+		"/order/o000001":                 "/order/{id}",
+		"/api/orders/o000001":            "/api/orders/{id}",
+		"/api/carts/c-91f2/items":        "/api/carts/{id}/items",
+		"/api/carts/c-91f2/items/pa?x=1": "/api/carts/{id}/items/pa",
+		"/api/carts/c-91f2/checkout":     "/api/carts/{id}/checkout",
+		"/cart/add":                      "/cart/add",
+		"/cart?session=abc":              "/cart",
+		"/product/pa":                    "/product/pa",
+		"/api/info":                      "/api/info",
+	}
+	for in, want := range cases {
+		if got := routeTemplate(in); got != want {
+			t.Errorf("routeTemplate(%q) = %q, want %q", in, got, want)
+		}
+	}
+	line := `[2026-12-27T03:12:49.312Z] "GET /api/orders/o000042?cart=c9 HTTP/1.1" 200 - via_upstream - "-" 0 120 4 3 "-" "curl/8" "id" "shop-api.kleinsorge.dev" "10.0.0.1:8081" outbound|80||shop-api-stable.shop.svc.cluster.local 10.0.0.2:1 10.0.0.3:2 - -`
+	row, ns, ok := parseAccessLine(line)
+	if !ok || ns != "shop" || row.Path != "/api/orders/{id}" {
+		t.Errorf("got %+v in %q (ok=%v), want the order route without its id", row, ns, ok)
+	}
+}

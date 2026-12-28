@@ -17,8 +17,10 @@ type ReleaseView struct {
 	Date    string      `json:"date,omitempty"` // YYYY-MM-DD, as the changelog writes it
 	Note    string      `json:"note,omitempty"`
 	Groups  []GroupView `json:"groups"`
-	// FilesChanged and the line counts cover only the app's folder; they are
-	// zero with DiffURL empty when GitHub could not say.
+	// FilesChanged and the line counts cover only the app's folder. They
+	// come from the image's diffstat label, or from GitHub for a public
+	// repository; Totals is false when neither could say.
+	Totals       bool   `json:"totals"`
 	FilesChanged int    `json:"filesChanged"`
 	Additions    int    `json:"additions"`
 	Deletions    int    `json:"deletions"`
@@ -78,4 +80,21 @@ func atoi(s string) int {
 		n = n*10 + int(c-'0')
 	}
 	return n
+}
+
+// parseDiffStat reads the diffstat label, "files,additions,deletions".
+func parseDiffStat(s string) (DiffStat, bool) {
+	parts := strings.Split(strings.TrimSpace(s), ",")
+	if len(parts) != 3 {
+		return DiffStat{}, false
+	}
+	var n [3]int
+	for i, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" || strings.Trim(p, "0123456789") != "" {
+			return DiffStat{}, false
+		}
+		n[i] = atoi(p)
+	}
+	return DiffStat{Files: n[0], Additions: n[1], Deletions: n[2]}, true
 }

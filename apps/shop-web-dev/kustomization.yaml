@@ -1,0 +1,50 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Dev environment of the demo shop's storefront: https://shop-dev.kleinsorge.dev.
+# Kargo auto-promotes every release it admits here; prod only takes releases
+# that passed dev. See apps/shop-web/kargo.yaml.
+resources:
+  - ../shop-web/base
+# Kargo's `promote` task rewrites this digest when Freight is promoted to the
+# dev Stage.
+images:
+  - name: ghcr.io/joekleinsorge/shop-web
+    newName: ghcr.io/joekleinsorge/shop-web
+    digest: sha256:6835f5136f1f2e4fba7b4443a4c2f43c2e3c93b2751d90d36df58d9a27ae027e
+patches:
+  - target:
+      kind: Rollout
+      name: shop-web
+    patch: |
+      - op: test
+        path: /spec/template/spec/containers/0/env/0/name
+        value: API_URL
+      - op: replace
+        path: /spec/template/spec/containers/0/env/0/value
+        value: https://shop-api-dev.kleinsorge.dev
+      - op: replace
+        path: /spec/strategy/canary/trafficRouting/plugins/argoproj-labs~1gatewayAPI/namespace
+        value: shop-web-dev
+  - target:
+      kind: HTTPRoute
+      name: shop-web
+    patch: |
+      - op: replace
+        path: /spec/hostnames/0
+        value: shop-dev.kleinsorge.dev
+      - op: replace
+        path: /metadata/annotations/external-dns.kubernetes.io~1hostname
+        value: shop-dev.kleinsorge.dev
+      - op: replace
+        path: /metadata/annotations/external-dns.alpha.kubernetes.io~1hostname
+        value: shop-dev.kleinsorge.dev
+  - target:
+      kind: Deployment
+      name: shop-loadgen
+    patch: |
+      - op: test
+        path: /spec/template/spec/containers/0/env/0/name
+        value: HOST
+      - op: replace
+        path: /spec/template/spec/containers/0/env/0/value
+        value: shop-dev.kleinsorge.dev

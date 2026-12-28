@@ -14,10 +14,16 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: shop
+              kubernetes.io/metadata.name: shop-web
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: shop-dev
+              kubernetes.io/metadata.name: shop-web-dev
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: shop-api
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: shop-api-dev
       ports:
         - {protocol: TCP, port: 4317}
         - {protocol: TCP, port: 4318}

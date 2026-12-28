@@ -9,7 +9,7 @@ import unittest
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/cluster-smoke-test"
 
 class SmokeTest(unittest.TestCase):
-    def run_check(self, failing=False, gateway_failing=False, wait_failed=False, outside_home=False):
+    def run_check(self, failing=False, gateway_failing=False, wait_failed=False, outside_home=False, shop_api_failing=False):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             kubectl = root / "kubectl"
@@ -31,16 +31,24 @@ elif 'deployments,statefulsets,daemonsets' in args:
  data = [{'kind':'Deployment','metadata':{'namespace':'app','name':'app'},'spec':{'replicas':1},'status':{'readyReplicas':0 if os.getenv('FAIL_CASE') else 1}},
          {'kind':'Deployment','metadata':{'namespace':'tailscale','name':'subnet-router'},'spec':{'replicas':0},'status':{}}]
 elif 'pvc' in args: data = []
-else: data = [{'spec':{'hostnames':['*.kleinsorge.dev','app.kleinsorge.dev','argocd-mcp.kleinsorge.dev'] + (['table.kleinsorge.dev'] if os.getenv('OUTSIDE_HOME') else [])}}]
+else:
+ hosts = ['*.kleinsorge.dev', 'app.kleinsorge.dev', 'argocd-mcp.kleinsorge.dev',
+          'shop.kleinsorge.dev', 'shop-dev.kleinsorge.dev', 'shop-api.kleinsorge.dev', 'shop-api-dev.kleinsorge.dev']
+ if os.getenv('OUTSIDE_HOME'): hosts += ['table.kleinsorge.dev', 'deploy.kleinsorge.dev']
+ data = [{'spec': {'hostnames': hosts}}]
 print(json.dumps(data if isinstance(data, dict) else {'items':data}))
 """)
             curl = root / "curl"
             curl.write_text("""#!/usr/bin/env python3
 import os, sys
-url=sys.argv[-1]
-if '*' in url: sys.exit(1)
-if os.getenv('OUTSIDE_HOME') and 'app.' in url: print('403', end=''); sys.exit(0)
-print('403' if os.getenv('OUTSIDE_HOME') and 'table.' in url else '401' if url.endswith('/mcp') else '200', end='')
+from urllib.parse import urlsplit
+url = urlsplit(sys.argv[-1])
+if '*' in url.netloc: sys.exit(1)
+if url.hostname in {'shop-api.kleinsorge.dev', 'shop-api-dev.kleinsorge.dev'}:
+ print('200' if url.path == '/api/info' and not os.getenv('SHOP_API_FAIL') else '404', end='')
+else:
+ print('403' if os.getenv('OUTSIDE_HOME') and url.hostname in {'app.kleinsorge.dev', 'table.kleinsorge.dev', 'deploy.kleinsorge.dev'}
+       else '401' if url.path == '/mcp' else '200', end='')
 """)
             kubectl.chmod(0o755)
             curl.chmod(0o755)
@@ -56,6 +64,8 @@ print('403' if os.getenv('OUTSIDE_HOME') and 'table.' in url else '401' if url.e
                 env["OUTSIDE_HOME"] = "1"
             if wait_failed:
                 env["WAIT_FAILED"] = "1"
+            if shop_api_failing:
+                env["SHOP_API_FAIL"] = "1"
             return subprocess.run(["bash", str(SCRIPT)], env=env, text=True, capture_output=True)
 
     def test_timeout_keeps_failure_and_prints_current_condition(self):
@@ -69,6 +79,21 @@ print('403' if os.getenv('OUTSIDE_HOME') and 'table.' in url else '401' if url.e
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("argocd-mcp.kleinsorge.dev/mcp", result.stdout)
         self.assertNotIn("Checking https://*", result.stdout)
+
+    def test_shop_probes_use_api_info_and_keep_storefront_roots(self):
+        # The approved shop deployment links both API versions at /api/info and both storefronts at /.
+        result = self.run_check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for suffix in ("", "-dev"):
+            self.assertIn(f"Checking https://shop-api{suffix}.kleinsorge.dev/api/info ... 200", result.stdout)
+            self.assertIn(f"Checking https://shop{suffix}.kleinsorge.dev/ ... 200", result.stdout)
+
+    def test_shop_api_404_fails_smoke(self):
+        result = self.run_check(shop_api_failing=True)
+        self.assertNotEqual(result.returncode, 0)
+        for suffix in ("", "-dev"):
+            self.assertIn(f"Checking https://shop-api{suffix}.kleinsorge.dev/api/info ... failed (404)", result.stdout)
+        self.assertIn("2 health check(s) failed", result.stderr)
 
     def test_app_failure_does_not_skip_endpoints(self):
         result = self.run_check(True)
@@ -84,9 +109,10 @@ print('403' if os.getenv('OUTSIDE_HOME') and 'table.' in url else '401' if url.e
         self.assertIn("Shared gateway has no Ready generated pod", result.stderr)
 
     def test_home_only_host_may_answer_403_from_outside_the_home_network(self):
-        # The home-only Long Table host answers 403 to the CI runner, and only that host may.
+        # The home-only Long Table and rollout portal hosts answer 403 to the CI runner, and only those hosts may.
         result = self.run_check(outside_home=True)
         self.assertIn("Checking https://table.kleinsorge.dev/ ... 403", result.stdout)
+        self.assertIn("Checking https://deploy.kleinsorge.dev/ ... 403", result.stdout)
         self.assertIn("Checking https://app.kleinsorge.dev/ ... failed (403)", result.stdout)
         self.assertIn("1 health check(s) failed", result.stderr)
 

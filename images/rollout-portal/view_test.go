@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -403,7 +404,7 @@ func TestPromoteOnlyWhenItActs(t *testing.T) {
 		t.Errorf("a deploy to prod is already running: %+v", l)
 	}
 	same := EnvView{Name: "prod", Version: "1.1.0", Status: "healthy"}
-	if l := linkView(&settled, &same, "1.1.0", "1.1.0", &ChangesView{}, freight, false); l.Promote != nil || !l.Same || l.Changes != nil {
+	if l := linkView(&settled, &same, "1.1.0", "1.1.0", &ChangesView{}, nil, false); l.Promote != nil || !l.Same || l.Changes != nil {
 		t.Errorf("same version: %+v", l)
 	}
 	canary := EnvView{Name: "dev", Version: "1.0.0", Status: "canary", Canary: &CanaryView{To: "1.1.0"}}
@@ -413,6 +414,40 @@ func TestPromoteOnlyWhenItActs(t *testing.T) {
 	busyProd := EnvView{Name: "prod", Version: "1.0.0", Status: "canary", Canary: &CanaryView{To: "1.1.0"}}
 	if l := linkView(&settled, &busyProd, "1.1.0", "1.0.0", nil, freight, false); l.Promote != nil {
 		t.Errorf("prod mid-canary: %+v", l)
+	}
+}
+
+// Intent: the approved shop demo needs verified prod Freight before the first upgrade, even when both environments already serve the bootstrap image.
+func TestShopBootstrapPromotesOnlyUntilProdRegistersFreight(t *testing.T) {
+	var freight Freight
+	if err := json.Unmarshal([]byte(`{
+	  "metadata":{"name":"shop-web-bootstrap"},
+	  "images":[{"repoURL":"ghcr.io/joekleinsorge/shop-web","tag":"1.0.1"}],
+	  "status":{"verifiedIn":{"dev":{"longestSoak":"2m"}}}
+	}`), &freight); err != nil {
+		t.Fatal(err)
+	}
+	var target Stage
+	if err := json.Unmarshal([]byte(`{
+	  "metadata":{"name":"prod","namespace":"kargo-shop-web"},
+	  "spec":{"requestedFreight":[{"sources":{"stages":["dev"],"requiredSoakTime":"2m"}}]}
+	}`), &target); err != nil {
+		t.Fatal(err)
+	}
+	envs := []EnvView{{Name: "dev", Version: "1.0.1", Status: "healthy"}, {Name: "prod", Version: "1.0.1", Status: "healthy"}}
+	app := &AppConfig{Name: "shop-web", Project: "kargo-shop-web"}
+	s := &Server{}
+	link := func() LinkView {
+		return s.link(context.Background(), app, []envData{{}, {stage: &target}}, envs, 0, []Freight{freight})
+	}
+	if got := link(); got.Promote == nil || got.Promote.Version != "1.0.1" || !got.Same || got.Changes != nil {
+		t.Errorf("empty prod Stage should offer the cleared bootstrap even with no version changes: %+v", got)
+	}
+	if err := json.Unmarshal([]byte(`{"status":{"freightHistory":[{"items":{"Warehouse/shop-web":{"name":"shop-web-bootstrap"}}}]}}`), &target); err != nil {
+		t.Fatal(err)
+	}
+	if got := link(); got.Promote != nil || !got.Same {
+		t.Errorf("initialized prod Stage must not offer the same bootstrap again: %+v", got)
 	}
 }
 
@@ -439,5 +474,40 @@ func TestActivityIsPlainAndNewestFirst(t *testing.T) {
 	}, 5, "1.1.0")
 	if len(got) != 2 || got[0].Message != "Waiting 1m" || got[1].Message != "Traffic moved: 10% to 1.1.0" {
 		t.Errorf("activity = %+v", got)
+	}
+}
+
+// Intent: "Buttons appear only when they act": a build is offered to an
+// environment whose pipeline requires a soak only after the upstream
+// environment has run it that long (review finding on the demo shop).
+func TestPromoteWaitsForRequiredSoak(t *testing.T) {
+	since := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	f := &Freight{}
+	f.Status.VerifiedIn = map[string]json.RawMessage{"dev": json.RawMessage(`{}`)}
+	f.Status.CurrentlyIn = map[string]json.RawMessage{"dev": json.RawMessage(`{"since":"2026-12-27T12:00:00Z"}`)}
+	st := &Stage{}
+	st.Spec.RequestedFreight = append(st.Spec.RequestedFreight, struct {
+		Sources struct {
+			Direct           bool     `json:"direct"`
+			Stages           []string `json:"stages"`
+			RequiredSoakTime string   `json:"requiredSoakTime"`
+		} `json:"sources"`
+	}{})
+	st.Spec.RequestedFreight[0].Sources.Stages = []string{"dev"}
+	st.Spec.RequestedFreight[0].Sources.RequiredSoakTime = "2m"
+	defer func(c func() time.Time) { clock = c }(clock)
+
+	clock = func() time.Time { return since.Add(90 * time.Second) }
+	if availableTo(f, st) {
+		t.Error("offered the build 90 seconds into a 2 minute soak")
+	}
+	clock = func() time.Time { return since.Add(2 * time.Minute) }
+	if !availableTo(f, st) {
+		t.Error("withheld the build after its soak completed")
+	}
+	f.Status.CurrentlyIn = nil
+	f.Status.VerifiedIn["dev"] = json.RawMessage(`{"longestSoak":"3m0s"}`)
+	if !availableTo(f, st) {
+		t.Error("withheld a build that completed a longer soak earlier")
 	}
 }

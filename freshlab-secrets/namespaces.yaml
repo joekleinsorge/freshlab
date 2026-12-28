@@ -109,6 +109,27 @@ metadata:
     pod-security.kubernetes.io/enforce: restricted
     pod-security.kubernetes.io/enforce-version: latest
 ---
+# Kargo projects for the demo shop's dev -> prod pipelines, one per app
+# (apps/shop-web/kargo.yaml and apps/shop-api/kargo.yaml). Kargo's shared Git
+# credential pushes their promotions.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kargo-shop-web
+  labels:
+    kargo.akuity.io/project: "true"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kargo-shop-api
+  labels:
+    kargo.akuity.io/project: "true"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
 # Kargo project for promoting Kindle Weather images (apps/kindle-weather/kargo.yaml).
 # Kargo's shared Git credential pushes its promotions.
 apiVersion: v1

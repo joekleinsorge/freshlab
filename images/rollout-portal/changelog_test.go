@@ -158,3 +158,32 @@ func TestChangesWithoutAChangelogLabelFallsBackToCommits(t *testing.T) {
 		t.Fatalf("releases %d, commits %d", len(cv.Releases), len(cv.Commits))
 	}
 }
+
+// Intent: a private repository cannot be compared by the portal, so What
+// changed shows the totals the image carries, and says the counts are
+// unavailable instead of showing zero when neither source answers (review
+// finding on the demo shop).
+func TestReleaseTotalsComeFromTheImageWhenGitHubCannotSeeTheRepo(t *testing.T) {
+	forbidden := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(404)
+		_, _ = w.Write([]byte(`{"message":"Not Found"}`))
+	}))
+	t.Cleanup(forbidden.Close)
+	s := &Server{gh: NewGitHub(forbidden.URL, "https://github.com"), reg: fakeReleases(t)}
+	app := &AppConfig{Repo: "o/r", SourcePath: "internal/web", Image: "ghcr.io/o/rollout-demo"}
+	prod := ImageInfo{Version: "1.0.0", Revision: "prodrev"}
+	dev := ImageInfo{Version: "1.1.0", Revision: "devrev", Changelog: rolloutDemoSection, DiffStat: "7,312,40"}
+
+	r := s.releases(context.Background(), app, prod, dev)[0]
+	if !r.Totals || r.FilesChanged != 7 || r.Additions != 312 || r.Deletions != 40 {
+		t.Errorf("labelled totals = %+v", r)
+	}
+	dev.DiffStat = ""
+	r = s.releases(context.Background(), app, prod, dev)[0]
+	if r.Totals || r.FilesChanged != 0 || r.DiffURL == "" {
+		t.Errorf("unreadable repo without a label = %+v, want no totals and a diff link", r)
+	}
+	if _, ok := parseDiffStat("7,312"); ok {
+		t.Error("a label with two numbers parsed")
+	}
+}

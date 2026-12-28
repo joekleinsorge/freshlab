@@ -239,6 +239,9 @@ type Stage struct {
 			Sources struct {
 				Direct bool     `json:"direct"`
 				Stages []string `json:"stages"`
+				// RequiredSoakTime is how long the build must have run
+				// in an upstream environment, such as "2m".
+				RequiredSoakTime string `json:"requiredSoakTime"`
 			} `json:"sources"`
 		} `json:"requestedFreight"`
 	} `json:"spec"`

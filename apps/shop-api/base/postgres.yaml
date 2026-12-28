@@ -1,0 +1,117 @@
+# Demo data only. Each environment's database lives on an emptyDir with no
+# backup: it starts empty every time the pod does, and shop-api creates the
+# schema and seeds the catalogue whenever it finds the database empty, so a
+# replaced pod needs no manual restart. Carts and orders are disposable; the
+# load generator marks its own, and shop-api keeps only the newest
+# SYNTHETIC_RETAIN of them, so the volume stays bounded. Both behaviors need a
+# shop-api release that has them.
+apiVersion: v1
+kind: Service
+metadata:
+  name: shop-postgres
+  labels:
+    app.kubernetes.io/name: shop-postgres
+    app.kubernetes.io/part-of: shop
+spec:
+  selector:
+    app: shop-postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: shop-postgres
+  labels:
+    app.kubernetes.io/name: shop-postgres
+    app.kubernetes.io/part-of: shop
+spec:
+  serviceName: shop-postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: shop-postgres
+  template:
+    metadata:
+      labels:
+        app: shop-postgres
+        app.kubernetes.io/part-of: shop
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        # 70 is the postgres user in the Alpine image.
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+          imagePullPolicy: IfNotPresent
+          # Trust authentication, so no password is stored in Git. The
+          # NetworkPolicy admits only shop-api pods on this port. fsync is off
+          # because nothing here is worth recovering after a crash.
+          args:
+            - -c
+            - shared_buffers=32MB
+            - -c
+            - max_connections=50
+            - -c
+            - fsync=off
+          env:
+            - name: POSTGRES_USER
+              value: shop
+            - name: POSTGRES_DB
+              value: shop
+            - name: POSTGRES_HOST_AUTH_METHOD
+              value: trust
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - name: postgres
+              containerPort: 5432
+              protocol: TCP
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          readinessProbe:
+            exec:
+              command: [pg_isready, -U, shop, -d, shop]
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: [pg_isready, -U, shop, -d, shop]
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: run
+              mountPath: /var/run/postgresql
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          emptyDir:
+            sizeLimit: 512Mi
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}

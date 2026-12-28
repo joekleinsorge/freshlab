@@ -42,6 +42,10 @@ type ImageInfo struct {
 	Revision  string // org.opencontainers.image.revision
 	Note      string // dev.kleinsorge.<app>.note: the release's one-line headline
 	Changelog string // dev.kleinsorge.changelog: the release's section of the app's CHANGELOG.md
+	// DiffStat is dev.kleinsorge.diffstat, "files,additions,deletions" for the
+	// release against the one before it. A private repository cannot be read
+	// by the portal, so its images carry the totals.
+	DiffStat string
 }
 
 func NewRegistry(base string) *Registry {
@@ -196,5 +200,6 @@ func (r *Registry) fetchInfo(ctx context.Context, repo, digest string) (ImageInf
 		Revision:  labels["org.opencontainers.image.revision"],
 		Note:      labels["dev.kleinsorge."+path.Base(repo)+".note"],
 		Changelog: labels["dev.kleinsorge.changelog"],
+		DiffStat:  labels["dev.kleinsorge.diffstat"],
 	}, nil
 }

@@ -1,0 +1,22 @@
+# The rollout portal has no login: anyone who can open it can deploy, roll
+# back and abort canaries. The shared gateway therefore denies every source
+# outside the home network, as it does for The Long Table.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: rollout-portal-home-only
+  namespace: istio-system
+spec:
+  selector:
+    matchLabels:
+      gateway.networking.k8s.io/gateway-name: freshlab
+  action: DENY
+  rules:
+    - from:
+        - source:
+            notIpBlocks:
+              - {{ .Values.longTableHomeCIDR | quote }}
+      to:
+        - operation:
+            hosts:
+              - deploy.kleinsorge.dev

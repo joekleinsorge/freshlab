@@ -17,6 +17,8 @@
       "matchPackageNames": [
         "ghcr.io/joekleinsorge/kindle-weather/kindle-weather",
         "ghcr.io/joekleinsorge/rollout-demo",
+        "ghcr.io/joekleinsorge/shop-web",
+        "ghcr.io/joekleinsorge/shop-api",
         "ghcr.io/joekleinsorge/openfi",
         "ghcr.io/joekleinsorge/disney-availability-alerts",
         "ghcr.io/joekleinsorge/long-table",

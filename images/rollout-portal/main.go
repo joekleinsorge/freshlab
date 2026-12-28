@@ -418,10 +418,13 @@ func (s *Server) link(ctx context.Context, app *AppConfig, data []envData, envs 
 		changes = s.changes(ctx, app, data[i+1].info[data[i+1].stableHash()], data[i].info[headHash])
 	}
 	var promotable *Freight
-	if data[i+1].stage != nil && from.Canary == nil {
-		promotable = deployableFreight(freight, data[i+1].stage, from.Version)
+	target := data[i+1].stage
+	// Git can provision an environment before the pipeline has registered
+	// any build there. The first promotion still needs to verify that build.
+	if target != nil && from.Canary == nil && (newest != oldest || len(target.Status.FreightHistory) == 0) {
+		promotable = deployableFreight(freight, target, from.Version)
 	}
-	busy := data[i+1].stage != nil && data[i+1].stage.Status.CurrentPromotion != nil && data[i+1].stage.Status.CurrentPromotion.Name != ""
+	busy := target != nil && target.Status.CurrentPromotion != nil && target.Status.CurrentPromotion.Name != ""
 	return linkView(from, to, newest, oldest, changes, promotable, busy)
 }
 
@@ -503,8 +506,14 @@ func (s *Server) releases(ctx context.Context, app *AppConfig, base, head ImageI
 		}
 		rel.Note = info.Note
 		rel.DiffURL = s.gh.CompareURL(app.Repo, prevRev, info.Revision)
-		if d, err := s.gh.Diff(ctx, app.Repo, app.SourcePath, prevRev, info.Revision); err == nil {
-			rel.FilesChanged, rel.Additions, rel.Deletions = d.Files, d.Additions, d.Deletions
+		d, ok := parseDiffStat(info.DiffStat)
+		if !ok {
+			var err error
+			d, err = s.gh.Diff(ctx, app.Repo, app.SourcePath, prevRev, info.Revision)
+			ok = err == nil
+		}
+		if ok {
+			rel.Totals, rel.FilesChanged, rel.Additions, rel.Deletions = true, d.Files, d.Additions, d.Deletions
 		}
 		prevRev = info.Revision
 		out = append(out, rel)

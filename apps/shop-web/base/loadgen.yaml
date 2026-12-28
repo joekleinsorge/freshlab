@@ -1,0 +1,86 @@
+# Canary analysis and the portal's traffic view need a steady stream of
+# checkouts even when nobody has the store open. The shopper below browses,
+# adds two products and checks out at about five requests a second. Requests
+# go to the shared Gateway through its in-cluster Service, so the storefront's
+# HTTPRoute splits them like browser traffic, and the storefront's own calls to
+# the API are split by the API's route.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop-loadgen
+  labels:
+    app.kubernetes.io/name: shop-loadgen
+    app.kubernetes.io/part-of: shop
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: shop-loadgen
+  template:
+    metadata:
+      labels:
+        app: shop-loadgen
+        app.kubernetes.io/part-of: shop
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: loadgen
+          image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
+          imagePullPolicy: IfNotPresent
+          env:
+            # Keep HOST first: the dev overlay patches it by index.
+            - name: HOST
+              value: shop.kleinsorge.dev
+            - name: GATEWAY
+              value: freshlab-istio.istio-system.svc.cluster.local
+          # Failures are expected during a bad canary, so curl's exit status
+          # is ignored. The cookie jar carries the cart between requests.
+          command:
+            - /bin/sh
+            - -c
+            - |
+              req() {
+                curl -s -o /dev/null --max-time 5 -b /tmp/jar -c /tmp/jar \
+                  -H "X-Shop-Synthetic: 1" \
+                  --connect-to "${HOST}:443:${GATEWAY}:443" "$@" || true
+                sleep 0.2
+              }
+              while true; do
+                rm -f /tmp/jar
+                a=$(( $(date +%s) % 8 + 1 ))
+                b=$(( a % 8 + 1 ))
+                req "https://${HOST}/"
+                req "https://${HOST}/product/p${a}"
+                req -d "product_id=p${a}&qty=1" "https://${HOST}/cart/add"
+                req "https://${HOST}/product/p${b}"
+                req -d "product_id=p${b}&qty=1" "https://${HOST}/cart/add"
+                req -d "" "https://${HOST}/checkout"
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 8Mi

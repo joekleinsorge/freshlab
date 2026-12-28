@@ -94,7 +94,10 @@ Event on the Rollout (reason `PortalAction` or `PortalDeploy`).
 ## Access
 
 There is no login, by choice: like the Argo Rollouts dashboard, anyone who can
-reach https://deploy.kleinsorge.dev can use every control. The portal runs with
+reach https://deploy.kleinsorge.dev can use every control. The shared Gateway
+therefore admits only the home network to that host
+(`system/istio-system/templates/rollout-portal-home-only.yaml`, the same CIDR as
+The Long Table); every other source gets 403. The portal runs with
 `-auth=none` and attributes each action to the client address the Gateway
 reports (for example `anonymous (192.168.1.50)`), in its log and in the Event
 it leaves on the Rollout. A NetworkPolicy admits only the shared Istio Gateway
@@ -112,7 +115,9 @@ cluster-wide rights. Each pipeline grants it:
 
 - in every Stage namespace, `apps/<app>/base/portal-access.yaml`: get and
   patch one named Rollout (and its status), read AnalysisRuns and
-  ReplicaSets, list and create Events;
+  ReplicaSets, list and create Events. The demo shop gives each service its own
+  namespace, so each of its four namespaces names one Rollout, as the rollout
+  demo's do;
 - in `istio-system`, `system/istio-system/templates/rollout-portal-access.yaml`:
   list the gateway's pods, which is how the portal finds the metrics to read;
 - in the pipeline's project, a Role in `kargo.yaml`: get and `promote` the named
@@ -125,6 +130,21 @@ cluster-wide rights. Each pipeline grants it:
    `system:serviceaccount:rollout-portal:rollout-portal`.
 
 The portal shows nothing outside its config, whatever RBAC allows.
+
+A pipeline's prod Stage may require a soak (`requiredSoakTime` on its source
+Stage). The page offers Promote, and the server accepts it, only after the
+build has run in the upstream environment that long, matching the pipeline's
+own check.
+
+Recent requests show routes, not identifiers: a query string is dropped and the
+segment after `cart`, `carts`, `order` or `orders` is shown as `{id}`, because
+the page is public inside the home network.
+
+An app whose repository is private cannot be compared by the portal. Its
+release images carry a `dev.kleinsorge.diffstat` label, `files,additions,deletions`
+for that release against the one before it under the app's folder, and What
+changed shows those totals. Without the label or GitHub's answer it says the
+counts are unavailable and keeps the diff link.
 
 ## Releasing
 

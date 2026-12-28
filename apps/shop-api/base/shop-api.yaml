@@ -1,0 +1,232 @@
+# Canary Rollout for the cart and orders API, shared by the dev and prod environments.
+# The base carries the prod values; apps/shop-api-dev patches only what differs.
+#
+# Traffic moves through the shared Istio Gateway in five steps, like the
+# rollout demo. Background analysis starts at the first pause and checks the
+# canary's success rate and p95 latency every 30 seconds; one failed
+# measurement aborts the rollout and returns all traffic to stable.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: shop-api
+  labels:
+    app.kubernetes.io/name: shop-api
+    app.kubernetes.io/part-of: shop
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  progressDeadlineSeconds: 600
+  progressDeadlineAbort: true
+  selector:
+    matchLabels:
+      app: shop-api
+  strategy:
+    canary:
+      stableService: shop-api-stable
+      canaryService: shop-api-canary
+      # Keep the aborted canary around briefly so its failure can be inspected.
+      abortScaleDownDelaySeconds: 120
+      trafficRouting:
+        plugins:
+          argoproj-labs/gatewayAPI:
+            httpRoute: shop-api
+            namespace: shop-api
+      analysis:
+        startingStep: 1
+        templates:
+          - templateName: shop-api-canary-health
+        args:
+          - name: canary-hash
+            valueFrom:
+              podTemplateHashValue: Latest
+          - name: namespace
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.namespace
+      steps:
+        - setWeight: 10
+        - pause: {duration: 60s}
+        - setWeight: 25
+        - pause: {duration: 60s}
+        - setWeight: 50
+        - pause: {duration: 60s}
+        - setWeight: 75
+        - pause: {duration: 60s}
+        - setWeight: 100
+  template:
+    metadata:
+      labels:
+        app: shop-api
+        app.kubernetes.io/part-of: shop
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: shop-api
+          # Each environment's kustomization.yaml pins the digest, and Kargo
+          # rewrites it when it promotes a release.
+          image: ghcr.io/joekleinsorge/shop-api:1.0.1@sha256:aad78fbc4659f894a8597e97043e291b111d8e81a02c2aa617b683709f0fb20b
+          imagePullPolicy: IfNotPresent
+          env:
+            # shop-api migrates and seeds this database each time it starts.
+            - name: DATABASE_URL
+              value: postgres://shop@shop-postgres:5432/shop?sslmode=disable
+            # The newest carts and orders the load generator created that
+            # shop-api keeps; older synthetic ones are deleted. Visitors' own
+            # carts and orders are never deleted.
+            - name: SYNTHETIC_RETAIN
+              value: "2000"
+            # Alloy's OTLP/HTTP receiver (system/alloy). Traces carry the
+            # trace context from the storefront through the gateway to the API.
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: http://alloy.alloy.svc.cluster.local:4318
+          ports:
+            - name: http
+              containerPort: 8081
+              protocol: TCP
+          resources:
+            requests:
+              cpu: 10m
+              memory: 24Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          # /healthz is exempt from injected faults, so a known-bad release
+          # stays up and its failures reach the canary analysis.
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: shop-api-stable
+  labels:
+    app: shop-api
+    app.kubernetes.io/part-of: shop
+spec:
+  selector:
+    app: shop-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: shop-api-canary
+  labels:
+    app: shop-api
+    app.kubernetes.io/part-of: shop
+spec:
+  selector:
+    app: shop-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+---
+
+# Argo Rollouts owns the backend weights while a canary runs. Argo CD ignores
+# them (see the root ApplicationSet), so this starts all traffic on stable.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: shop-api
+  labels:
+    app.kubernetes.io/name: shop-api
+    app.kubernetes.io/part-of: shop
+  annotations:
+    external-dns.kubernetes.io/hostname: shop-api.kleinsorge.dev
+    external-dns.alpha.kubernetes.io/hostname: shop-api.kleinsorge.dev
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: freshlab
+      namespace: istio-system
+      sectionName: https
+  hostnames:
+    - shop-api.kleinsorge.dev
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: shop-api-stable
+          port: 80
+          weight: 100
+        - group: ""
+          kind: Service
+          name: shop-api-canary
+          port: 80
+          weight: 0
+---
+
+# Canary health measured from shop-api's own Prometheus metrics, limited to the
+# canary ReplicaSet's pods (the PodMonitor copies rollouts-pod-template-hash
+# onto every series). Probe and scrape routes are left out.
+#
+# Thresholds: at least 95% of requests are not 5xx, and p95 latency stays
+# under 500 ms. Before the canary has served traffic a query returns no
+# samples, which counts as a measurement error, not a failure; up to 4 in a
+# row are tolerated so a quiet first interval does not abort the rollout.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: shop-api-canary-health
+spec:
+  args:
+    - name: canary-hash
+    - name: namespace
+  metrics:
+    - name: success-rate
+      initialDelay: 30s
+      interval: 30s
+      failureLimit: 0
+      consecutiveErrorLimit: 4
+      successCondition: result[0] >= 0.95
+      provider:
+        prometheus:
+          address: http://kube-prometheus-stack-prometheus.kube-prometheus-stack.svc:9090
+          query: |
+            (sum(rate(shop_http_requests_total{namespace="{{args.namespace}}",rollouts_pod_template_hash="{{args.canary-hash}}",route!~"GET /(healthz|metrics)",status!~"5.."}[1m])) or on() vector(0))
+            /
+            sum(rate(shop_http_requests_total{namespace="{{args.namespace}}",rollouts_pod_template_hash="{{args.canary-hash}}",route!~"GET /(healthz|metrics)"}[1m]))
+    - name: p95-latency
+      initialDelay: 30s
+      interval: 30s
+      failureLimit: 0
+      consecutiveErrorLimit: 4
+      successCondition: result[0] < 0.5
+      provider:
+        prometheus:
+          address: http://kube-prometheus-stack-prometheus.kube-prometheus-stack.svc:9090
+          query: |
+            histogram_quantile(0.95, sum by (le) (rate(shop_http_request_duration_seconds_bucket{namespace="{{args.namespace}}",rollouts_pod_template_hash="{{args.canary-hash}}",route!~"GET /(healthz|metrics)"}[1m])))
