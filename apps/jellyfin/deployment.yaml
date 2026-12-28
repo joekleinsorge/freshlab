@@ -6,9 +6,10 @@ metadata:
   labels:
     app.kubernetes.io/name: jellyfin
 spec:
-  # 0 while metal3 runs the cluster alone after metal1 and metal2 froze on
-  # 2026-12-27; it has no memory to spare. The normal count is 1.
-  replicas: 0
+  # Back on 2026-12-28, once its configuration claim had healthy copies on
+  # metal3 and metal0 and Hermes had moved to metal0 to free memory on the
+  # GPU nodes. Set to 0 to turn it off; the claim and its backups are kept.
+  replicas: 1
   # The configuration claim is ReadWriteOnce, and a surge pod would need memory
   # request headroom the nodes do not have.
   strategy:
