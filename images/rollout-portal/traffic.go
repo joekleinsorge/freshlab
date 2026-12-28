@@ -82,10 +82,11 @@ type EnvTraffic struct {
 }
 
 type TrafficResponse struct {
-	Enabled bool         `json:"enabled"`
-	Warm    bool         `json:"warm"` // the gateway has been read twice, so rates mean something
-	Envs    []EnvTraffic `json:"envs"`
-	Time    time.Time    `json:"time"`
+	Enabled       bool         `json:"enabled"`
+	Warm          bool         `json:"warm"` // the gateway has been read twice, so rates mean something
+	GatewayStatus string       `json:"gatewayStatus,omitempty"`
+	Envs          []EnvTraffic `json:"envs"`
+	Time          time.Time    `json:"time"`
 }
 
 // rateWindow smooths the 2 s reads over ten seconds, so the numbers move
@@ -123,6 +124,14 @@ func (s *Server) handleTraffic(w http.ResponseWriter, r *http.Request) {
 	s.traffic.gateway.Touch()
 	readings, warm := s.traffic.gateway.Window(rateWindow)
 	resp.Warm = warm
+	switch {
+	case warm:
+		resp.GatewayStatus = "measured"
+	case s.traffic.gateway.unavailable():
+		resp.GatewayStatus = "unavailable"
+	default:
+		resp.GatewayStatus = "warming"
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
 

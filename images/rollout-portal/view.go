@@ -104,22 +104,23 @@ type BandView struct {
 }
 
 type EnvView struct {
-	Name       string           `json:"name"`
-	URL        string           `json:"url,omitempty"`
-	ArgoCDURL  string           `json:"argocdURL,omitempty"`
-	Version    string           `json:"version"`
-	Status     string           `json:"status"` // healthy, canary, paused, failed, degraded, starting, unknown
-	StatusText string           `json:"statusText"`
-	Pods       PodsView         `json:"pods"`
-	SettledAt  *time.Time       `json:"settledAt,omitempty"`
-	Canary     *CanaryView      `json:"canary,omitempty"`
-	Traffic    []TrafficSegment `json:"traffic,omitempty"`
-	Band       *BandView        `json:"band,omitempty"`
-	Checks     *ChecksView      `json:"checks,omitempty"`
-	NextCanary *PlanView        `json:"nextCanary,omitempty"`
-	Actions    []ActionView     `json:"actions"`
-	Errors     []ErrorView      `json:"errors"`
-	Activity   []EventView      `json:"activity"`
+	Name        string           `json:"name"`
+	URL         string           `json:"url,omitempty"`
+	ArgoCDURL   string           `json:"argocdURL,omitempty"`
+	Version     string           `json:"version"`
+	Status      string           `json:"status"` // healthy, canary, paused, failed, degraded, starting, unknown
+	StatusText  string           `json:"statusText"`
+	Pods        PodsView         `json:"pods"`
+	SettledAt   *time.Time       `json:"settledAt,omitempty"`
+	ActiveSince *time.Time       `json:"activeSince,omitempty"`
+	Canary      *CanaryView      `json:"canary,omitempty"`
+	Traffic     []TrafficSegment `json:"traffic,omitempty"`
+	Band        *BandView        `json:"band,omitempty"`
+	Checks      *ChecksView      `json:"checks,omitempty"`
+	NextCanary  *PlanView        `json:"nextCanary,omitempty"`
+	Actions     []ActionView     `json:"actions"`
+	Errors      []ErrorView      `json:"errors"`
+	Activity    []EventView      `json:"activity"`
 }
 
 type CommitView struct {

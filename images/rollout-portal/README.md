@@ -21,7 +21,9 @@ list; both read every page of GitHub's compare, so long ranges are complete.
 When GitHub does not answer, the page says so and links to the
 comparison. The deploy pipeline (Kargo) stays behind the page: it supplies the
 build behind a version and carries out Promote, Roll back and Retry the deploy,
-but none of its words appear.
+but none of its words appear. Each stage also shows how long its stable version
+has been active when a verified handoff is known; after a portal restart it may
+say the active time is unavailable if the required history has expired.
 
 Buttons appear only when they act:
 
@@ -48,10 +50,11 @@ The header's picker lists every app in `config.json` and keeps the choice in
 the URL as `?app=`. While a canary runs, and for 10 minutes after it is
 promoted or stopped, a full-width **Live traffic** band sits under the line:
 
-- a route map from the gateway to the stable and canary versions, with one
-  white dot for every two requests, a red dot and a cross at the end for each
-  failed one, and per side the version, share of requests, set weight, req/s,
-  success and p95;
+- a route map from the gateway to the stable and canary versions, with line
+  width showing each version's measured share and one white dot for every two
+  requests, a red dot and a cross at the end for each failed one, and per side
+  the version, share of requests, set weight, req/s, success and p95. A dashed
+  track means no measured traffic; a missing gateway reading is named separately;
 - the canary's share of requests over time against the weight the rollout
   set, with each health check marked; from the promotion (the Rollout's
   `Completed` condition) the new version holds 100%;

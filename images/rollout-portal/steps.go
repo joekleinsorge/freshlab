@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -39,10 +40,15 @@ const maxReadGap = 10 * time.Second
 const stepRetention = time.Hour
 
 type stepTrack struct {
-	last    stepState
-	lastAt  time.Time
-	watched []watchSpan
-	events  []Event // what it saw, written as the controller writes it
+	uid                string
+	stable             string
+	activeSince        *time.Time
+	changedStable      bool
+	stableChangedAfter time.Time
+	last               stepState
+	lastAt             time.Time
+	watched            []watchSpan
+	events             []Event // what it saw, written as the controller writes it
 }
 
 type watchSpan struct{ from, to time.Time }
@@ -106,6 +112,24 @@ func (l *StepLog) Observe(ns, name string, ro *Rollout, at time.Time) {
 		t = &stepTrack{}
 		l.tracks[key] = t
 	}
+	if t.uid != ro.Metadata.UID {
+		*t = stepTrack{uid: ro.Metadata.UID}
+	}
+	if t.stable != ro.Status.StableRS {
+		t.changedStable = t.stable != ""
+		t.stableChangedAfter = t.lastAt.Truncate(time.Second)
+		t.stable, t.activeSince = ro.Status.StableRS, nil
+	}
+	if t.activeSince == nil && t.changedStable && t.stable != "" && !ro.Status.Abort && !inProgress(ro) && ro.Status.CurrentPodHash == t.stable {
+		for _, c := range ro.Status.Conditions {
+			if c.Type == "Completed" && c.Status == "True" && !c.LastTransitionTime.IsZero() && !c.LastTransitionTime.Before(t.stableChangedAfter) && !c.LastTransitionTime.After(at) {
+				stamp := c.LastTransitionTime
+				t.activeSince = &stamp
+				t.changedStable = false
+				break
+			}
+		}
+	}
 	cur := readStepState(ro)
 	if len(t.watched) > 0 && at.Sub(t.lastAt) <= maxReadGap {
 		t.watched[len(t.watched)-1].to = at
@@ -124,6 +148,56 @@ func (l *StepLog) Observe(ns, name string, ro *Rollout, at time.Time) {
 	for len(t.events) > 0 && t.events[0].when().Before(cutoff) {
 		t.events = t.events[1:]
 	}
+}
+
+// SwitchService events may be deduplicated, so repeated or ambiguous events cannot date an activation.
+func (l *StepLog) ActiveSince(ns, name string, ro *Rollout, events []Event) *time.Time {
+	if l == nil || ro.Metadata.UID == "" || ro.Status.StableRS == "" {
+		return nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	t := l.tracks[ns+"/"+name]
+	if t == nil || t.uid != ro.Metadata.UID || t.stable != ro.Status.StableRS {
+		return nil
+	}
+	if t.activeSince == nil && ro.Spec.Strategy.Canary != nil {
+		service := ro.Spec.Strategy.Canary.StableService
+		suffix := " to '" + ro.Status.StableRS + "'"
+		prefix := "Switched selector for service '" + service + "' from '"
+		var found *time.Time
+		for _, e := range events {
+			if service == "" || e.Reason != "SwitchService" || e.InvolvedObject.UID != ro.Metadata.UID ||
+				!strings.HasPrefix(e.Message, prefix) || !strings.HasSuffix(e.Message, suffix) {
+				continue
+			}
+			if found != nil || e.Count != 1 || e.FirstTimestamp == nil || e.LastTimestamp == nil ||
+				!e.FirstTimestamp.Equal(*e.LastTimestamp) || e.FirstTimestamp.IsZero() || e.FirstTimestamp.After(t.lastAt) {
+				return nil
+			}
+			stamp := *e.FirstTimestamp
+			found = &stamp
+		}
+		if found != nil && !inProgress(ro) {
+			// A completed condition can also change after an abort without a stable handoff.
+			for _, c := range ro.Status.Conditions {
+				if c.Type == "Completed" && c.Status == "True" && !c.LastTransitionTime.IsZero() {
+					delta := found.Sub(c.LastTransitionTime)
+					if delta >= 0 && delta <= 5*time.Second {
+						stamp := c.LastTransitionTime
+						t.activeSince = &stamp
+					}
+				}
+			}
+		} else {
+			t.activeSince = found
+		}
+	}
+	if t.activeSince == nil {
+		return nil
+	}
+	stamp := *t.activeSince
+	return &stamp
 }
 
 // stepEvents writes the events the controller would have sent between two
