@@ -108,6 +108,8 @@ for host in "${hosts[@]}"; do
   if [[ "${host}" == argocd-mcp.kleinsorge.dev ]]; then path=/mcp; fi
   # Plex's API root requires a token; its browser application lives at /web/.
   if [[ "${host}" == plex.kleinsorge.dev ]]; then path=/web/; fi
+  # The shop API serves version info but has no root handler.
+  if [[ "${host}" == shop-api.kleinsorge.dev || "${host}" == shop-api-dev.kleinsorge.dev ]]; then path=/api/info; fi
   # The home-only hosts (The Long Table and the rollout portal) answer 2xx to the home LAN and 403 to any other
   # source; either proves the shared gateway routed the request.
   home_only_denied=0

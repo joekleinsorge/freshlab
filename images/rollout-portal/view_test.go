@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -403,7 +404,7 @@ func TestPromoteOnlyWhenItActs(t *testing.T) {
 		t.Errorf("a deploy to prod is already running: %+v", l)
 	}
 	same := EnvView{Name: "prod", Version: "1.1.0", Status: "healthy"}
-	if l := linkView(&settled, &same, "1.1.0", "1.1.0", &ChangesView{}, freight, false); l.Promote != nil || !l.Same || l.Changes != nil {
+	if l := linkView(&settled, &same, "1.1.0", "1.1.0", &ChangesView{}, nil, false); l.Promote != nil || !l.Same || l.Changes != nil {
 		t.Errorf("same version: %+v", l)
 	}
 	canary := EnvView{Name: "dev", Version: "1.0.0", Status: "canary", Canary: &CanaryView{To: "1.1.0"}}
@@ -413,6 +414,40 @@ func TestPromoteOnlyWhenItActs(t *testing.T) {
 	busyProd := EnvView{Name: "prod", Version: "1.0.0", Status: "canary", Canary: &CanaryView{To: "1.1.0"}}
 	if l := linkView(&settled, &busyProd, "1.1.0", "1.0.0", nil, freight, false); l.Promote != nil {
 		t.Errorf("prod mid-canary: %+v", l)
+	}
+}
+
+// Intent: the approved shop demo needs verified prod Freight before the first upgrade, even when both environments already serve the bootstrap image.
+func TestShopBootstrapPromotesOnlyUntilProdRegistersFreight(t *testing.T) {
+	var freight Freight
+	if err := json.Unmarshal([]byte(`{
+	  "metadata":{"name":"shop-web-bootstrap"},
+	  "images":[{"repoURL":"ghcr.io/joekleinsorge/shop-web","tag":"1.0.1"}],
+	  "status":{"verifiedIn":{"dev":{"longestSoak":"2m"}}}
+	}`), &freight); err != nil {
+		t.Fatal(err)
+	}
+	var target Stage
+	if err := json.Unmarshal([]byte(`{
+	  "metadata":{"name":"prod","namespace":"kargo-shop-web"},
+	  "spec":{"requestedFreight":[{"sources":{"stages":["dev"],"requiredSoakTime":"2m"}}]}
+	}`), &target); err != nil {
+		t.Fatal(err)
+	}
+	envs := []EnvView{{Name: "dev", Version: "1.0.1", Status: "healthy"}, {Name: "prod", Version: "1.0.1", Status: "healthy"}}
+	app := &AppConfig{Name: "shop-web", Project: "kargo-shop-web"}
+	s := &Server{}
+	link := func() LinkView {
+		return s.link(context.Background(), app, []envData{{}, {stage: &target}}, envs, 0, []Freight{freight})
+	}
+	if got := link(); got.Promote == nil || got.Promote.Version != "1.0.1" || !got.Same || got.Changes != nil {
+		t.Errorf("empty prod Stage should offer the cleared bootstrap even with no version changes: %+v", got)
+	}
+	if err := json.Unmarshal([]byte(`{"status":{"freightHistory":[{"items":{"Warehouse/shop-web":{"name":"shop-web-bootstrap"}}}]}}`), &target); err != nil {
+		t.Fatal(err)
+	}
+	if got := link(); got.Promote != nil || !got.Same {
+		t.Errorf("initialized prod Stage must not offer the same bootstrap again: %+v", got)
 	}
 }
 

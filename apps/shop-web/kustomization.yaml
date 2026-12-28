@@ -10,4 +10,4 @@ resources:
 images:
   - name: ghcr.io/joekleinsorge/shop-web
     newName: ghcr.io/joekleinsorge/shop-web
-    digest: sha256:440fa4e29f154b5a9b974a4e869bbae7be8ff0fb6a427efa077b98d273ab4e37
+    digest: sha256:6835f5136f1f2e4fba7b4443a4c2f43c2e3c93b2751d90d36df58d9a27ae027e

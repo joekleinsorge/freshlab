@@ -51,8 +51,8 @@ Gateway. The storefront calls the API under its own hostname,
 splits each call between the stable and canary Services and TLS checks that
 name. `API_DIAL_ADDR` points the connection itself at the Gateway's in-cluster
 Service, `freshlab-istio.istio-system.svc.cluster.local:443`, so it does not
-depend on public DNS or the load balancer address; it needs a shop-web release
-that reads it. Each app runs its own canary, and the Gateway sees both hops.
+depend on public DNS or the load balancer address. Each app runs its own
+canary, and the Gateway sees both hops.
 The ambient mesh stays off in every shop namespace.
 
 The load generator in each storefront namespace shops through the Gateway's
@@ -74,39 +74,76 @@ query returns nothing, which counts as a measurement error. After a Stage's
 rollout completes, Kargo runs `shop-web-stage-health` or `shop-api-stage-health`:
 two minutes of at least 98% success across that app's pods.
 
-## Releases and the known-bad 1.2.0
+## Releases and the known-bad 1.2.1
 
-| Version | shop-web | shop-api |
+| Exact tag | shop-web | shop-api |
 | --- | --- | --- |
-| 1.0.0 | base | base |
-| 1.1.0 | new product page | discount codes |
-| 1.2.0 | 600 ms pages from 70 s after start | half of requests fail from 70 s after start |
+| 1.0.1 | bootstrap | bootstrap |
+| 1.1.1 | new product page | discount codes |
+| 1.2.1 | 600 ms pages from 70 s after start | half of requests fail from 70 s after start |
 
-Each Warehouse admits only `<1.1.0`, so the first release both apps run is
-1.0.0. Introduce releases in this order, one app at a time for step 4:
+The `.1` builds carry the gateway dial, database recovery and release metadata
+fixes. Each Warehouse's `constraint` selects a single tag, not a range. The
+bootstrap digest is pinned in Git; let Kargo write the later digests so each
+change goes through a canary. Before admitting a tag, confirm it still resolves
+to the recorded digest. If it does not, leave the Warehouse unchanged.
 
-1. After merge, dev promotes 1.0.0 (the digest is already in Git, so Kargo
-   skips the commit and still syncs and verifies it). In the portal, press
-   **Promote 1.0.0 to prod** once dev has been verified for two minutes. Prod
-   then has a verified release to roll back to.
-2. Change `constraint` to `"<1.2.0"` in both Warehouses and merge. Dev canaries
-   1.1.0; press **Promote 1.1.0 to prod** when it has settled and soaked.
-3. Check in the portal for each canary, in dev and again in prod: both apps
-   appear in the picker; the stable and canary versions are named; the
-   measured traffic split follows the set weight within the sampling delay;
-   the history and the recent requests list fill in; and after the rollout
-   measured traffic is back on stable only.
-4. To show an automatic rollback, change one Warehouse's `constraint` to
-   `">=1.0.0"` and merge, with the other still at `"<1.2.0"`. Kargo promotes
-   that app's 1.2.0 to dev. The canary serves cleanly at 10%; 70 seconds after
-   its pods start, the fault begins, the first analysis measurement taken at
-   25% fails, the Rollout aborts and the portal shows traffic back on 1.1.0.
-   Restore that Warehouse's cap and wait for the app to settle on 1.1.0 before
-   doing the other app: a bad API also makes the storefront answer 502s, which
-   would abort the storefront's canary for the wrong reason.
+```text
+ghcr.io/joekleinsorge/shop-web:1.0.1@sha256:6835f5136f1f2e4fba7b4443a4c2f43c2e3c93b2751d90d36df58d9a27ae027e
+ghcr.io/joekleinsorge/shop-web:1.1.1@sha256:369db31e82c3c295280d8ed15ad739cf57dc59de26a87cf6cf22f20c5df60b40
+ghcr.io/joekleinsorge/shop-web:1.2.1@sha256:49693c237aed852222e8ec549cc17df1a5475666cd54fa9a6e332de2b169f91c
+ghcr.io/joekleinsorge/shop-api:1.0.1@sha256:aad78fbc4659f894a8597e97043e291b111d8e81a02c2aa617b683709f0fb20b
+ghcr.io/joekleinsorge/shop-api:1.1.1@sha256:93263d8d02362a3255988d9707f945ab18a2dac30e035df1e9746004514c5ab5
+ghcr.io/joekleinsorge/shop-api:1.2.1@sha256:62475ffc4b5822b6f1fa2ac8aff9dc3a62905d41bf43319a100c0dd4cead2971
+```
 
-Put the caps back afterwards, or the next released tag deploys to dev
-unreviewed. Tags are immutable Freight, so a fix ships as a new version.
+1. Start with `"1.0.1"` in both Warehouses. Dev registers the pinned image
+   as Freight and verifies it without a digest change. Once dev has verified
+   and soaked for two minutes, the portal offers **Promote 1.0.1 to prod**
+   even though both environments already serve it. Wait for that Freight to
+   be current and verified in prod for both services before admitting 1.1.1.
+2. Merge `"1.1.1"` in both Warehouses. Let dev canary and verify each app,
+   then press **Promote 1.1.1 to prod** after the soak. Wait for both prod
+   Stages to verify and save each dev Freight name and exact stable digest
+   from the verified 1.1.1 Freight before starting a fault demo.
+3. For each app's dev and prod canary, check the app picker, named stable and
+   canary versions, measured requests on both sides against the set weight,
+   history and recent requests. After it settles, check new measured
+   requests go to stable only. In **What changed**, compare the file and line
+   counts for the release to `dev.kleinsorge.diffstat` on its running image.
+4. To show automatic rollback, merge `"1.2.1"` in **one** Warehouse. Leave
+   the other on `"1.1.1"`: a bad API also makes the storefront answer 502s.
+   Record the selected app's dev portal: 1.2.1 serves cleanly at 10%, then both
+   named versions have measured traffic during the configured 25% pause.
+   Capture the history and recent requests, then the failed analysis and new
+   measured requests on stable 1.1.1 alone. Set weight does not prove traffic.
+   Do not start the other fault until the first app has completed recovery.
+
+### Recover dev after each fault
+
+The Rollout abort sends traffic to stable; it does not restore the digest in
+Git. A Warehouse constraint also does not withdraw existing Freight. Wait
+for the fault Promotion to become terminal before restoring the digest.
+
+1. Merge the affected Warehouse back to `"1.1.1"` and set its dev
+   `autoPromotionEnabled` to `false` in the same change. Wait for both changes
+   to reconcile and confirm the Stage reports auto-promotion disabled, with
+   no running or pending Promotions.
+2. Manually promote the verified 1.1.1 Freight back to **dev** in that Kargo
+   project (`kargo promote --project "$project" --stage dev --freight "$stable_freight"`).
+   This puts its digest back in the dev overlay through Git. Check the Git
+   pin, Rollout pod template and stable ReplicaSet, dev Stage's current and
+   verified Freight, and a successful endpoint response before proceeding.
+3. Check the fault Freight's tag and digest and confirm no Stage or in-flight
+   Promotion uses it. Delete only that Freight by name in its project; leave
+   the verified Freight and the terminal Promotion record intact. If the
+   delete is refused, stop and check the referencing Stage; do not force it.
+4. After a Warehouse discovery passes without recreating 1.2.1, merge dev
+   `autoPromotionEnabled: true` again. Confirm dev remains healthy on 1.1.1,
+   with no new bad Freight or Promotion. Repeat the fault and recovery in the
+   other project. A later demo using a previously failed tag needs a manual
+   dev Promotion of that exact Freight: Kargo does not auto-retry a failed
+   Promotion of the same Freight.
 
 ## Database
 
@@ -116,10 +153,14 @@ catalogue that `shop-api` creates and seeds whenever it finds the database
 empty, so a replaced Postgres pod needs no manual restart. Stable and canary
 pods share it, so the API's migrations only add. `shop-api` keeps only the
 newest `SYNTHETIC_RETAIN` carts and orders that the load generator created, so
-the volume stays bounded, and never deletes a visitor's. Recovery and the cap
-need shop-api releases that have them. Postgres uses trust authentication, so
-no password is stored in Git; the NetworkPolicy admits only `shop-api` pods on
-its port.
+the volume stays bounded, and never deletes a visitor's. Postgres uses trust
+authentication, so no password is stored in Git; the NetworkPolicy admits only
+`shop-api` pods on its port. Verify recovery on disposable dev data only with
+approval: record the API pod identity and restart count, replace the dev
+Postgres pod, then check catalogue and checkout work without an API restart.
+In a disposable database, drive marked carts and orders past the retention
+limit and check counts for each stay bounded while an unmarked control order
+and cart survive.
 
 ## Telemetry
 

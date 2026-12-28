@@ -70,7 +70,7 @@ spec:
         - name: shop-api
           # Each environment's kustomization.yaml pins the digest, and Kargo
           # rewrites it when it promotes a release.
-          image: ghcr.io/joekleinsorge/shop-api:1.0.0@sha256:9d4f86db834f0334554307224897a7204f90e20ad5a969676bdf6b3149c5f73d
+          image: ghcr.io/joekleinsorge/shop-api:1.0.1@sha256:aad78fbc4659f894a8597e97043e291b111d8e81a02c2aa617b683709f0fb20b
           imagePullPolicy: IfNotPresent
           env:
             # shop-api migrates and seeds this database each time it starts.

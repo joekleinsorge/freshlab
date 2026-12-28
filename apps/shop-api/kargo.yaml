@@ -14,10 +14,9 @@
 # 5. Promoting to prod waits for the portal's Deploy (or a Kargo promotion)
 #    and for the two-minute soak.
 #
-# The Warehouse admits only 1.0.0 (< 1.1.0) until 1.0.0 has served in dev and
-# been promoted to prod, so prod always has a verified release to roll back to.
-# Then raise the cap one release at a time; apps/shop-web/README.md has the
-# steps, including the known-bad 1.2.0 that rolls back at 25%.
+# Admit only the bootstrap 1.0.1 until dev and prod have verified it. The
+# runbook in apps/shop-web/README.md admits 1.1.1 next, then 1.2.1 in just one
+# project at a time, with a separate cleanup before restoring auto-promotion.
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Project
 metadata:
@@ -50,7 +49,7 @@ spec:
     - image:
         repoURL: ghcr.io/joekleinsorge/shop-api
         imageSelectionStrategy: SemVer
-        constraint: "<1.1.0"
+        constraint: "1.0.1"
         strictSemvers: true
         cacheByTag: true
         discoveryLimit: 10

@@ -975,10 +975,11 @@ func linkView(from, to *EnvView, newest, oldest string, changes *ChangesView, fr
 		l.Note = from.Name + " and " + to.Name + " both run " + newest + "."
 	case from.Canary != nil && !from.Canary.Failed:
 		l.Hint = "Promote appears after " + from.Name + " passes its checks."
-	case fromSettled && to.Canary == nil && !toBusy && freight != nil:
-		l.Promote = &PromoteView{Version: from.Version, Label: "Promote " + from.Version + " to " + to.Name}
 	case fromSettled && freight == nil:
 		l.Hint = from.Version + " is not cleared for " + to.Name + " yet."
+	}
+	if fromSettled && to.Canary == nil && !toBusy && freight != nil {
+		l.Promote = &PromoteView{Version: from.Version, Label: "Promote " + from.Version + " to " + to.Name}
 	}
 	return l
 }

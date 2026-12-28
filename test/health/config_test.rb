@@ -407,6 +407,7 @@ shop_services = {
 }
 shop_renders = {}
 shop_kargo = []
+shop_release_states = {}
 alloy_policy = render("system/alloy").find { |r| r["kind"] == "NetworkPolicy" && r.dig("metadata", "name") == "alloy-ingress" }
 alloy_senders = alloy_policy.dig("spec", "ingress", 0, "from").map { |f| f.dig("namespaceSelector", "matchLabels", "kubernetes.io/metadata.name") }
 ignore_rules = root_applicationset.dig("spec", "template", "spec", "ignoreDifferences")
@@ -515,20 +516,22 @@ shop_services.each do |app, svc|
   end
   # The one HTTPRoute whose weights Argo CD ignores for this service.
   route_ignores = ignore_rules.select { |r| r["kind"] == "HTTPRoute" && r["name"] == app }
-  check(route_ignores.size == 1 && route_ignores[0]["group"] == "gateway.networking.k8s.io" &&
-        route_ignores[0]["jqPathExpressions"] == [".spec.rules[]?.backendRefs[]?.weight"],
+  check(route_ignores == [{"group" => "gateway.networking.k8s.io", "kind" => "HTTPRoute", "name" => app,
+                          "jqPathExpressions" => [".spec.rules[]?.backendRefs[]?.weight"]}],
         "Argo CD must ignore only #{app}'s HTTPRoute backend weights")
 
   project = "kargo-#{app}"
   of = ->(kind, name = nil) { kargo_resources.select { |r| r["kind"] == kind && (name.nil? || r.dig("metadata", "name") == name) } }
   check(of.call("Project", project).size == 1 && of.call("Project").size == 1, "#{app} needs exactly its own Kargo project")
-  check(of.call("ProjectConfig", project).dig(0, "spec", "promotionPolicies") == [{"stageSelector" => {"name" => "dev"}, "autoPromotionEnabled" => true}],
+  policies = of.call("ProjectConfig", project).dig(0, "spec", "promotionPolicies")
+  auto_enabled = policies&.dig(0, "autoPromotionEnabled")
+  check([true, false].include?(auto_enabled) && policies == [{"stageSelector" => {"name" => "dev"}, "autoPromotionEnabled" => auto_enabled}],
         "Only #{app}'s dev Stage may promote on its own; prod waits for the portal's Deploy")
   warehouse = of.call("Warehouse", app).first
   sub = warehouse&.dig("spec", "subscriptions")
-  check(sub&.size == 1 && sub[0]["image"]["repoURL"] == "ghcr.io/joekleinsorge/#{app}" && sub[0]["image"]["imageSelectionStrategy"] == "SemVer" &&
-        sub[0]["image"]["constraint"] == "<1.1.0",
-        "#{app} needs a SemVer Warehouse on its public image that admits only 1.0.0 until it has been verified and promoted")
+  check(sub&.size == 1 && sub[0].dig("image", "repoURL") == "ghcr.io/joekleinsorge/#{app}" && sub[0].dig("image", "imageSelectionStrategy") == "SemVer",
+        "#{app} needs a SemVer Warehouse on only its own public image")
+  shop_release_states[app] = [sub[0].dig("image", "constraint"), auto_enabled]
   stages = of.call("Stage").to_h { |st| [st.dig("metadata", "name"), st] }
   check(stages.keys.sort == %w[dev prod] && stages.values.all? { |st| st.dig("metadata", "namespace") == project },
         "#{app} must have dev and prod Stages, the names the portal looks up")
@@ -558,6 +561,14 @@ shop_services.each do |app, svc|
   check(bootstrap_namespaces.any? { |n| n.dig("metadata", "name") == project && n.dig("metadata", "labels", "kargo.akuity.io/project") == "true" },
         "freshlab-secrets must own the #{project} namespace")
 end
+# The approved sequential demo admits one exact faulty tag or pauses one dev
+# Stage for cleanup. The other service must stay on the verified good release.
+bootstrap = ["1.0.1", true]
+good = ["1.1.1", true]
+fault = ["1.2.1", true]
+recovering = ["1.1.1", false]
+check([[bootstrap, bootstrap], [good, good], [good, fault], [fault, good], [good, recovering], [recovering, good]].include?(shop_release_states.values),
+      "Shop Warehouse admission and dev auto-promotion must match a documented release state, got #{shop_release_states.inspect}")
 check(ignore_rules.select { |r| r["group"] == "gateway.networking.k8s.io" && r["kind"] == "HTTPRoute" }.map { |r| r["name"] }.sort == %w[rollout-demo shop-api shop-web],
       "Argo CD must ignore HTTPRoute weights for no route beyond rollout-demo, shop-web and shop-api")
 # Portal entries: each service's environments are its own namespaces and Argo CD applications.
@@ -781,6 +792,10 @@ check(platform_project&.dig("spec", "destinations")&.any? { |d| d["namespace"] =
       "The platform AppProject must allow the rollout-portal namespace")
 
 portal_config = JSON.parse(portal_find.call("ConfigMap", "rollout-portal-config").dig("data", "config.json"))
+portal_binding = {
+  "roleRef" => {"apiGroup" => "rbac.authorization.k8s.io", "kind" => "Role", "name" => "rollout-portal"},
+  "subjects" => [{"kind" => "ServiceAccount", "name" => "rollout-portal", "namespace" => "rollout-portal"}]
+}
 portal_config.fetch("apps").each do |app|
   app.fetch("environments").each do |stage|
     dir = shop_renders.key?(stage["namespace"]) || demo_stages.key?(stage["namespace"]) ? "apps/#{stage['namespace']}" : nil
@@ -789,17 +804,31 @@ portal_config.fetch("apps").each do |app|
     # Argo CD places namespace-less objects in the stage's namespace; the prod
     # render also holds the Kargo project's Role of the same name.
     local = ->(r) { [nil, stage["namespace"]].include?(r.dig("metadata", "namespace")) }
-    role = rendered.find { |r| r["kind"] == "Role" && r.dig("metadata", "name") == "rollout-portal" && local.call(r) }
-    check(role && role["rules"].any? { |rule| rule["resources"] == ["rollouts/status"] && rule["resourceNames"] == [stage["rollout"]] },
-          "#{stage['namespace']} must grant the rollout portal its Rollout #{stage['rollout']} only")
-    binding = rendered.find { |r| r["kind"] == "RoleBinding" && r.dig("metadata", "name") == "rollout-portal" && local.call(r) }
-    check(binding&.dig("subjects") == [{"kind" => "ServiceAccount", "name" => "rollout-portal", "namespace" => "rollout-portal"}],
-          "#{stage['namespace']} must bind the rollout portal ServiceAccount")
+    objects = rendered.select { |r| r.dig("metadata", "name") == "rollout-portal" && local.call(r) }
+    rollout = stage.fetch("rollout")
+    allowed_rules = [
+      {"apiGroups" => ["argoproj.io"], "resources" => ["rollouts"], "resourceNames" => [rollout], "verbs" => %w[get patch]},
+      {"apiGroups" => ["argoproj.io"], "resources" => ["rollouts/status"], "resourceNames" => [rollout], "verbs" => ["patch"]},
+      {"apiGroups" => ["argoproj.io"], "resources" => ["analysisruns"], "verbs" => %w[get list]},
+      {"apiGroups" => ["apps"], "resources" => ["replicasets"], "verbs" => ["list"]},
+      {"apiGroups" => [""], "resources" => ["events"], "verbs" => %w[list create]}
+    ]
+    check(objects.select { |r| r["kind"] == "Role" }.map { |r| r["rules"] } == [allowed_rules],
+          "#{stage['namespace']} must grant the rollout portal only its Rollout #{rollout} and supporting reads and Events")
+    check(objects.select { |r| r["kind"] == "RoleBinding" }.map { |r| r.slice("roleRef", "subjects") } == [portal_binding],
+          "#{stage['namespace']} must bind only its rollout-portal Role to the rollout portal ServiceAccount")
   end
-  kargo_role = (kargo + shop_kargo).find { |r| r["kind"] == "Role" && r.dig("metadata", "name") == "rollout-portal" && r.dig("metadata", "namespace") == app["project"] }
-  promote_rule = kargo_role&.dig("rules")&.find { |rule| rule["resources"] == ["stages"] }
-  check(promote_rule && promote_rule["verbs"].include?("promote") && promote_rule["resourceNames"].sort == app["environments"].map { |s| s["name"] }.sort,
-        "#{app['project']} must let the rollout portal promote exactly its configured Stages")
+  project = app.fetch("project")
+  objects = (kargo + shop_kargo).select { |r| r.dig("metadata", "name") == "rollout-portal" && r.dig("metadata", "namespace") == project }
+  allowed_rules = [
+    {"apiGroups" => ["kargo.akuity.io"], "resources" => ["stages"], "resourceNames" => app.fetch("environments").map { |s| s.fetch("name") }, "verbs" => %w[get promote]},
+    {"apiGroups" => ["kargo.akuity.io"], "resources" => ["freights"], "verbs" => %w[get list]},
+    {"apiGroups" => ["kargo.akuity.io"], "resources" => ["promotions"], "verbs" => ["create"]}
+  ]
+  check(objects.select { |r| r["kind"] == "Role" }.map { |r| r["rules"] } == [allowed_rules],
+        "#{project} must let the rollout portal promote exactly its configured Stages and read Freight")
+  check(objects.select { |r| r["kind"] == "RoleBinding" }.map { |r| r.slice("roleRef", "subjects") } == [portal_binding],
+        "#{project} must bind only its rollout-portal Role to the rollout portal ServiceAccount")
 end
 puts "Rollout portal exposure and RBAC checks passed."
 

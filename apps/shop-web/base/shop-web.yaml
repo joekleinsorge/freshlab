@@ -76,7 +76,7 @@ spec:
         - name: shop-web
           # Each environment's kustomization.yaml pins the digest, and Kargo
           # rewrites it when it promotes a release.
-          image: ghcr.io/joekleinsorge/shop-web:1.0.0@sha256:440fa4e29f154b5a9b974a4e869bbae7be8ff0fb6a427efa077b98d273ab4e37
+          image: ghcr.io/joekleinsorge/shop-web:1.0.1@sha256:6835f5136f1f2e4fba7b4443a4c2f43c2e3c93b2751d90d36df58d9a27ae027e
           imagePullPolicy: IfNotPresent
           env:
             # Keep API_URL first: the dev overlay patches it by index. The

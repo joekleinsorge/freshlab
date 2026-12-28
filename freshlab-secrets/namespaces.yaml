@@ -110,7 +110,8 @@ metadata:
     pod-security.kubernetes.io/enforce-version: latest
 ---
 # Kargo projects for the demo shop's dev -> prod pipelines, one per app
-# (apps/shop/kargo.yaml). Kargo's shared Git credential pushes their promotions.
+# (apps/shop-web/kargo.yaml and apps/shop-api/kargo.yaml). Kargo's shared Git
+# credential pushes their promotions.
 apiVersion: v1
 kind: Namespace
 metadata:
