@@ -862,6 +862,23 @@ targets = YAML.safe_load_file("system/kube-prometheus-stack/values.yaml", aliase
 check(targets.any? { |job| job["job_name"] == "blackbox-http" &&
       job["static_configs"].any? { |g| g["targets"].any? { |url| url == "https://kindle-weather.kleinsorge.dev" } } },
       "Kindle Weather requires the common blackbox probe")
+# A home path naming a file nothing writes makes the monitoring Grafana answer
+# "Failed to load home dashboard" to every anonymous visitor (found 2026-12-28).
+# The sidecar writes each labelled ConfigMap key to FOLDER/<grafana_folder>/<key>.
+monitoring_grafana_ini = monitoring.find { |d| d["kind"] == "ConfigMap" && d.dig("metadata", "name") == "kube-prometheus-stack-grafana" }
+                                   .dig("data", "grafana.ini")
+home_path = monitoring_grafana_ini[/^\[dashboards\]\n(?:[^\[\n].*\n)*?default_home_dashboard_path = (\S+)$/, 1]
+dashboard_sidecar = monitoring.find { |d| d["kind"] == "Deployment" && d.dig("metadata", "name") == "kube-prometheus-stack-grafana" }
+                              .dig("spec", "template", "spec", "containers").find { |c| c["name"] == "grafana-sc-dashboard" }
+sidecar_env = dashboard_sidecar.fetch("env").to_h { |env| [env["name"], env["value"]] }
+sidecar_files = render("platform/grafana").select do |d|
+  d["kind"] == "ConfigMap" && d.dig("metadata", "labels", sidecar_env.fetch("LABEL")) == sidecar_env.fetch("LABEL_VALUE")
+end.flat_map do |configmap|
+  folder = configmap.dig("metadata", "annotations", sidecar_env.fetch("FOLDER_ANNOTATION"))
+  configmap.fetch("data").keys.map { |key| File.join(*[sidecar_env.fetch("FOLDER"), folder, key].compact) }
+end
+check(home_path && sidecar_files.include?(home_path),
+      "Monitoring Grafana's default_home_dashboard_path #{home_path.inspect} must name a file the dashboard sidecar writes: #{sidecar_files.sort.join(", ")}")
 rules = (monitoring + YAML.load_stream(File.read("apps/kindle-weather/prometheusrule.yaml")).compact)
         .select { |o| o["kind"] == "PrometheusRule" }.flat_map { |o| o["spec"]["groups"] }
         .flat_map { |group| group["rules"] }
