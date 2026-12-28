@@ -215,20 +215,20 @@ api GET /System/Configuration/branding \
 
 # Jellyfin has no anonymous mode, and the site is reachable only from the home
 # network, so a passwordless account listed on the login page stands in for
-# one: a click on its tile signs in, and Remember Me keeps the browser signed
-# in. It is not an administrator, so server settings still need the local
-# admin or Dex. Remote access stays on because requests arrive from the
-# gateway's pod addresses. Lockout is off because every typed password fails
-# for an account that has none, and three failures would disable it.
+# one: its tile fills in the name, Sign In with an empty password signs in,
+# and Remember Me keeps the browser signed in. It is not an administrator, so
+# server settings still need the local admin or Dex. Remote access stays on
+# because requests arrive from the gateway's pod addresses. Lockout is off
+# because every typed password fails for an account that has none, and three
+# failures would disable it. Jellyfin 12 reports HasPassword as true for every
+# account, so the password is reset on every run rather than when one is set.
 echo "Configuring the passwordless ${home_user} account"
 home_id="$(api GET /Users | jq -r --arg name "${home_user}" '[.[] | select(.Name == $name)][0].Id // ""')"
 if [[ -z "${home_id}" ]]; then
   home_id="$(jq -n --arg name "${home_user}" '{Name: $name}' \
     | api POST /Users/New --data @- | jq -r .Id)"
 fi
-if [[ "$(api GET "/Users/${home_id}" | jq -r .HasPassword)" == true ]]; then
-  api POST "/Users/Password?userId=${home_id}" --data '{"ResetPassword":true}' >/dev/null
-fi
+api POST "/Users/Password?userId=${home_id}" --data '{"ResetPassword":true}' >/dev/null
 api GET "/Users/${home_id}" \
   | jq '.Policy + {
       IsAdministrator: false,
