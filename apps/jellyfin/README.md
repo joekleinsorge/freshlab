@@ -54,7 +54,9 @@ To rotate the client secret, replace it in `dex-jellyfin-client.sops.yaml`, let 
 
 ## Restore
 
-VolSync backs up `jellyfin-config` every six hours to the restic REST server. It reads the live claim beside the Jellyfin pod (`copyMethod: Direct`), so `jellyfin.db` is not a point-in-time copy; if a restored database fails its integrity check, restore an earlier snapshot. The restic Secret is `jellyfin-config-volsync-restic` in the `jellyfin` namespace. Restore with the shared workflow from `docs/operations/backups.md`, which always creates a new claim:
+VolSync backs up `jellyfin-config` every six hours to the restic REST server. It reads the live claim beside the Jellyfin pod (`copyMethod: Direct`), so `jellyfin.db` is not a point-in-time copy; if a restored database fails its integrity check, restore an earlier snapshot. The restic Secret is `jellyfin-config-volsync-restic` in the `jellyfin` namespace. The mover runs beside the Jellyfin pod, so a backup that comes due while Jellyfin is scaled to zero waits for it. When Jellyfin returns, VolSync replaces that waiting Job to pin it to the pod's node, which can kill a mover that has just started and leave its Restic lock. The next backups then save snapshots but fail at the `forget` step with `repository is already locked`. Change `unlock` on Jellyfin's entry in `system/volsync-system/values.yaml`; VolSync then removes stale locks before each retry, and Restic counts a lock as stale 30 minutes after its last refresh.
+
+Restore with the shared workflow from `docs/operations/backups.md`, which always creates a new claim:
 
 ```shell
 make restore \
