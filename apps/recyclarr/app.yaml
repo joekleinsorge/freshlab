@@ -54,7 +54,7 @@ spec:
               type: RuntimeDefault
           initContainers:
             - name: copy-config
-              image: busybox:1.38@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4
+              image: busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
               securityContext:
                 allowPrivilegeEscalation: false
                 capabilities:
@@ -67,7 +67,7 @@ spec:
                   mountPath: /config
           containers:
             - name: recyclarr
-              image: ghcr.io/recyclarr/recyclarr:9.1.0@sha256:65ddc1e37d3c85c19ac2fc0aacffe02595c805264014754060c418c1bf431691
+              image: ghcr.io/recyclarr/recyclarr:9.3.0@sha256:a6fc5ce8b9597e05d525520812dfc9fad6e589929fc63de714ed3336894601eb
               # Recyclarr 9 runs a server by default. Passing `recyclarr sync` as
               # args (not command) keeps the image entrypoint, which unsets
               # RECYCLARR_SERVER_URL so the CLI starts a one-off ephemeral server,
