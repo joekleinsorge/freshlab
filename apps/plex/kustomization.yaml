@@ -9,7 +9,3 @@ resources:
   - ss.yaml
   - svc.yaml
   - vaapi-smoke.yaml
-# Remove this override when metal2 rejoins and has room for Plex.
-replicas:
-  - name: plex
-    count: 0

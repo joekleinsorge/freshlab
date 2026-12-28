@@ -9,6 +9,10 @@ metadata:
   name: plex
   namespace: plex
 spec:
+  # Keep the count explicit. Argo CD applies only fields that differ from Git,
+  # so without it the live StatefulSet keeps whatever count it was last scaled
+  # to instead of returning to the default of 1.
+  replicas: 1
   selector:
     matchLabels:
       app.kubernetes.io/instance: plex
