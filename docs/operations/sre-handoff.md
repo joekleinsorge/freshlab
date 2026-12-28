@@ -632,9 +632,9 @@ and regenerates GRUB.
   `frigate-media-replicated` claim without shortening retention. The
   [throttled copy](../longhorn-rebuild-recovery.md#frigates-copies-stay-off-metal1)
   stopped after four pauses triggered by slow etcd WAL fsyncs. On
-  2026-12-27, the final check confirmed 6,240 listed clips and 1,634 listed
-  recordings identical on the replacement. It found no mismatches or
-  partial files. A copied pre-switch alert played; 10,565 listed recordings
+  2026-12-27, the final check matched 6,240 listed clips and 1,634 listed
+  recordings by path, size and modification time. It found no partial files.
+  A copied pre-switch alert played; 10,565 listed recordings
   (35.7 GiB) were left on the old claim. The copy Job and ConfigMap are gone.
 - Remove only the detached `frigate-media-interim-replicated` claim from
   the chart. Its PV (`pvc-3dfbae99-ec8c-4800-94b2-49147bd51c1a`) has the
@@ -646,14 +646,19 @@ and regenerates GRUB.
   uncopied recordings.
 - Before merge, verify metal2 has rejoined, Argo CD is reconciling, and the
   old volume is detached with no pod, Job, CSI attachment, or VolSync source
-  referencing it. Confirm Frigate mounts the replacement, its volume has two
-  healthy copies, and Frigate is writing new segments. Record the old replica
-  and metal2's available and scheduled bytes before pruning.
+  referencing it. Confirm Frigate mounts the replacement and writes new
+  segments. Record the old replica, the active engine's writable replicas,
+  and metal2's available and scheduled bytes.
+- If the active claim still lacks its second copy, do not prune until that
+  copy is healthy or a separate maintenance plan can prevent or safely
+  handle an automatic rebuild. The active volume requests two replicas.
+  Freeing this disk can clear its scheduling block and trigger a bulk rebuild
+  without any manual Longhorn change.
 - After reconciliation, verify the Frigate application is Synced and Healthy,
   the old claim, PV, volume and replica are absent, and metal2 reports the
-  recovered capacity. Check the active claim is still Bound and recording and
-  run the cluster smoke test. Do not start another rebuild on metal2 until
-  this check confirms the required headroom.
+  recovered capacity. Check the active claim is still Bound and recording,
+  confirm no unexpected rebuild started, and run the cluster smoke test.
+  Verify the required headroom before starting a separate rebuild on metal2.
 - Rollback: stop before pruning if a check fails. After pruning, restoring the
   template would create an empty volume, not recover uncopied footage. See
   [ADR 0003](../adr/0003-retire-frigate-interim-recordings.md).

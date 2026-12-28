@@ -21,11 +21,12 @@ See the [migration notes](../longhorn-rebuild-recovery.md#frigates-copies-stay-o
 ## Decision
 
 End the copy and retire the unused source through GitOps once the source is
-detached, the replacement is healthy, and the cluster can reconcile. Another
-copy attempt in a quieter window could preserve more footage, but adds write
-load that can stall a control-plane node again. Leaving the source detached
-would keep the footage on disk until it ages out of Frigate's review list, but
-would not restore playback and would leave less headroom for other replicas.
+detached, the cluster can reconcile, and pruning cannot start an unguarded
+rebuild of the replacement. Another copy attempt in a quieter window could
+preserve more footage, but adds write load that can stall a control-plane node
+again. Leaving the source detached would keep the footage on disk until it
+ages out of Frigate's review list, but would not restore playback and would
+leave less headroom for other replicas.
 
 ## Consequences
 
