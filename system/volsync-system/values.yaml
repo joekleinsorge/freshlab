@@ -33,7 +33,7 @@ backups:
   # the only disk with unscheduled space, metal1's, and the copies measured
   # there pushed slow etcd requests to 300-480 a minute on every voter
   # (2026-12-25).  A copy that fits on neither node waits unscheduled instead
-  # of using metal1.  Clear this, or tag metal1, once its NVMe is replaced.
+  # of using metal1.  Clear this, or tag metal1, only if ADR 0004 is reversed.
   cloneNodeSelector: volsync-copy
   enabled: true
   # Admit the initial backup backlog in small batches. A completed volume is

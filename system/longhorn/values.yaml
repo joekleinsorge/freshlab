@@ -3,16 +3,16 @@ storageNodes:
   # discovered disk inventory. Declare disk changes only after verifying UUIDs.
   #
   # Tags keep chosen volumes off metal1, whose NVMe also holds etcd's WAL and
-  # stalled it under copy and rebuild writes (2026-12-24), until that drive is
-  # replaced.  volsync-copy: the longhorn-volsync-clone class requires it, so
+  # stalled it under copy and rebuild writes (2026-12-24); metal1 now holds no
+  # copies at all (below).  volsync-copy: the longhorn-volsync-clone class requires it, so
   # VolSync backup copies and restore-drill claims land on metal2 or metal3.
   # frigate-copy: the longhorn-frigate-copy class requires it, so both copies
   # of Frigate's recordings land on metal2 and metal3; the retired claim's
   # live volume selects it too.  Argo CD applies each node's tag list whole,
   # so a tag missing here is removed from the node.  Removing frigate-copy
   # from a node that holds Frigate's copy leaves the copy in place, but a
-  # replacement then has nowhere to go.  Drop both tags once metal1's NVMe is replaced; see
-  # docs/longhorn-rebuild-recovery.md.
+  # replacement then has nowhere to go.  Drop both tags only if ADR 0004 is
+  # reversed; see docs/longhorn-rebuild-recovery.md.
   metal2:
     allowScheduling: true
     evictionRequested: false
@@ -21,6 +21,15 @@ storageNodes:
     allowScheduling: true
     evictionRequested: false
     tags: [frigate-copy, volsync-copy]
+  # metal1 is a vote-only etcd member with no replacement drive (ADR 0004):
+  # no new copy may land on it, and Longhorn moves away any copy it finds
+  # there.  Its copies were moved one at a time beforehand, so requesting
+  # eviction starts no rebuild; adding a copy-holding node here would rebuild
+  # every copy on it at once.
+  metal1:
+    allowScheduling: false
+    evictionRequested: true
+    tags: []
 
 storageMaintenance:
   suspendTrim: false
@@ -70,7 +79,7 @@ longhorn:
     # 110 GiB recordings claim, and only metal2 had room for VolSync backup
     # copies.  Volumes are thin, so a copy uses only its data, and
     # the minimum free space below still stops scheduling on a disk that is
-    # really filling.  Return to 100 after metal1's NVMe is replaced; lowering
+    # really filling.  Return to 100 only if ADR 0004 is reversed; lowering
     # it moves no data, it only stops new copies on nodes above it.
     storageOverProvisioningPercentage: 120
     # Longhorn shares each root filesystem with the kubelet, which soft-evicts
