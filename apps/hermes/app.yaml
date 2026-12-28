@@ -18,6 +18,17 @@ spec:
         app.kubernetes.io/name: hermes
     spec:
       automountServiceAccountToken: false
+      # Hermes needs no GPU and little network, but requests 1Gi. Pinning it to
+      # metal0 frees that memory on the GPU nodes for Jellyfin, which cannot run
+      # on metal0.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values: [metal0]
       securityContext:
         runAsNonRoot: true
         runAsUser: 10000
