@@ -1416,7 +1416,19 @@ and regenerates GRUB.
   throughout.
 - 03:03: metal1's Longhorn node was set to `allowScheduling: false` by hand,
   ahead of the Git change, so Jellyfin's rebuild cannot reuse or place a copy
-  on metal1. Eviction stays off until metal1 holds no copies.
+  on metal1. Eviction stays off until metal1 holds no copies. At 03:17
+  Longhorn deleted Jellyfin's failed metal1 copy by itself.
+- 03:14: metal0's boot-time `fstrim` had kept its HDD about 99% busy with
+  discards for 20 minutes, so containerd timed out creating sandboxes and 26
+  of its 30 pods waited in `ContainerCreating`. Stopping that run let every
+  pod start by 03:34, with I/O pressure down from 73% to 2%.
+- 04:59-05:02: in the 45-minute gap between backups, Jellyfin's volume was
+  set back to offline rebuilding under a 12 MiB/s write cap on metal2's
+  instance manager. Longhorn built the second copy on metal0 in 160 seconds
+  with no slow etcd requests on metal2, then the volume returned to the
+  cluster setting (`ignored`) and the cap was cleared. metal1 held no
+  Longhorn copies from then on, and `scripts/check-cluster-state.py` reported
+  no vote-only failure.
 - Git: the cluster smoke test fails while a node in `vote_only_nodes` is
   uncordoned, holds a Longhorn copy or runs a pod other than a DaemonSet
   agent, static pod or instance manager. Argo CD's Redis servers and HAProxy
