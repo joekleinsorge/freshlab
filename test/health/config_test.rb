@@ -655,11 +655,12 @@ check((pushing_kargo_projects - kargo_namespaces).empty?,
 # stay manual (Claude allowance; a `latest` tag that may point at a rolled-back
 # build) and OpenFI stays manual while its image workflow also publishes from a
 # branch other than main.
-auto_apps = kargo_pipelines.select do |_app, resources|
+# The shop release-state check owns its temporary dev auto-promotion hold.
+auto_apps = kargo_pipelines.reject { |app, _| shop_services.key?(app) }.select do |_app, resources|
   resources.any? { |r| r["kind"] == "ProjectConfig" && r.dig("spec", "promotionPolicies").to_a.any? { |p| p["autoPromotionEnabled"] } }
 end.keys.sort
-check(auto_apps == %w[disney-alerts remind rollout-demo shop-api shop-web],
-      "Only first-party builds that publish from main may auto-promote, found #{auto_apps}")
+check(auto_apps == %w[disney-alerts remind rollout-demo],
+      "Non-shop Kargo auto-promotion must match the existing allowlist, found #{auto_apps}")
 # The Argo CD Application must name the Stage that may update it.
 applicationset_patch = root_applicationset.dig("spec", "templatePatch").to_s
 (expected_kargo_apps - %w[rollout-demo shop-api shop-web]).each do |app|
