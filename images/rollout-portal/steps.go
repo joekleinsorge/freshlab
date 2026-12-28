@@ -45,6 +45,8 @@ type stepTrack struct {
 	activeSince        *time.Time
 	changedStable      bool
 	stableChangedAfter time.Time
+	routeKey           string
+	routeSince         time.Time
 	last               stepState
 	lastAt             time.Time
 	watched            []watchSpan
@@ -115,6 +117,9 @@ func (l *StepLog) Observe(ns, name string, ro *Rollout, at time.Time) {
 	if t.uid != ro.Metadata.UID {
 		*t = stepTrack{uid: ro.Metadata.UID}
 	}
+	if key := trafficRouteKey(ro); t.routeKey != key {
+		t.routeKey, t.routeSince = key, at
+	}
 	if t.stable != ro.Status.StableRS {
 		t.changedStable = t.stable != ""
 		t.stableChangedAfter = t.lastAt.Truncate(time.Second)
@@ -150,8 +155,22 @@ func (l *StepLog) Observe(ns, name string, ro *Rollout, at time.Time) {
 	}
 }
 
+func (l *StepLog) RouteSince(ns, name string, ro *Rollout) *time.Time {
+	if l == nil {
+		return nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	t := l.tracks[ns+"/"+name]
+	if t == nil || t.uid != ro.Metadata.UID || t.routeKey != trafficRouteKey(ro) || t.routeSince.IsZero() {
+		return nil
+	}
+	at := t.routeSince
+	return &at
+}
+
 // SwitchService events may be deduplicated, so repeated or ambiguous events cannot date an activation.
-func (l *StepLog) ActiveSince(ns, name string, ro *Rollout, events []Event) *time.Time {
+func (l *StepLog) ActiveSince(ns, name string, ro *Rollout, events []Event, sets []podSet) *time.Time {
 	if l == nil || ro.Metadata.UID == "" || ro.Status.StableRS == "" {
 		return nil
 	}
@@ -161,6 +180,20 @@ func (l *StepLog) ActiveSince(ns, name string, ro *Rollout, events []Event) *tim
 	if t == nil || t.uid != ro.Metadata.UID || t.stable != ro.Status.StableRS {
 		return nil
 	}
+	if t.activeSince == nil && !inProgress(ro) && !ro.Status.Abort && ro.Status.CurrentPodHash == t.stable {
+		revision, _ := strconv.Atoi(ro.Metadata.Annotations["rollout.argoproj.io/revision"])
+		for _, set := range sets {
+			if revision <= 0 || set.Hash != t.stable || set.Revision != revision {
+				continue
+			}
+			for _, c := range ro.Status.Conditions {
+				if c.Type == "Completed" && c.Status == "True" && !c.LastTransitionTime.IsZero() && !c.LastTransitionTime.Before(t.stableChangedAfter) && !c.LastTransitionTime.After(t.lastAt) {
+					stamp := c.LastTransitionTime
+					t.activeSince = &stamp
+				}
+			}
+		}
+	}
 	if t.activeSince == nil && ro.Spec.Strategy.Canary != nil {
 		service := ro.Spec.Strategy.Canary.StableService
 		suffix := " to '" + ro.Status.StableRS + "'"
@@ -169,6 +202,9 @@ func (l *StepLog) ActiveSince(ns, name string, ro *Rollout, events []Event) *tim
 		for _, e := range events {
 			if service == "" || e.Reason != "SwitchService" || e.InvolvedObject.UID != ro.Metadata.UID ||
 				!strings.HasPrefix(e.Message, prefix) || !strings.HasSuffix(e.Message, suffix) {
+				continue
+			}
+			if e.FirstTimestamp != nil && !t.stableChangedAfter.IsZero() && !e.FirstTimestamp.After(t.stableChangedAfter) {
 				continue
 			}
 			if found != nil || e.Count != 1 || e.FirstTimestamp == nil || e.LastTimestamp == nil ||

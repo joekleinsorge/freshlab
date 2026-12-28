@@ -6,7 +6,7 @@
   const state = {
     json: '', data: null, openKeys: new Set(), busy: false, toastTimer: null,
     app: new URLSearchParams(location.search).get('app') || '',
-    traffic: null, bands: new Map(),
+    traffic: null, trafficSeq: 0, trafficApplied: 0, bands: new Map(),
   };
   const page = document.getElementById('page');
 
@@ -192,7 +192,8 @@
   function envTraffic(name) {
     if (!state.traffic) return null;
     const env = state.traffic.envs.find((e) => e.env === name);
-    return env && { ...env, gatewayStatus: state.traffic.gatewayStatus || (state.traffic.warm ? 'measured' : 'warming') };
+    const gateway = state.traffic.gatewayStatus || (state.traffic.warm ? 'measured' : 'warming');
+    return env && { ...env, gatewayStatus: gateway === 'measured' ? env.gatewayStatus || gateway : gateway };
   }
   function rateSuffix(name) {
     const t = envTraffic(name);
@@ -213,8 +214,9 @@
     const validSince = env.activeSince && Number.isFinite(new Date(env.activeSince).getTime());
     const prefix = env.canary ? `${env.version} active for ` : 'Active for ';
     col.append(validSince
-      ? h('p', { class: 'active-time', title: new Date(env.activeSince).toLocaleString() }, prefix,
-        h('span', { 'data-active-since': env.activeSince }, activeTime(env.activeSince)))
+      ? folded(`${env.name}:active-time`, h('span', {}, prefix,
+        h('span', { 'data-active-since': env.activeSince }, activeTime(env.activeSince))),
+        h('span', {}, `Started ${new Date(env.activeSince).toLocaleString()}`))
       : h('p', { class: 'active-time' }, 'Active time unavailable'));
     col.append(...errorPanels(app, env));
     if (env.canary) col.append(canaryPanel(app, env));
@@ -405,13 +407,16 @@
   async function refreshTraffic() {
     if (document.hidden || !state.data) return;
     const app = state.data.apps[0];
+    const key = state.json;
+    const seq = ++state.trafficSeq;
+    const current = () => seq > state.trafficApplied && key === state.json && !document.hidden && state.app === app.name && state.data && state.data.apps[0].name === app.name;
     const detail = app.envs.filter((e) => e.band).map((e) => e.name).join(',');
     try {
       const resp = await fetch(`/api/apps/${encodeURIComponent(app.name)}/traffic?detail=${encodeURIComponent(detail)}`, { cache: 'no-store' });
       if (!resp.ok) throw new Error(resp.statusText);
       const traffic = await resp.json();
-      // The reader may have switched apps while this answer was on its way.
-      if (!state.data || state.data.apps[0].name !== app.name) return;
+      if (!current()) return;
+      state.trafficApplied = seq;
       const wasEnabled = state.traffic && state.traffic.enabled;
       state.traffic = traffic;
       if (!wasEnabled && state.traffic.enabled && detail) { state.json = ''; return refresh(); }
@@ -421,7 +426,8 @@
         if (b) b.update(env, envTraffic(env.name));
       }
     } catch (err) {
-      if (!state.data || state.data.apps[0].name !== app.name || !state.traffic) return;
+      if (!current() || !state.traffic) return;
+      state.trafficApplied = seq;
       state.traffic = { ...state.traffic, warm: false, gatewayStatus: 'unavailable' };
       document.querySelectorAll('[data-rate]').forEach((n) => { n.textContent = ''; });
       for (const env of app.envs) {
@@ -432,6 +438,7 @@
   }
 
   document.addEventListener('visibilitychange', () => {
+    state.trafficApplied = ++state.trafficSeq;
     if (!document.hidden) {
       if (state.traffic) state.traffic = { ...state.traffic, warm: false, gatewayStatus: 'unavailable' };
       if (state.data) for (const env of state.data.apps[0].envs) {

@@ -97,10 +97,11 @@ type ErrorView struct {
 // BandView says the Live traffic band is showing for an environment: while a
 // canary runs and for ten minutes after it ends.
 type BandView struct {
-	Stable  string     `json:"stable"`  // the version that took the rest of the traffic
-	Canary  string     `json:"canary"`  // the version the canary carried
-	Outcome string     `json:"outcome"` // running, stopped or finished
-	EndedAt *time.Time `json:"endedAt,omitempty"`
+	Stable   string     `json:"stable"`  // the version that took the rest of the traffic
+	Canary   string     `json:"canary"`  // the version the canary carried
+	Outcome  string     `json:"outcome"` // running, stopped or finished
+	EndedAt  *time.Time `json:"endedAt,omitempty"`
+	RouteKey string     `json:"routeKey"`
 }
 
 type EnvView struct {
@@ -601,7 +602,7 @@ func buildEnvView(in envInput) EnvView {
 // bandView decides whether the Live traffic band shows. A canary that is
 // still running always shows; an ended one shows for bandLinger.
 func bandView(stable, canary string, running bool, ro *Rollout, now time.Time) *BandView {
-	b := &BandView{Stable: stable, Canary: canary, Outcome: "running", EndedAt: rolloutEnded(ro)}
+	b := &BandView{Stable: stable, Canary: canary, Outcome: "running", EndedAt: rolloutEnded(ro), RouteKey: trafficRouteKey(ro)}
 	switch {
 	case running && !ro.Status.Abort:
 		b.EndedAt = nil

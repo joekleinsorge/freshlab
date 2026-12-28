@@ -15,8 +15,6 @@
   // each time so the stream does not move in lockstep.
   const TRAVEL_S = 2;
   const MAX_DOTS_PER_SECOND = 40;
-  // The rate window is 10 s, samples can be 6 s old, and one sample spans 2 s.
-  const SWITCH_CLEARANCE_MS = 18000;
 
   function el(tag, attrs, ...children) {
     const e = document.createElementNS(NS, tag);
@@ -94,12 +92,12 @@
     function drawMap() {
       const { env, traffic } = self;
       const b = env.band;
-      const t = traffic && traffic.stable && traffic.gatewayStatus === 'measured' && Date.now() >= (self.notBefore || 0) ? traffic : null;
+      const t = traffic && traffic.stable && traffic.gatewayStatus === 'measured' && traffic.routeKey === b.routeKey ? traffic : null;
       const stopped = b.outcome === 'stopped';
       const finished = b.outcome === 'finished';
       const empty = { rate: 0, share: 0, success: null, p95Ms: null };
-      const sSide = (t && t.stable) || empty;
-      const cSide = (t && t.canary) || empty;
+      const sSide = (traffic && traffic.stable) || empty;
+      const cSide = (traffic && traffic.canary) || empty;
       const measured = !!t && t.total > 0;
       const fraction = (side) => Math.max(0, Math.min(1, Number.isFinite(side.share) ? side.share : 0));
       const lane = (path, colour, side, disabled) => {
@@ -227,11 +225,10 @@
 
     self.update = (env, traffic) => {
       const previous = self.env && self.env.band;
-      if ((!previous && env.band.outcome !== 'running') || (previous && (previous.outcome !== env.band.outcome || previous.stable !== env.band.stable || previous.canary !== env.band.canary))) {
+      if (previous && (previous.outcome !== env.band.outcome || previous.stable !== env.band.stable || previous.canary !== env.band.canary)) {
         dotsLayer.replaceChildren();
         self.dots = [];
         self.acc = { stable: 0, canary: 0 };
-        self.notBefore = Date.now() + SWITCH_CLEARANCE_MS;
       }
       self.env = env;
       if (traffic !== undefined) self.traffic = traffic;

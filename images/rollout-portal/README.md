@@ -51,10 +51,11 @@ the URL as `?app=`. While a canary runs, and for 10 minutes after it is
 promoted or stopped, a full-width **Live traffic** band sits under the line:
 
 - a route map from the gateway to the stable and canary versions, with line
-  width showing each version's measured share and one white dot for every two
-  requests, a red dot and a cross at the end for each failed one, and per side
-  the version, share of requests, set weight, req/s, success and p95. A dashed
-  track means no measured traffic; a missing gateway reading is named separately;
+  width showing each version's measured share and nominally one dot for every
+  two requests. At high rates both routes are sampled down proportionally; a
+  red dot and cross mark a sampled failure. Each side shows the version, share,
+  set weight, req/s, success and p95. A dashed track means no measured traffic;
+  a missing gateway reading is named separately;
 - the canary's share of requests over time against the weight the rollout
   set, with each health check marked; from the promotion (the Rollout's
   `Completed` condition) the new version holds 100%;

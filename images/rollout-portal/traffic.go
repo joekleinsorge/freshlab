@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -73,12 +74,14 @@ type DetailView struct {
 }
 
 type EnvTraffic struct {
-	Env     string      `json:"env"`
-	Total   float64     `json:"total"` // requests per second into this environment
-	Stable  *SideView   `json:"stable,omitempty"`
-	Canary  *SideView   `json:"canary,omitempty"`
-	Detail  *DetailView `json:"detail,omitempty"`
-	Message string      `json:"message,omitempty"` // why there are no numbers
+	Env           string      `json:"env"`
+	Total         float64     `json:"total"` // requests per second into this environment
+	Stable        *SideView   `json:"stable,omitempty"`
+	Canary        *SideView   `json:"canary,omitempty"`
+	Detail        *DetailView `json:"detail,omitempty"`
+	Message       string      `json:"message,omitempty"` // why there are no numbers
+	GatewayStatus string      `json:"gatewayStatus,omitempty"`
+	RouteKey      string      `json:"routeKey,omitempty"`
 }
 
 type TrafficResponse struct {
@@ -149,6 +152,10 @@ func (s *Server) handleTraffic(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+func trafficRouteKey(ro *Rollout) string {
+	return fmt.Sprintf("%s/%s/%s/%t", ro.Metadata.UID, ro.Status.StableRS, ro.Status.CurrentPodHash, ro.Status.Abort)
+}
+
 func (s *Server) envTraffic(ctx context.Context, env *EnvConfig, readings map[serviceKey]Reading, wantDetail bool) EnvTraffic {
 	out := EnvTraffic{Env: env.Name}
 	var ro Rollout
@@ -163,6 +170,20 @@ func (s *Server) envTraffic(ctx context.Context, env *EnvConfig, readings map[se
 	}
 	stable := serviceKey{env.Namespace, c.StableService}
 	canary := serviceKey{env.Namespace, c.CanaryService}
+	out.RouteKey = trafficRouteKey(&ro)
+	if wantDetail {
+		since := s.steps.RouteSince(env.Namespace, env.Rollout, &ro)
+		if since == nil {
+			out.GatewayStatus = "warming"
+		} else {
+			fresh, ready := s.traffic.gateway.WindowSince(rateWindow, *since)
+			if !ready || (!inProgress(&ro) || ro.Status.Abort) && fresh[canary].Rate > 0 {
+				out.GatewayStatus = "warming"
+			} else {
+				readings = fresh
+			}
+		}
+	}
 	out.Total = readings[stable].Rate + readings[canary].Rate
 	out.Stable = side(readings, stable, out.Total)
 	out.Canary = side(readings, canary, out.Total)

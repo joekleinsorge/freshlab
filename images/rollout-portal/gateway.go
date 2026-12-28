@@ -124,6 +124,10 @@ func (g *Gateway) Sample(ctx context.Context) {
 
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if n := len(g.samples); n > 0 && now.Sub(g.samples[n-1].At) > 3*g.every {
+		g.samples = nil
+		g.prev = map[string]map[seriesKey]float64{}
+	}
 	counts := map[serviceKey]serviceCount{}
 	seen := map[string]bool{}
 	for i, p := range pods.Items {
@@ -288,6 +292,10 @@ func (g *Gateway) unavailable() bool {
 // Window sums the samples taken in the last d. Warm is false until at least
 // two samples exist, because the first read only sets the baseline.
 func (g *Gateway) Window(d time.Duration) (map[serviceKey]Reading, bool) {
+	return g.WindowSince(d, time.Time{})
+}
+
+func (g *Gateway) WindowSince(d time.Duration, since time.Time) (map[serviceKey]Reading, bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.failed || len(g.samples) == 0 || g.now().Sub(g.samples[len(g.samples)-1].At) > 3*g.every {
@@ -297,7 +305,7 @@ func (g *Gateway) Window(d time.Duration) (map[serviceKey]Reading, bool) {
 	var span time.Duration
 	sums := map[serviceKey]serviceCount{}
 	for _, s := range g.samples {
-		if s.At.Before(cutoff) || s.Elapsed == 0 {
+		if s.At.Before(cutoff) || s.Elapsed <= 0 || s.At.Add(-s.Elapsed).Before(since) {
 			continue
 		}
 		span += s.Elapsed
