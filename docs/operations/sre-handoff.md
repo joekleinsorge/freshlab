@@ -1457,3 +1457,21 @@ and regenerates GRUB.
   setting `evictionRequested: false` moves no data. Copies return to metal1
   only one volume at a time, as in the [rebuild
   guide](../longhorn-rebuild-recovery.md#metal1-holds-no-copies).
+
+### Platform Grafana cold start, 2026-12-28 UTC
+
+- Impact: the old pod kept serving while its replacement on metal0 took about
+  16 minutes to become Ready. Liveness killed the new container twice before
+  it listened. The SQLite migrations run on a fresh `emptyDir` for every new
+  pod; the source of the delay on metal0 was not measured.
+- Change: a 20-minute HTTP startup budget gates liveness during migrations.
+  It does not change scheduling or the database health check for readiness.
+- After reconciliation: confirm Argo CD synced the fix. Inspect the replacement
+  pod's node, `Ready` condition, Grafana container `restartCount` and probe
+  events. Expect Ready with zero restarts; also check `/api/health` reports a
+  healthy database and the previous pod served until the replacement was Ready.
+  If the rollout lands on another node, record that result separately from
+  metal0 coverage; do not move the serving pod just to test placement.
+- If the new pod is still not Ready near the startup deadline, check migration
+  logs, probe events and node I/O pressure before retrying. If the probe change
+  itself regresses readiness, revert it in Git and allow Argo CD to reconcile.

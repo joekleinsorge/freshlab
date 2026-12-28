@@ -29,8 +29,14 @@ grafana:
       enabled: true
       searchNamespace: grafana
       resource: configmap
-  livenessProbe:
-    initialDelaySeconds: 300
+  # A fresh SQLite database can still be migrating when liveness would restart Grafana.
+  startupProbe:
+    httpGet:
+      path: /healthz
+      port: grafana
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 120
   datasources:
     datasources.yaml:
       apiVersion: 1
