@@ -60,7 +60,8 @@ promoted or stopped, a full-width **Live traffic** band sits under the line:
   set, with each health check marked; from the promotion (the Rollout's
   `Completed` condition) the new version holds 100%;
 - the gateway's most recent requests (time, method, path, status, duration,
-  the version that answered).
+  and the stable or canary Service that received them). The access log does
+  not identify the version that answered each request.
 
 An idle environment keeps one line: `All traffic on <version>` and its rate.
 With reduced motion the dots are not drawn and the numbers remain; motion

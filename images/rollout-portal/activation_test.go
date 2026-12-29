@@ -148,6 +148,22 @@ func TestStableActivationChecksLatestSwitchAcrossDestinations(t *testing.T) {
 	if err := json.Unmarshal([]byte(readFixture(t, "rollout-settled-revision.json")), &captured); err != nil {
 		t.Fatal(err)
 	}
+	events := capturedStableSwitches(t, captured.Rollout.Metadata.UID)
+	at := time.Date(2026, 12, 28, 13, 0, 0, 0, time.UTC)
+	prefix := "Switched selector for service 'rollout-demo-stable' from '"
+	latest := newestServiceSwitch(events, captured.Rollout.Metadata.UID, prefix, time.Time{}, at)
+	if latest == nil || latest.Message != "Switched selector for service 'rollout-demo-stable' from '58b56f47b5' to '894454fd5'" {
+		t.Fatalf("latest captured switch = %+v, want the later switch away", latest)
+	}
+	log := NewStepLog(nil, &Config{})
+	log.Observe("rollout-demo-dev", "rollout-demo", &captured.Rollout, at)
+	if got := log.ActiveSince("rollout-demo-dev", "rollout-demo", &captured.Rollout, events, nil); got != nil {
+		t.Fatalf("older switch to the current hash = %v, want unavailable", got)
+	}
+}
+
+func capturedStableSwitches(t *testing.T, uid string) []Event {
+	t.Helper()
 	pattern := regexp.MustCompile(`time="([^"]+)" .* msg="([^"]+)" event_reason=SwitchService`)
 	var events []Event
 	for _, line := range strings.Split(strings.TrimSpace(readFixture(t, "rollout-stable-switch-controller.txt")), "\n") {
@@ -159,18 +175,23 @@ func TestStableActivationChecksLatestSwitchAcrossDestinations(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		events = append(events, Event{InvolvedObject: ObjectReference{UID: captured.Rollout.Metadata.UID}, Reason: "SwitchService", Message: m[2], Count: 1, FirstTimestamp: &at, LastTimestamp: &at})
+		events = append(events, Event{InvolvedObject: ObjectReference{UID: uid}, Reason: "SwitchService", Message: m[2], Count: 1, FirstTimestamp: &at, LastTimestamp: &at})
 	}
-	at := time.Date(2026, 12, 28, 13, 0, 0, 0, time.UTC)
-	prefix := "Switched selector for service 'rollout-demo-stable' from '"
-	latest := newestServiceSwitch(events, captured.Rollout.Metadata.UID, prefix, time.Time{}, at)
-	if latest == nil || latest.Message != "Switched selector for service 'rollout-demo-stable' from '58b56f47b5' to '894454fd5'" {
-		t.Fatalf("latest captured switch = %+v, want the later switch away", latest)
+	return events
+}
+
+// Intent: FRES-204 dates a settled promotion from a matching captured stable takeover.
+func TestStableActivationBootstrapsCapturedPromotion(t *testing.T) {
+	var ro Rollout
+	if err := json.Unmarshal([]byte(readFixture(t, "rollout-promoted-canary.json")), &ro); err != nil {
+		t.Fatal(err)
 	}
 	log := NewStepLog(nil, &Config{})
-	log.Observe("rollout-demo-dev", "rollout-demo", &captured.Rollout, at)
-	if got := log.ActiveSince("rollout-demo-dev", "rollout-demo", &captured.Rollout, events, nil); got != nil {
-		t.Fatalf("older switch to the current hash = %v, want unavailable", got)
+	log.Observe("rollout-demo-dev", "rollout-demo", &ro, time.Date(2026, 12, 27, 4, 0, 0, 0, time.UTC))
+	got := log.ActiveSince("rollout-demo-dev", "rollout-demo", &ro, capturedStableSwitches(t, ro.Metadata.UID), nil)
+	want := time.Date(2026, 12, 27, 3, 39, 13, 0, time.UTC)
+	if got == nil || !got.Equal(want) {
+		t.Fatalf("captured promoted activation = %v, want %s", got, want)
 	}
 }
 

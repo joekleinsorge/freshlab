@@ -216,15 +216,14 @@
       recentBox.hidden = !SETTINGS.recentRequests;
       if (!SETTINGS.recentRequests) return;
       const traffic = matchingTraffic();
-      const d = traffic && traffic.checked && traffic.detail;
-      const b = self.env.band;
+      const d = traffic && traffic.detail;
       const rows = d ? d.recent : [];
       const list = html('ul', { class: 'requests' }, rows.map((r) => html('li', {},
         html('span', { class: 't' }, clockFmt.format(new Date(r.time))),
         html('span', {}, `${r.method} ${r.path}`),
         html('span', { class: 'code' + (r.status >= 500 || r.status === 0 ? ' bad' : '') }, String(r.status)),
         html('span', { class: 'ms' }, r.durationMs + ' ms'),
-        html('span', { class: 'v' }, html('i', { class: r.role }), r.role === 'canary' ? b.canary : b.stable))));
+        html('span', { class: 'v' }, html('i', { class: r.role }), r.role))));
       const none = !rows.length ? html('p', { class: 'sub' }, d ? 'No requests in the last few minutes.' : 'Waiting for the gateway…') : null;
       recentBox.replaceChildren(html('div', { class: 'section-head' }, html('h4', {}, 'Recent requests'), html('span', { class: 'meta' }, 'from the gateway’s access log')),
         list, ...(none ? [none] : []), ...(d ? d.errors.filter((e) => e.startsWith('Recent')).map((e) => html('p', { class: 'sub' }, e)) : []));
