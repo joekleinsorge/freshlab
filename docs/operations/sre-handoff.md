@@ -1495,3 +1495,41 @@ and regenerates GRUB.
 - If the worker cannot maintain headroom or speech fails after rollout,
   investigate before allowing any voter placement. Reverting the change in
   Git pauses speech again without changing table data.
+
+### Plex, Tautulli and Long Table's daily session back, 2026-12-28 UTC
+
+- Decision: with metal1 vote-only and no memory being added, Plex returns on
+  metal2 or metal3 at its 2 GiB request, Tautulli returns with its route, and
+  Long Table's automatic daily session is on again. The speech deployment is
+  unchanged by this recovery.
+- Capacity at 05:30, by scheduler requests: metal3 had 5,946 of 10,100 MiB
+  allocatable requested and metal2 7,652. Plex (2,048 MiB) and its backup
+  mover (512 MiB), which must run on Plex's node, fit on metal3 without
+  preemption or any right-sizing. Tautulli asks 128 MiB and may run on any
+  node. Jellyfin runs on metal2 and prefers not to share a node with Plex, so
+  the scheduler puts Plex on metal3.
+- Real memory is tighter than the requests show: the kubelet reported 3.7 GiB
+  available on metal3 and 5.3 GiB on metal2, against its 2 GiB soft-eviction
+  line. Several metal3 pods, Immich and Longhorn's instance managers among
+  them, request no memory. Plex's daily RSS peak was 0.1-1.0 GiB on most days
+  of the last two weeks, 1.5 GiB on Dec 27 and 1.9-2.7 GiB on Dec 17-18.
+  Such a peak on metal3 can bring the soft eviction, which removes a pod with
+  no memory request first. The mover's largest run used 383 MiB.
+- Git: `apps/plex/kustomization.yaml` sets the existing override to one
+  replica. Removing the override would omit `spec.replicas` and leave the
+  live count at 0. A server-side dry-run apply as `argocd-controller`
+  returned 0 without the field and 1 with it. The raw StatefulSet and its
+  security settings are unchanged. Tautulli's override and its route's
+  `paused` flag are removed. `TABLE_DAILY_ENABLED` is `1`; the web container
+  peaked at 326 MiB over the two weeks the daily session ran, within its
+  1 GiB request.
+- After reconciliation: plex-0 Ready on metal2 or metal3 with no preemption
+  events, Plex's Direct backup completes, `scripts/check-cluster-state.py`
+  no longer lists `plex/pms-config-plex-0`, Tautulli and Plex answer through
+  the gateway, and the journal records the next scheduled daily session.
+- Stop if the API's readiness fails, metal3's kubelet reports under 2 GiB
+  available for longer than the 90 s soft-eviction grace, or Plex's volume
+  cannot attach.
+- Rollback: set Plex's replica override to 0, restore Tautulli's override and
+  `paused` flag, and set `TABLE_DAILY_ENABLED` to `0`. No claim, volume or
+  backup changes.

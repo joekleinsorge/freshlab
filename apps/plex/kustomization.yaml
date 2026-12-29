@@ -9,7 +9,7 @@ resources:
   - ss.yaml
   - svc.yaml
   - vaapi-smoke.yaml
-# Remove this override when metal2 rejoins and has room for Plex.
+# Keep the count explicit so Argo CD can correct a manual scale-down.
 replicas:
   - name: plex
-    count: 0
+    count: 1

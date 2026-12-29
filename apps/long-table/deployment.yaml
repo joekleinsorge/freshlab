@@ -42,8 +42,7 @@ spec:
           env:
             - {name: HOST, value: "0.0.0.0"}
             - {name: PORT, value: "3000"}
-            # Starting the recovery pod must not spend Claude allowance.
-            - {name: TABLE_DAILY_ENABLED, value: "0"}
+            - {name: TABLE_DAILY_ENABLED, value: "1"}
             - {name: TABLE_SPEECH_URL, value: "http://long-table-speech.long-table.svc.cluster.local:8000"}
             - {name: LONG_TABLE_LIBRARY_DB, value: /app/data/library.sqlite}
             - {name: TABLE_JOURNAL, value: /app/data/journal.sqlite}
