@@ -89,10 +89,15 @@
       return g;
     }
 
+    function matchingTraffic() {
+      return self.traffic && self.traffic.routeKey === self.env.band.routeKey ? self.traffic : null;
+    }
+
     function drawMap() {
-      const { env, traffic } = self;
+      const { env } = self;
+      const traffic = matchingTraffic();
       const b = env.band;
-      const t = traffic && traffic.stable && traffic.gatewayStatus === 'measured' && traffic.routeKey === b.routeKey ? traffic : null;
+      const t = traffic && traffic.checked && traffic.stable && traffic.gatewayStatus === 'measured' ? traffic : null;
       const stopped = b.outcome === 'stopped';
       const finished = b.outcome === 'finished';
       const empty = { rate: 0, share: 0, success: null, p95Ms: null };
@@ -147,7 +152,8 @@
     function drawChart() {
       chartBox.hidden = !SETTINGS.history;
       if (!SETTINGS.history) return;
-      const d = self.traffic && self.traffic.detail;
+      const traffic = matchingTraffic();
+      const d = traffic && traffic.checked && traffic.detail;
       const b = self.env.band;
       const colour = CANARY;
       const W = { x0: 50, x1: 735, y0: 22, y1: 122, check: 146 };
@@ -209,7 +215,8 @@
     function drawRecent() {
       recentBox.hidden = !SETTINGS.recentRequests;
       if (!SETTINGS.recentRequests) return;
-      const d = self.traffic && self.traffic.detail;
+      const traffic = matchingTraffic();
+      const d = traffic && traffic.checked && traffic.detail;
       const b = self.env.band;
       const rows = d ? d.recent : [];
       const list = html('ul', { class: 'requests' }, rows.map((r) => html('li', {},
@@ -225,7 +232,7 @@
 
     self.update = (env, traffic) => {
       const previous = self.env && self.env.band;
-      if (previous && (previous.outcome !== env.band.outcome || previous.stable !== env.band.stable || previous.canary !== env.band.canary)) {
+      if (previous && (previous.routeKey !== env.band.routeKey || previous.outcome !== env.band.outcome || previous.stable !== env.band.stable || previous.canary !== env.band.canary)) {
         dotsLayer.replaceChildren();
         self.dots = [];
         self.acc = { stable: 0, canary: 0 };

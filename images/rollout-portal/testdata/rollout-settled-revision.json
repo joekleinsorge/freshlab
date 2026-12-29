@@ -191,7 +191,8 @@
               "name": "rollout-demo",
               "uid": "50d2a274-83f0-499b-bbae-72cfa9adc645"
             }
-          ]
+          ],
+          "creationTimestamp": "2026-12-27T03:09:56Z"
         },
         "spec": {
           "template": {
@@ -229,7 +230,8 @@
               "name": "rollout-demo",
               "uid": "50d2a274-83f0-499b-bbae-72cfa9adc645"
             }
-          ]
+          ],
+          "creationTimestamp": "2026-12-27T03:28:47Z"
         },
         "spec": {
           "template": {
@@ -267,7 +269,8 @@
               "name": "rollout-demo",
               "uid": "50d2a274-83f0-499b-bbae-72cfa9adc645"
             }
-          ]
+          ],
+          "creationTimestamp": "2026-12-27T03:02:34Z"
         },
         "spec": {
           "template": {
@@ -304,7 +307,8 @@
               "name": "rollout-demo",
               "uid": "50d2a274-83f0-499b-bbae-72cfa9adc645"
             }
-          ]
+          ],
+          "creationTimestamp": "2026-12-27T03:34:58Z"
         },
         "spec": {
           "template": {

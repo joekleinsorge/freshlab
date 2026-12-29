@@ -193,11 +193,14 @@
     if (!state.traffic) return null;
     const env = state.traffic.envs.find((e) => e.env === name);
     const gateway = state.traffic.gatewayStatus || (state.traffic.warm ? 'measured' : 'warming');
-    return env && { ...env, gatewayStatus: gateway === 'measured' ? env.gatewayStatus || gateway : gateway };
+    return env && { ...env, gatewayStatus: env.gatewayStatus || gateway };
+  }
+  function unavailableTraffic(traffic) {
+    return { ...traffic, warm: false, gatewayStatus: 'unavailable', envs: traffic.envs.map((env) => ({ ...env, gatewayStatus: 'unavailable' })) };
   }
   function rateSuffix(name) {
     const t = envTraffic(name);
-    return t && t.stable && state.traffic.warm ? ` · ${(Math.round(t.total * 10) / 10).toFixed(1)} req/s` : '';
+    return t && t.stable && t.gatewayStatus === 'measured' ? ` · ${(Math.round(t.total * 10) / 10).toFixed(1)} req/s` : '';
   }
 
   function envColumn(app, env) {
@@ -428,7 +431,7 @@
     } catch (err) {
       if (!current() || !state.traffic) return;
       state.trafficApplied = seq;
-      state.traffic = { ...state.traffic, warm: false, gatewayStatus: 'unavailable' };
+      state.traffic = unavailableTraffic(state.traffic);
       document.querySelectorAll('[data-rate]').forEach((n) => { n.textContent = ''; });
       for (const env of app.envs) {
         const b = state.bands.get(`${app.name}/${env.name}`);
@@ -440,7 +443,7 @@
   document.addEventListener('visibilitychange', () => {
     state.trafficApplied = ++state.trafficSeq;
     if (!document.hidden) {
-      if (state.traffic) state.traffic = { ...state.traffic, warm: false, gatewayStatus: 'unavailable' };
+      if (state.traffic) state.traffic = unavailableTraffic(state.traffic);
       if (state.data) for (const env of state.data.apps[0].envs) {
         const b = state.bands.get(`${state.data.apps[0].name}/${env.name}`);
         if (b) b.update(env, envTraffic(env.name));

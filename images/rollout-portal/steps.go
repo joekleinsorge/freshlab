@@ -180,38 +180,46 @@ func (l *StepLog) ActiveSince(ns, name string, ro *Rollout, events []Event, sets
 	if t == nil || t.uid != ro.Metadata.UID || t.stable != ro.Status.StableRS {
 		return nil
 	}
-	if t.activeSince == nil && !inProgress(ro) && !ro.Status.Abort && ro.Status.CurrentPodHash == t.stable {
-		revision, _ := strconv.Atoi(ro.Metadata.Annotations["rollout.argoproj.io/revision"])
-		for _, set := range sets {
-			if revision <= 0 || set.Hash != t.stable || set.Revision != revision {
-				continue
+	// A recorded switch can contradict an older completion, even when the revision matches.
+	var hasStableSwitch bool
+	if c := ro.Spec.Strategy.Canary; c != nil && c.StableService != "" {
+		prefix := "Switched selector for service '" + c.StableService + "' from '"
+		for _, e := range events {
+			if e.Reason == "SwitchService" && e.InvolvedObject.UID == ro.Metadata.UID && strings.HasPrefix(e.Message, prefix) {
+				hasStableSwitch = true
+				break
 			}
-			for _, c := range ro.Status.Conditions {
-				if c.Type == "Completed" && c.Status == "True" && !c.LastTransitionTime.IsZero() && !c.LastTransitionTime.Before(t.stableChangedAfter) && !c.LastTransitionTime.After(t.lastAt) {
-					stamp := c.LastTransitionTime
-					t.activeSince = &stamp
+		}
+	}
+	if t.activeSince == nil && !hasStableSwitch && !inProgress(ro) && !ro.Status.Abort && ro.Status.CurrentPodHash == t.stable {
+		d := ro.Status.Duration
+		revision, _ := strconv.Atoi(ro.Metadata.Annotations["rollout.argoproj.io/revision"])
+		// A newly created ReplicaSet could not have been the stable revision before this rollout.
+		if d != nil && d.RolloutStartedAt != nil && d.FinishedAt != nil && (d.CompletionStatus == "Promoted" || d.CompletionStatus == "FastPromoted") {
+			for _, set := range sets {
+				if revision <= 0 || set.Hash != t.stable || set.Revision != revision || set.CreatedAt.IsZero() || !set.CreatedAt.After(*d.RolloutStartedAt) || set.CreatedAt.After(*d.FinishedAt) {
+					continue
+				}
+				for _, c := range ro.Status.Conditions {
+					if c.Type == "Completed" && c.Status == "True" && c.LastTransitionTime.Equal(*d.FinishedAt) && !c.LastTransitionTime.Before(t.stableChangedAfter) && !c.LastTransitionTime.After(t.lastAt) {
+						stamp := c.LastTransitionTime
+						t.activeSince = &stamp
+					}
 				}
 			}
 		}
 	}
 	if t.activeSince == nil && ro.Spec.Strategy.Canary != nil {
 		service := ro.Spec.Strategy.Canary.StableService
+		if service == "" {
+			return nil
+		}
 		suffix := " to '" + ro.Status.StableRS + "'"
 		prefix := "Switched selector for service '" + service + "' from '"
+		newest := newestServiceSwitch(events, ro.Metadata.UID, prefix, t.stableChangedAfter, t.lastAt)
 		var found *time.Time
-		for _, e := range events {
-			if service == "" || e.Reason != "SwitchService" || e.InvolvedObject.UID != ro.Metadata.UID ||
-				!strings.HasPrefix(e.Message, prefix) || !strings.HasSuffix(e.Message, suffix) {
-				continue
-			}
-			if e.FirstTimestamp != nil && !t.stableChangedAfter.IsZero() && !e.FirstTimestamp.After(t.stableChangedAfter) {
-				continue
-			}
-			if found != nil || e.Count != 1 || e.FirstTimestamp == nil || e.LastTimestamp == nil ||
-				!e.FirstTimestamp.Equal(*e.LastTimestamp) || e.FirstTimestamp.IsZero() || e.FirstTimestamp.After(t.lastAt) {
-				return nil
-			}
-			stamp := *e.FirstTimestamp
+		if newest != nil && strings.HasSuffix(newest.Message, suffix) && newest.Count == 1 && newest.FirstTimestamp != nil && newest.FirstTimestamp.Equal(*newest.LastTimestamp) {
+			stamp := *newest.FirstTimestamp
 			found = &stamp
 		}
 		if found != nil && !inProgress(ro) {
@@ -234,6 +242,30 @@ func (l *StepLog) ActiveSince(ns, name string, ro *Rollout, events []Event, sets
 	}
 	stamp := *t.activeSince
 	return &stamp
+}
+
+// newestServiceSwitch considers every destination before deciding whether it matches the current stable hash.
+func newestServiceSwitch(events []Event, uid, prefix string, after, at time.Time) *Event {
+	var newest *Event
+	for i := range events {
+		e := &events[i]
+		if e.Reason != "SwitchService" || e.InvolvedObject.UID != uid || !strings.HasPrefix(e.Message, prefix) {
+			continue
+		}
+		if e.LastTimestamp == nil || e.LastTimestamp.IsZero() || e.LastTimestamp.After(at) {
+			return nil
+		}
+		if !after.IsZero() && !e.LastTimestamp.After(after) {
+			continue
+		}
+		if newest != nil && e.LastTimestamp.Equal(*newest.LastTimestamp) {
+			return nil
+		}
+		if newest == nil || e.LastTimestamp.After(*newest.LastTimestamp) {
+			newest = e
+		}
+	}
+	return newest
 }
 
 // stepEvents writes the events the controller would have sent between two

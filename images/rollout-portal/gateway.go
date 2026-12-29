@@ -283,12 +283,6 @@ type Reading struct {
 	Failed float64 // failed requests per second
 }
 
-func (g *Gateway) unavailable() bool {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return g.failed || len(g.samples) > 0 && g.now().Sub(g.samples[len(g.samples)-1].At) > 3*g.every
-}
-
 // Window sums the samples taken in the last d. Warm is false until at least
 // two samples exist, because the first read only sets the baseline.
 func (g *Gateway) Window(d time.Duration) (map[serviceKey]Reading, bool) {
@@ -296,10 +290,18 @@ func (g *Gateway) Window(d time.Duration) (map[serviceKey]Reading, bool) {
 }
 
 func (g *Gateway) WindowSince(d time.Duration, since time.Time) (map[serviceKey]Reading, bool) {
+	readings, status := g.WindowState(d, since)
+	return readings, status == "measured"
+}
+
+func (g *Gateway) WindowState(d time.Duration, since time.Time) (map[serviceKey]Reading, string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.failed || len(g.samples) == 0 || g.now().Sub(g.samples[len(g.samples)-1].At) > 3*g.every {
-		return nil, false
+	if g.failed || len(g.samples) > 0 && g.now().Sub(g.samples[len(g.samples)-1].At) > 3*g.every {
+		return nil, "unavailable"
+	}
+	if len(g.samples) == 0 {
+		return nil, "warming"
 	}
 	cutoff := g.now().Add(-d)
 	var span time.Duration
@@ -317,11 +319,11 @@ func (g *Gateway) WindowSince(d time.Duration, since time.Time) (map[serviceKey]
 		}
 	}
 	if span == 0 {
-		return nil, false
+		return nil, "warming"
 	}
 	out := make(map[serviceKey]Reading, len(sums))
 	for k, c := range sums {
 		out[k] = Reading{Rate: c.Total / span.Seconds(), Failed: c.Failed / span.Seconds()}
 	}
-	return out, true
+	return out, "measured"
 }

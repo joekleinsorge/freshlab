@@ -40,8 +40,55 @@ func TestTrafficEndpointWaitsForObservedRouteSample(t *testing.T) {
 	var after TrafficResponse
 	p.get("/api/apps/rollout-demo/traffic?detail=dev", &after)
 	env := after.Envs[0]
-	if env.GatewayStatus != "" || env.RouteKey != trafficRouteKey(running) || env.Stable.Rate != 4 || env.Canary.Rate != 0 {
+	if env.GatewayStatus != "measured" || !env.Checked || env.Stable.Rate != 4 || env.Canary.Rate != 0 {
 		t.Fatalf("post-handoff response = %+v, want stable 4 req/s and canary 0", env)
+	}
+	f.metrics.Close()
+	clock = clock.Add(2 * time.Second)
+	g.Sample(context.Background())
+	var failed TrafficResponse
+	p.get("/api/apps/rollout-demo/traffic?detail=dev", &failed)
+	if e := failed.Envs[0]; e.GatewayStatus != "unavailable" || e.Total != 0 || !e.Checked {
+		t.Fatalf("failed route sample = %+v, want unavailable without rates", e)
+	}
+}
+
+// Intent: FRES-204 associates the page and traffic with the same route across a handoff.
+func TestTrafficAndPageShareRouteIdentityAcrossCapturedHandoff(t *testing.T) {
+	p := newStepPortal(t, readFixture(t, "rollout-canary-events.json"))
+	var routes []reading
+	for _, name := range []string{"rollout-canary-promoted.jsonl", "rollout-canary-aborted.jsonl"} {
+		for _, r := range readings(t, name) {
+			if inProgress(r.Rollout) {
+				routes = append(routes, r)
+				break
+			}
+		}
+	}
+	if len(routes) != 2 {
+		t.Fatal("captures do not contain both handoffs")
+	}
+	var keys []string
+	for _, r := range routes {
+		p.play([]reading{r})
+		var page struct {
+			Apps []AppView `json:"apps"`
+		}
+		p.get("/api/apps", &page)
+		band := page.Apps[0].Envs[0].Band
+		if band == nil || band.RouteKey == "" {
+			t.Fatal("captured rollout has no route on the page")
+		}
+		var idle, detail TrafficResponse
+		p.get("/api/apps/rollout-demo/traffic", &idle)
+		p.get("/api/apps/rollout-demo/traffic?detail=dev", &detail)
+		if idle.Envs[0].Checked || !detail.Envs[0].Checked || idle.Envs[0].RouteKey != band.RouteKey || detail.Envs[0].RouteKey != band.RouteKey {
+			t.Fatalf("page route = %q, idle = %+v, detail = %+v", band.RouteKey, idle.Envs[0], detail.Envs[0])
+		}
+		keys = append(keys, band.RouteKey)
+	}
+	if keys[0] == keys[1] {
+		t.Fatalf("handoff kept route key %q", keys[0])
 	}
 }
 
@@ -100,9 +147,9 @@ func TestGatewayGapDoesNotBecomeZeroTraffic(t *testing.T) {
 	}
 	clock = clock.Add(2 * time.Second)
 	g.Sample(context.Background())
-	readings, warm := g.Window(time.Second)
-	if !warm || g.unavailable() {
-		t.Fatal("a successful unchanged counter read should be measured")
+	readings, status := g.WindowState(time.Second, time.Time{})
+	if status != "measured" {
+		t.Fatalf("a successful unchanged counter read has status %q, want measured", status)
 	}
 	for _, r := range readings {
 		if r.Rate != 0 {
@@ -112,7 +159,7 @@ func TestGatewayGapDoesNotBecomeZeroTraffic(t *testing.T) {
 	f.metrics.Close()
 	clock = clock.Add(2 * time.Second)
 	g.Sample(context.Background())
-	if _, warm := g.Window(10 * time.Second); warm || !g.unavailable() {
-		t.Fatal("failed gateway read must be unavailable, not a warm zero")
+	if readings, status := g.WindowState(10*time.Second, time.Time{}); status != "unavailable" || readings != nil {
+		t.Fatalf("failed gateway read = %v, %q; want unavailable with no numbers", readings, status)
 	}
 }

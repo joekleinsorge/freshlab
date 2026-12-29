@@ -794,9 +794,10 @@ func imageDigest(image string) string {
 
 // podSet is one of a Rollout's ReplicaSets.
 type podSet struct {
-	Hash     string
-	Image    string
-	Revision int
+	Hash      string
+	Image     string
+	Revision  int
+	CreatedAt time.Time
 }
 
 // replicaSetsOf returns the Rollout's own ReplicaSets, newest revision first.
@@ -814,7 +815,7 @@ func replicaSetsOf(rollout string, sets []ReplicaSet) []podSet {
 			continue
 		}
 		rev, _ := strconv.Atoi(rs.Metadata.Annotations["rollout.argoproj.io/revision"])
-		out = append(out, podSet{Hash: hash, Image: rs.Spec.Template.Spec.Containers[0].Image, Revision: rev})
+		out = append(out, podSet{Hash: hash, Image: rs.Spec.Template.Spec.Containers[0].Image, Revision: rev, CreatedAt: rs.Metadata.CreationTimestamp})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Revision > out[j].Revision })
 	return out

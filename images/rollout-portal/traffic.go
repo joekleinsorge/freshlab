@@ -82,6 +82,7 @@ type EnvTraffic struct {
 	Message       string      `json:"message,omitempty"` // why there are no numbers
 	GatewayStatus string      `json:"gatewayStatus,omitempty"`
 	RouteKey      string      `json:"routeKey,omitempty"`
+	Checked       bool        `json:"checked,omitempty"`
 }
 
 type TrafficResponse struct {
@@ -125,16 +126,8 @@ func (s *Server) handleTraffic(w http.ResponseWriter, r *http.Request) {
 		detail[name] = true
 	}
 	s.traffic.gateway.Touch()
-	readings, warm := s.traffic.gateway.Window(rateWindow)
-	resp.Warm = warm
-	switch {
-	case warm:
-		resp.GatewayStatus = "measured"
-	case s.traffic.gateway.unavailable():
-		resp.GatewayStatus = "unavailable"
-	default:
-		resp.GatewayStatus = "warming"
-	}
+	_, resp.GatewayStatus = s.traffic.gateway.WindowState(rateWindow, time.Time{})
+	resp.Warm = resp.GatewayStatus == "measured"
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
 
@@ -144,7 +137,7 @@ func (s *Server) handleTraffic(w http.ResponseWriter, r *http.Request) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			envs[i] = s.envTraffic(ctx, &app.Environments[i], readings, detail[app.Environments[i].Name])
+			envs[i] = s.envTraffic(ctx, &app.Environments[i], detail[app.Environments[i].Name])
 		}()
 	}
 	wg.Wait()
@@ -156,7 +149,7 @@ func trafficRouteKey(ro *Rollout) string {
 	return fmt.Sprintf("%s/%s/%s/%t", ro.Metadata.UID, ro.Status.StableRS, ro.Status.CurrentPodHash, ro.Status.Abort)
 }
 
-func (s *Server) envTraffic(ctx context.Context, env *EnvConfig, readings map[serviceKey]Reading, wantDetail bool) EnvTraffic {
+func (s *Server) envTraffic(ctx context.Context, env *EnvConfig, wantDetail bool) EnvTraffic {
 	out := EnvTraffic{Env: env.Name}
 	var ro Rollout
 	if err := s.kube.Get(ctx, rolloutPath(env.Namespace, env.Rollout), &ro); err != nil {
@@ -171,18 +164,17 @@ func (s *Server) envTraffic(ctx context.Context, env *EnvConfig, readings map[se
 	stable := serviceKey{env.Namespace, c.StableService}
 	canary := serviceKey{env.Namespace, c.CanaryService}
 	out.RouteKey = trafficRouteKey(&ro)
+	var since time.Time
 	if wantDetail {
-		since := s.steps.RouteSince(env.Namespace, env.Rollout, &ro)
-		if since == nil {
-			out.GatewayStatus = "warming"
-		} else {
-			fresh, ready := s.traffic.gateway.WindowSince(rateWindow, *since)
-			if !ready || (!inProgress(&ro) || ro.Status.Abort) && fresh[canary].Rate > 0 {
-				out.GatewayStatus = "warming"
-			} else {
-				readings = fresh
-			}
+		if observed := s.steps.RouteSince(env.Namespace, env.Rollout, &ro); observed != nil {
+			since = *observed
+			out.Checked = true
 		}
+	}
+	readings, status := s.traffic.gateway.WindowState(rateWindow, since)
+	out.GatewayStatus = status
+	if wantDetail && status == "measured" && (!out.Checked || (!inProgress(&ro) || ro.Status.Abort) && readings[canary].Rate > 0) {
+		out.GatewayStatus = "warming"
 	}
 	out.Total = readings[stable].Rate + readings[canary].Rate
 	out.Stable = side(readings, stable, out.Total)

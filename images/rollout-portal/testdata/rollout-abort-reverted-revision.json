@@ -1,0 +1,193 @@
+{
+  "rollout": {
+    "metadata": {
+      "name": "shop-api",
+      "namespace": "shop-api-dev",
+      "uid": "d4f63552-6ad1-42c9-b9e7-aa4fd05cacab",
+      "annotations": {
+        "rollout.argoproj.io/revision": "4"
+      }
+    },
+    "spec": {
+      "strategy": {
+        "canary": {
+          "stableService": "shop-api-stable",
+          "canaryService": "shop-api-canary"
+        }
+      }
+    },
+    "status": {
+      "stableRS": "6cdd6544bc",
+      "currentPodHash": "6cdd6544bc",
+      "conditions": [
+        {
+          "lastTransitionTime": "2026-12-28T03:18:57Z",
+          "lastUpdateTime": "2026-12-28T03:18:57Z",
+          "message": "Rollout has minimum availability",
+          "reason": "AvailableReason",
+          "status": "True",
+          "type": "Available"
+        },
+        {
+          "lastTransitionTime": "2026-12-28T04:21:23Z",
+          "lastUpdateTime": "2026-12-28T04:21:23Z",
+          "message": "RolloutCompleted",
+          "reason": "RolloutCompleted",
+          "status": "True",
+          "type": "Completed"
+        },
+        {
+          "lastTransitionTime": "2026-12-28T04:21:23Z",
+          "lastUpdateTime": "2026-12-28T04:21:23Z",
+          "message": "Rollout is paused",
+          "reason": "RolloutPaused",
+          "status": "False",
+          "type": "Paused"
+        },
+        {
+          "lastTransitionTime": "2026-12-28T04:22:47Z",
+          "lastUpdateTime": "2026-12-28T04:22:47Z",
+          "message": "Rollout is healthy",
+          "reason": "RolloutHealthy",
+          "status": "True",
+          "type": "Healthy"
+        },
+        {
+          "lastTransitionTime": "2026-12-28T04:21:23Z",
+          "lastUpdateTime": "2026-12-28T04:22:47Z",
+          "message": "ReplicaSet \"shop-api-6cdd6544bc\" has successfully progressed.",
+          "reason": "NewReplicaSetAvailable",
+          "status": "True",
+          "type": "Progressing"
+        }
+      ],
+      "duration": {
+        "completionStatus": "Aborted",
+        "finishedAt": "2026-12-28T04:20:47Z",
+        "rolloutStartedAt": "2026-12-28T04:19:04Z"
+      }
+    }
+  },
+  "replicaSets": {
+    "items": [
+      {
+        "metadata": {
+          "name": "shop-api-665d5f7f86",
+          "uid": "bad51a84-bf75-465e-a0a7-2ce5d6a79b32",
+          "creationTimestamp": "2026-12-28T03:08:09Z",
+          "labels": {
+            "app": "shop-api",
+            "app.kubernetes.io/part-of": "shop",
+            "rollouts-pod-template-hash": "665d5f7f86"
+          },
+          "annotations": {
+            "argocd.argoproj.io/tracking-id": "shop-api-dev:argoproj.io/Rollout:shop-api-dev/shop-api",
+            "rollout.argoproj.io/desired-replicas": "2",
+            "rollout.argoproj.io/revision": "1"
+          },
+          "ownerReferences": [
+            {
+              "apiVersion": "argoproj.io/v1alpha1",
+              "blockOwnerDeletion": true,
+              "controller": true,
+              "kind": "Rollout",
+              "name": "shop-api",
+              "uid": "d4f63552-6ad1-42c9-b9e7-aa4fd05cacab"
+            }
+          ]
+        },
+        "spec": {
+          "template": {
+            "spec": {
+              "containers": [
+                {
+                  "name": "shop-api",
+                  "image": "ghcr.io/joekleinsorge/shop-api@sha256:aad78fbc4659f894a8597e97043e291b111d8e81a02c2aa617b683709f0fb20b"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "metadata": {
+          "name": "shop-api-6cdd6544bc",
+          "uid": "9c9826ea-2ce8-4b28-97ce-f02256a7fd84",
+          "creationTimestamp": "2026-12-28T04:02:30Z",
+          "labels": {
+            "app": "shop-api",
+            "app.kubernetes.io/part-of": "shop",
+            "rollouts-pod-template-hash": "6cdd6544bc"
+          },
+          "annotations": {
+            "argocd.argoproj.io/tracking-id": "shop-api-dev:argoproj.io/Rollout:shop-api-dev/shop-api",
+            "rollout.argoproj.io/desired-replicas": "2",
+            "rollout.argoproj.io/revision": "4",
+            "rollout.argoproj.io/revision-history": "2"
+          },
+          "ownerReferences": [
+            {
+              "apiVersion": "argoproj.io/v1alpha1",
+              "blockOwnerDeletion": true,
+              "controller": true,
+              "kind": "Rollout",
+              "name": "shop-api",
+              "uid": "d4f63552-6ad1-42c9-b9e7-aa4fd05cacab"
+            }
+          ]
+        },
+        "spec": {
+          "template": {
+            "spec": {
+              "containers": [
+                {
+                  "name": "shop-api",
+                  "image": "ghcr.io/joekleinsorge/shop-api@sha256:93263d8d02362a3255988d9707f945ab18a2dac30e035df1e9746004514c5ab5"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "metadata": {
+          "name": "shop-api-7d59647cd5",
+          "uid": "3539449d-fc0a-4b83-85cb-8c352afb1a60",
+          "creationTimestamp": "2026-12-28T04:19:04Z",
+          "labels": {
+            "app": "shop-api",
+            "app.kubernetes.io/part-of": "shop",
+            "rollouts-pod-template-hash": "7d59647cd5"
+          },
+          "annotations": {
+            "argocd.argoproj.io/tracking-id": "shop-api-dev:argoproj.io/Rollout:shop-api-dev/shop-api",
+            "rollout.argoproj.io/desired-replicas": "2",
+            "rollout.argoproj.io/revision": "3"
+          },
+          "ownerReferences": [
+            {
+              "apiVersion": "argoproj.io/v1alpha1",
+              "blockOwnerDeletion": true,
+              "controller": true,
+              "kind": "Rollout",
+              "name": "shop-api",
+              "uid": "d4f63552-6ad1-42c9-b9e7-aa4fd05cacab"
+            }
+          ]
+        },
+        "spec": {
+          "template": {
+            "spec": {
+              "containers": [
+                {
+                  "name": "shop-api",
+                  "image": "ghcr.io/joekleinsorge/shop-api@sha256:62475ffc4b5822b6f1fa2ac8aff9dc3a62905d41bf43319a100c0dd4cead2971"
+                }
+              ]
+            }
+          }
+        }
+      }
+    ]
+  }
+}

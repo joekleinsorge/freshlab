@@ -1,0 +1,2 @@
+time="2026-12-27T03:33:00Z" level=info msg="Switched selector for service 'rollout-demo-stable' from '894454fd5' to '58b56f47b5'" event_reason=SwitchService namespace=rollout-demo-dev rollout=rollout-demo
+time="2026-12-27T03:39:13Z" level=info msg="Switched selector for service 'rollout-demo-stable' from '58b56f47b5' to '894454fd5'" event_reason=SwitchService namespace=rollout-demo-dev rollout=rollout-demo
