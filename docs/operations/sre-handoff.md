@@ -1495,3 +1495,36 @@ and regenerates GRUB.
 - If the worker cannot maintain headroom or speech fails after rollout,
   investigate before allowing any voter placement. Reverting the change in
   Git pauses speech again without changing table data.
+
+### Historical monitoring Grafana folders, 2026-12-28 UTC
+
+- Impact: the dashboard browser listed pages of Freshlab folders, but all four
+  Freshlab dashboards were already in the same folder. The monitoring Grafana
+  had 32 dashboards and four data sources; the platform Grafana was unaffected.
+- Evidence: the paginated folder API returned 4,037 folders, including 1,345
+  Freshlab roots. All 1,344 duplicate roots and their Core and Applications
+  descendants were created on September 16. That burst ended when the nested
+  layout was replaced with one flat Freshlab directory. Steady Prometheus
+  samples from December 15 onward stayed at 4,037 across the latest rollout.
+  Grafana 13.4.0 with the current provisioning files also retained the same
+  folder UID through reloads and a restart with a fresh search index. No
+  provisioning, storage, or restart change is warranted.
+- Cleanup boundary: keep the original folder UID and its entire tree. Compare
+  the folder and dashboard UID inventories before and after, and stop if the
+  four dashboards do not share that folder. Limit cleanup to the dated,
+  file-provisioned duplicate roots and their Core and Applications children.
+  Check descendant counts for dashboards, alert and recording rules, library
+  elements and variables. Delete only empty leaves, then their empty parents,
+  through the Grafana folder API with UID and resource-version preconditions.
+  Do not force, cascade, or edit SQLite. An occupied folder and a stale version
+  both refused deletion on a disposable Grafana. Stop and re-inventory if any
+  candidate differs or a delete is refused; do not retry an unknown outcome.
+- Result: the cleanup removed 1,344 duplicate roots and 2,687 children. The
+  folder API returned exactly the six expected remaining UIDs. The original
+  Freshlab root contains the same four dashboard UIDs, all 32 dashboards and
+  four data sources remain, and the running Grafana pod did not restart. The
+  dashboard browser shows one Freshlab root. Links to the deleted empty copies
+  no longer open; the retained folder and dashboard links did not change.
+- Next routine restart: confirm the folder count stays at six and the original
+  Freshlab folder still contains the four dashboards. Do not restart Grafana
+  just for this check.
