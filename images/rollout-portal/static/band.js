@@ -167,7 +167,7 @@
         if (inferred.length) {
           const start = X(Math.max(from, promotedAt));
           const end = X(inferred[inferred.length - 1].t);
-          g.append(el('line', { x1: start, x2: end, y1: Y(1), y2: Y(1), stroke: colour, 'stroke-width': 2, 'stroke-dasharray': '3 4' }));
+          g.append(el('line', { x1: start, x2: end, y1: Y(1), y2: Y(1), stroke: colour, 'stroke-width': 5, 'stroke-dasharray': '3 4', 'vector-effect': 'non-scaling-stroke' }));
         }
         if (SETTINGS.setWeight && d.set.length) {
           const path = [];
