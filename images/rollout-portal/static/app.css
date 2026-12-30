@@ -192,6 +192,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px soli
 @media (max-width: 600px) {
   .env .version { max-width: 330px; font-size: 32px; }
   .panel.canary h3 { max-width: 330px; overflow-wrap: anywhere; }
+  .panel.canary .buttons button { max-width: 330px; overflow-wrap: anywhere; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
