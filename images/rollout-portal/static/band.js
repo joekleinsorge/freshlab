@@ -1,8 +1,4 @@
 'use strict';
-// The Live traffic band: a route map from the gateway to the stable and
-// canary versions with one dot per two requests, a chart of the canary's share of
-// requests over time, and the gateway's most recent requests.
-//
 // The product's settings: stable is green and the canary purple (the line's
 // own colours), motion is calm (one dot for every two requests), and the set
 // weight, the history chart and the recent requests all show.
@@ -62,9 +58,10 @@
     const mapLayer = el('g');
     const map = el('svg', { class: 'route-map', viewBox: '0 0 750 236', width: '100%', role: 'img' }, mapLayer, dotsLayer);
     const head = html('div', { class: 'band-head' });
+    const stopReason = html('p', { class: 'band-stop-reason', hidden: true });
     const chartBox = html('section', { class: 'section chart-box' });
     const recentBox = html('section', { class: 'section' });
-    const root = html('section', { class: 'band', 'aria-label': `Live traffic to ${appName} in ${envName}` }, head, map, chartBox, recentBox);
+    const root = html('section', { class: 'band', 'aria-label': `Live traffic to ${appName} in ${envName}` }, head, stopReason, map, chartBox, recentBox);
     const self = { root, env: null, traffic: null, dots: [], acc: { stable: 0, canary: 0 }, rates: { stable: 0, canary: 0 }, failure: { stable: 0, canary: 0 } };
 
     function terminal(role, side, info) {
@@ -132,6 +129,9 @@
           : !self.env.canary.weight ? `Canary of ${b.canary} · starting` : `Canary of ${b.canary} · ${self.env.canary.weight}% set`;
       head.replaceChildren(html('span', { class: 'label' }, self.env.name), html('h3', {}, 'Live traffic ', html('span', { class: 'band-app' }, 'to ' + appName)),
         html('span', { class: 'when' }, meta));
+      const failing = b.outcome === 'stopped' && self.env.checks && self.env.checks.rows.find((r) => r.state === 'fail');
+      stopReason.hidden = !failing;
+      stopReason.replaceChildren(...(failing ? [`${failing.label}: ${failing.reading}${failing.need ? ' · needs ' + failing.need : ''}`] : []));
     }
 
     function drawChart() {
@@ -139,7 +139,7 @@
       if (!SETTINGS.history) return;
       const traffic = matchingTraffic();
       const b = self.env.band;
-      const d = traffic && traffic.routeKey === b.routeKey && traffic.checked && traffic.detail;
+      const d = traffic && traffic.routeKey === b.routeKey && traffic.detail;
       const colour = CANARY;
       const W = { x0: 50, x1: 735, y0: 22, y1: 122, check: 146 };
       const from = d ? d.from : 0;
@@ -156,11 +156,18 @@
         for (let t = Math.ceil(from / tickEvery) * tickEvery; t <= to; t += tickEvery) {
           g.append(el('text', { x: X(t), y: W.check + 20, 'text-anchor': 'middle', 'font-size': 11, class: 'm', fill: FAINT }, minuteFmt.format(new Date(t))));
         }
-        const pts = d.history.map((p) => [X(p.t), Y(p.share)]);
-        if (pts.length > 1) {
-          const line = pts.map((q) => q.map((n) => n.toFixed(1)).join(',')).join(' ');
-          g.append(el('polygon', { points: `${line} ${pts[pts.length - 1][0].toFixed(1)},${Y(0)} ${pts[0][0].toFixed(1)},${Y(0)}`, fill: colour, 'fill-opacity': 0.14 }));
+        const promotedAt = b.outcome === 'finished' && b.endedAt ? new Date(b.endedAt).getTime() : null;
+        const measured = d.history.filter((p) => promotedAt === null || p.t < promotedAt).map((p) => [X(p.t), Y(p.share)]);
+        if (measured.length > 1) {
+          const line = measured.map((q) => q.map((n) => n.toFixed(1)).join(',')).join(' ');
+          g.append(el('polygon', { points: `${line} ${measured[measured.length - 1][0].toFixed(1)},${Y(0)} ${measured[0][0].toFixed(1)},${Y(0)}`, fill: colour, 'fill-opacity': 0.14 }));
           g.append(el('polyline', { points: line, fill: 'none', stroke: colour, 'stroke-width': 2, 'stroke-linejoin': 'round' }));
+        }
+        const inferred = promotedAt === null ? [] : d.history.filter((p) => p.t >= promotedAt);
+        if (inferred.length) {
+          const start = X(Math.max(from, promotedAt));
+          const end = X(inferred[inferred.length - 1].t);
+          g.append(el('line', { x1: start, x2: end, y1: Y(1), y2: Y(1), stroke: colour, 'stroke-width': 2, 'stroke-dasharray': '3 4' }));
         }
         if (SETTINGS.setWeight && d.set.length) {
           const path = [];
@@ -189,11 +196,12 @@
         }
       }
       const chart = el('svg', { class: 'chart', viewBox: '0 0 750 176', width: '100%', role: 'img',
-        'aria-label': `Share of requests to ${b.canary} over time, measured at the gateway${SETTINGS.setWeight ? ' against the weight the rollout set' : ''}.` }, g);
+        'aria-label': `Canary service share over time: solid purple is measured at the gateway${b.outcome === 'finished' ? '; dashed purple is 100% inferred from rollout completion, not measured service traffic' : ''}${SETTINGS.setWeight ? '; dashed black is the set weight' : ''}.` }, g);
       const keys = html('span', { class: 'keys' },
-        html('span', { class: 'key' }, html('i', { class: 'swatch' }), 'measured'),
+        html('span', { class: 'key' }, html('i', { class: 'swatch' }), 'service measured'),
+        b.outcome === 'finished' ? html('span', { class: 'key' }, html('i', { class: 'inferred' }), 'promotion inferred') : null,
         SETTINGS.setWeight ? html('span', { class: 'key' }, html('i', { class: 'dash' }), 'set') : null);
-      chartBox.replaceChildren(html('div', { class: 'section-head' }, html('h4', {}, `Share of requests to ${b.canary}`), keys), chart,
+      chartBox.replaceChildren(html('div', { class: 'section-head' }, html('h4', {}, 'Canary service share'), keys), chart,
         ...(d ? d.errors.filter((e) => e.startsWith('History')).map((e) => html('p', { class: 'sub' }, e)) : []));
     }
 

@@ -83,7 +83,6 @@ type EnvTraffic struct {
 	GatewayStatus string      `json:"gatewayStatus,omitempty"`
 	RouteKey      string      `json:"routeKey,omitempty"`
 	ServiceKey    string      `json:"serviceKey,omitempty"`
-	Checked       bool        `json:"checked,omitempty"`
 }
 
 type TrafficResponse struct {
@@ -127,7 +126,7 @@ func (s *Server) handleTraffic(w http.ResponseWriter, r *http.Request) {
 		detail[name] = true
 	}
 	s.traffic.gateway.Touch()
-	_, resp.GatewayStatus = s.traffic.gateway.WindowState(rateWindow, time.Time{})
+	_, resp.GatewayStatus = s.traffic.gateway.WindowState(rateWindow)
 	resp.Warm = resp.GatewayStatus == "measured"
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
@@ -174,8 +173,7 @@ func (s *Server) envTraffic(ctx context.Context, env *EnvConfig, wantDetail bool
 	canary := serviceKey{env.Namespace, c.CanaryService}
 	out.RouteKey = trafficRouteKey(&ro)
 	out.ServiceKey = trafficServiceKey(&ro)
-	out.Checked = wantDetail
-	readings, status := s.traffic.gateway.WindowState(rateWindow, time.Time{})
+	readings, status := s.traffic.gateway.WindowState(rateWindow)
 	out.GatewayStatus = status
 	out.Total = readings[stable].Rate + readings[canary].Rate
 	out.Stable = side(readings, stable, out.Total)

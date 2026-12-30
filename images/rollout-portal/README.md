@@ -58,9 +58,10 @@ promoted or stopped, a full-width **Live traffic** band sits under the line:
   status; the gateway cannot identify which version answered a request. A
   dashed track means no measured traffic; a missing gateway reading is named
   separately;
-- the canary's share of requests over time against the weight the rollout
-  set, with each health check marked; from the promotion (the Rollout's
-  `Completed` condition) the new version holds 100%;
+- the canary Service's measured share of requests over time against the
+  weight the rollout set, with each health check marked. After promotion, a
+  separately marked 100% segment follows the Rollout's `Completed` condition;
+  it is inferred from rollout completion, not measured Service traffic;
 - the gateway's most recent requests (time, method, path, status, duration,
   and the stable or canary Service that received them). The access log does
   not identify the version that answered each request.

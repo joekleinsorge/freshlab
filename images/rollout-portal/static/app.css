@@ -163,14 +163,16 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px soli
 .band-head h3 { margin: 0; font-size: 15px; font-weight: 700; }
 .band-head .band-app { font-weight: 500; color: var(--muted); }
 .band-head .when { margin-left: auto; color: var(--muted); font: 400 13px var(--mono); }
+.band-stop-reason { margin: 8px 0 0; color: var(--red); font-size: 13px; }
 .band svg { display: block; overflow: visible; max-width: 960px; }
 .band svg text { font-family: var(--sans); }
 .band svg .m { font-family: var(--mono); }
 .band .chart-box, .band .section { max-width: 960px; }
-.band .keys { display: flex; gap: 14px; color: var(--muted); font-size: 12.5px; }
+.band .keys { display: flex; flex-wrap: wrap; gap: 8px 14px; color: var(--muted); font-size: 12.5px; }
 .band .key { display: inline-flex; align-items: center; gap: 6px; }
 .band .swatch { display: inline-block; width: 14px; height: 9px; border-radius: 2px; background: var(--canary); opacity: .8; }
 .band .dash { display: inline-block; width: 16px; border-top: 1.5px dashed var(--ink); }
+.band .inferred { display: inline-block; width: 16px; border-top: 2px dotted var(--canary); }
 .requests { list-style: none; margin: 8px 0 0; padding: 0; font: 400 12.5px/1.5 var(--mono); }
 .requests li { display: grid; grid-template-columns: 110px minmax(0, 1fr) 48px 64px 96px; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--rule); }
 .requests li > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

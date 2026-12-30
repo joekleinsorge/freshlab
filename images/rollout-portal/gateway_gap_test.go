@@ -95,7 +95,7 @@ func TestTrafficEndpointKeepsMeasuredServiceTrafficAcrossHandoff(t *testing.T) {
 		{after.Envs[0], 61.0 / 11, 13.0 / 11},
 	} {
 		env := check.env
-		if env.GatewayStatus != "measured" || !env.Checked || env.ServiceKey != "50d2a274-83f0-499b-bbae-72cfa9adc645/rollout-demo-stable/rollout-demo-canary" || env.Stable.Service != "rollout-demo-stable" || env.Canary.Service != "rollout-demo-canary" || math.Abs(env.Stable.Rate-check.stableRate) > 1e-9 || math.Abs(env.Canary.Rate-check.canaryRate) > 1e-9 {
+		if env.GatewayStatus != "measured" || env.Detail == nil || env.ServiceKey != "50d2a274-83f0-499b-bbae-72cfa9adc645/rollout-demo-stable/rollout-demo-canary" || env.Stable.Service != "rollout-demo-stable" || env.Canary.Service != "rollout-demo-canary" || math.Abs(env.Stable.Rate-check.stableRate) > 1e-9 || math.Abs(env.Canary.Rate-check.canaryRate) > 1e-9 {
 			t.Fatalf("Service sample = %+v, want measured stable %g and canary %g req/s", env, check.stableRate, check.canaryRate)
 		}
 	}
@@ -107,7 +107,7 @@ func TestTrafficEndpointKeepsMeasuredServiceTrafficAcrossHandoff(t *testing.T) {
 	g.Sample(context.Background())
 	var failed TrafficResponse
 	p.get("/api/apps/rollout-demo/traffic?detail=dev", &failed)
-	if e := failed.Envs[0]; e.GatewayStatus != "unavailable" || e.Total != 0 || !e.Checked {
+	if e := failed.Envs[0]; e.GatewayStatus != "unavailable" || e.Total != 0 || e.Detail == nil {
 		t.Fatalf("failed route sample = %+v, want unavailable without rates", e)
 	}
 }
@@ -141,7 +141,7 @@ func TestTrafficAndPageShareRouteIdentityAcrossCapturedHandoff(t *testing.T) {
 		var idle, detail TrafficResponse
 		p.get("/api/apps/rollout-demo/traffic", &idle)
 		p.get("/api/apps/rollout-demo/traffic?detail=dev", &detail)
-		if idle.Envs[0].Checked || !detail.Envs[0].Checked || idle.Envs[0].RouteKey != band.RouteKey || detail.Envs[0].RouteKey != band.RouteKey || band.ServiceKey != "d848fbd4-f9a0-4c94-91d8-1291e6b6684d/rollout-demo-stable/rollout-demo-canary" || idle.Envs[0].ServiceKey != band.ServiceKey || detail.Envs[0].ServiceKey != band.ServiceKey {
+		if idle.Envs[0].Detail != nil || detail.Envs[0].Detail == nil || idle.Envs[0].RouteKey != band.RouteKey || detail.Envs[0].RouteKey != band.RouteKey || band.ServiceKey != "d848fbd4-f9a0-4c94-91d8-1291e6b6684d/rollout-demo-stable/rollout-demo-canary" || idle.Envs[0].ServiceKey != band.ServiceKey || detail.Envs[0].ServiceKey != band.ServiceKey {
 			t.Fatalf("page route = %q, idle = %+v, detail = %+v", band.RouteKey, idle.Envs[0], detail.Envs[0])
 		}
 		keys = append(keys, band.RouteKey)
@@ -162,30 +162,6 @@ func TestTrafficServiceIdentityUsesCapturedServiceNames(t *testing.T) {
 	want := "d4f63552-6ad1-42c9-b9e7-aa4fd05cacab/shop-api-stable/shop-api-canary"
 	if got := trafficServiceKey(&capture.Rollout); got != want {
 		t.Fatalf("captured Service identity = %q, want %q", got, want)
-	}
-}
-
-// Intent: FRES-204's gateway sampler excludes intervals that begin before the requested window.
-func TestGatewayWindowUsesOnlyPostHandoffIntervals(t *testing.T) {
-	f := newFakeGatewayCluster(t)
-	snaps := canaryRun(t)
-	var clock time.Time
-	g := f.gateway(t, &clock)
-	f.play(g, &clock, snaps)
-	handoff := clock
-	if _, warm := g.WindowSince(10*time.Second, handoff); warm {
-		t.Fatal("pre-handoff counters must not count as a post-handoff interval")
-	}
-	clock = clock.Add(2 * time.Second)
-	g.Sample(context.Background())
-	got, warm := g.WindowSince(10*time.Second, handoff)
-	if !warm {
-		t.Fatal("the first complete post-handoff interval should be usable")
-	}
-	for _, r := range got {
-		if r.Rate != 0 {
-			t.Fatalf("unchanged post-handoff counters produced rate %v", r.Rate)
-		}
 	}
 }
 
@@ -220,7 +196,7 @@ func TestGatewayGapDoesNotBecomeZeroTraffic(t *testing.T) {
 	}
 	clock = clock.Add(2 * time.Second)
 	g.Sample(context.Background())
-	readings, status := g.WindowState(time.Second, time.Time{})
+	readings, status := g.WindowState(time.Second)
 	if status != "measured" {
 		t.Fatalf("a successful unchanged counter read has status %q, want measured", status)
 	}
@@ -232,7 +208,7 @@ func TestGatewayGapDoesNotBecomeZeroTraffic(t *testing.T) {
 	f.metrics.Close()
 	clock = clock.Add(2 * time.Second)
 	g.Sample(context.Background())
-	if readings, status := g.WindowState(10*time.Second, time.Time{}); status != "unavailable" || readings != nil {
+	if readings, status := g.WindowState(10 * time.Second); status != "unavailable" || readings != nil {
 		t.Fatalf("failed gateway read = %v, %q; want unavailable with no numbers", readings, status)
 	}
 }

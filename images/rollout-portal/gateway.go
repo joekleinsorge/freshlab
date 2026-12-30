@@ -286,15 +286,11 @@ type Reading struct {
 // Window sums the samples taken in the last d. Warm is false until at least
 // two samples exist, because the first read only sets the baseline.
 func (g *Gateway) Window(d time.Duration) (map[serviceKey]Reading, bool) {
-	return g.WindowSince(d, time.Time{})
-}
-
-func (g *Gateway) WindowSince(d time.Duration, since time.Time) (map[serviceKey]Reading, bool) {
-	readings, status := g.WindowState(d, since)
+	readings, status := g.WindowState(d)
 	return readings, status == "measured"
 }
 
-func (g *Gateway) WindowState(d time.Duration, since time.Time) (map[serviceKey]Reading, string) {
+func (g *Gateway) WindowState(d time.Duration) (map[serviceKey]Reading, string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.failed || len(g.samples) > 0 && g.now().Sub(g.samples[len(g.samples)-1].At) > 3*g.every {
@@ -307,7 +303,7 @@ func (g *Gateway) WindowState(d time.Duration, since time.Time) (map[serviceKey]
 	var span time.Duration
 	sums := map[serviceKey]serviceCount{}
 	for _, s := range g.samples {
-		if s.At.Before(cutoff) || s.Elapsed <= 0 || s.At.Add(-s.Elapsed).Before(since) {
+		if s.At.Before(cutoff) || s.Elapsed <= 0 {
 			continue
 		}
 		span += s.Elapsed
