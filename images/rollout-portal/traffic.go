@@ -82,6 +82,7 @@ type EnvTraffic struct {
 	Message       string      `json:"message,omitempty"` // why there are no numbers
 	GatewayStatus string      `json:"gatewayStatus,omitempty"`
 	RouteKey      string      `json:"routeKey,omitempty"`
+	ServiceKey    string      `json:"serviceKey,omitempty"`
 	Checked       bool        `json:"checked,omitempty"`
 }
 
@@ -149,6 +150,14 @@ func trafficRouteKey(ro *Rollout) string {
 	return fmt.Sprintf("%s/%s/%s/%t", ro.Metadata.UID, ro.Status.StableRS, ro.Status.CurrentPodHash, ro.Status.Abort)
 }
 
+func trafficServiceKey(ro *Rollout) string {
+	c := ro.Spec.Strategy.Canary
+	if c == nil || c.StableService == "" || c.CanaryService == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s/%s/%s", ro.Metadata.UID, c.StableService, c.CanaryService)
+}
+
 func (s *Server) envTraffic(ctx context.Context, env *EnvConfig, wantDetail bool) EnvTraffic {
 	out := EnvTraffic{Env: env.Name}
 	var ro Rollout
@@ -164,18 +173,10 @@ func (s *Server) envTraffic(ctx context.Context, env *EnvConfig, wantDetail bool
 	stable := serviceKey{env.Namespace, c.StableService}
 	canary := serviceKey{env.Namespace, c.CanaryService}
 	out.RouteKey = trafficRouteKey(&ro)
-	var since time.Time
-	if wantDetail {
-		if observed := s.steps.RouteSince(env.Namespace, env.Rollout, &ro); observed != nil {
-			since = *observed
-			out.Checked = true
-		}
-	}
-	readings, status := s.traffic.gateway.WindowState(rateWindow, since)
+	out.ServiceKey = trafficServiceKey(&ro)
+	out.Checked = wantDetail
+	readings, status := s.traffic.gateway.WindowState(rateWindow, time.Time{})
 	out.GatewayStatus = status
-	if wantDetail && status == "measured" && (!out.Checked || (!inProgress(&ro) || ro.Status.Abort) && readings[canary].Rate > 0) {
-		out.GatewayStatus = "warming"
-	}
 	out.Total = readings[stable].Rate + readings[canary].Rate
 	out.Stable = side(readings, stable, out.Total)
 	out.Canary = side(readings, canary, out.Total)

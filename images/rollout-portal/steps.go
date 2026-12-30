@@ -45,8 +45,6 @@ type stepTrack struct {
 	activeSince        *time.Time
 	changedStable      bool
 	stableChangedAfter time.Time
-	routeKey           string
-	routeSince         time.Time
 	last               stepState
 	lastAt             time.Time
 	watched            []watchSpan
@@ -117,9 +115,6 @@ func (l *StepLog) Observe(ns, name string, ro *Rollout, at time.Time) {
 	if t.uid != ro.Metadata.UID {
 		*t = stepTrack{uid: ro.Metadata.UID}
 	}
-	if key := trafficRouteKey(ro); t.routeKey != key {
-		t.routeKey, t.routeSince = key, at
-	}
 	if t.stable != ro.Status.StableRS {
 		t.changedStable = t.stable != ""
 		t.stableChangedAfter = t.lastAt.Truncate(time.Second)
@@ -153,20 +148,6 @@ func (l *StepLog) Observe(ns, name string, ro *Rollout, at time.Time) {
 	for len(t.events) > 0 && t.events[0].when().Before(cutoff) {
 		t.events = t.events[1:]
 	}
-}
-
-func (l *StepLog) RouteSince(ns, name string, ro *Rollout) *time.Time {
-	if l == nil {
-		return nil
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	t := l.tracks[ns+"/"+name]
-	if t == nil || t.uid != ro.Metadata.UID || t.routeKey != trafficRouteKey(ro) || t.routeSince.IsZero() {
-		return nil
-	}
-	at := t.routeSince
-	return &at
 }
 
 // SwitchService events may be deduplicated, so repeated or ambiguous events cannot date an activation.

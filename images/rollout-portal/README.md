@@ -50,12 +50,14 @@ The header's picker lists every app in `config.json` and keeps the choice in
 the URL as `?app=`. While a canary runs, and for 10 minutes after it is
 promoted or stopped, a full-width **Live traffic** band sits under the line:
 
-- a route map from the gateway to the stable and canary versions, with line
-  width showing each version's measured share and nominally one dot for every
+- a route map from the gateway to the stable and canary Services, with line
+  width showing each Service's measured share and nominally one dot for every
   two requests. At high rates both routes are sampled down proportionally; a
-  red dot and cross mark a sampled failure. Each side shows the version, share,
-  set weight, req/s, success and p95. A dashed track means no measured traffic;
-  a missing gateway reading is named separately;
+  red dot and cross mark a sampled failure. Each side shows the Service, share,
+  set weight, req/s, success and p95. The rollout's versions remain in the stage
+  status; the gateway cannot identify which version answered a request. A
+  dashed track means no measured traffic; a missing gateway reading is named
+  separately;
 - the canary's share of requests over time against the weight the rollout
   set, with each health check marked; from the promotion (the Rollout's
   `Completed` condition) the new version holds 100%;
