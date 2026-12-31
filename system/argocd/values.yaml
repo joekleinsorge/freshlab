@@ -242,6 +242,16 @@ argo-cd:
     haproxy:
       replicas: 3
       hardAntiAffinity: false
+      # Replace one pod at a time instead of adding a fourth first.  With
+      # three nodes taking pods, the chart's 25% surge stalled the switch to
+      # preferred spreading from 2026-12-28: the extra pod had no node, as
+      # each running pod's required anti-affinity barred it from its node.
+      # Two of three still serve during a rollout, matching the PDB.
+      deploymentStrategy:
+        type: RollingUpdate
+        rollingUpdate:
+          maxSurge: 0
+          maxUnavailable: 1
       resources:
         requests:
           cpu: 50m

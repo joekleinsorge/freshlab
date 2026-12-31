@@ -1446,6 +1446,21 @@ and regenerates GRUB.
 - After reconciliation: confirm no Redis server or HAProxy pod runs on
   metal1, Redis reports one master with sentinel quorum, Argo CD answers, and
   `scripts/check-cluster-state.py` passes its vote-only check.
+- Checked 2026-12-31 17:46-17:48 UTC: the Redis servers run on metal2, metal3
+  and metal0 with preferred spreading and the halved requests; server-2 is
+  the one master with two online replicas, and all three sentinels name it
+  and pass `SENTINEL CKQUORUM`. metal1's Longhorn node reads
+  `allowScheduling: false` and `evictionRequested: true` and holds none of
+  the 93 copies. metal1 runs only DaemonSet agents and kube-vip. Argo CD
+  answers, and the cluster check reports no vote-only failure.
+- HAProxy's rollout stalled from 05:14 UTC on 2026-12-28, leaving the
+  `argocd` application Degraded while the three old pods kept serving on
+  metal0, metal2 and metal3. The chart's 25% surge added a fourth pod before
+  removing one, and each old pod's required anti-affinity barred it from that
+  pod's node, so it stayed Pending. HAProxy now rolls one pod at a time
+  (`maxSurge: 0`, `maxUnavailable: 1`), so two of three serve during a
+  rollout. After reconciliation: confirm the Deployment reaches 3 updated
+  and available pods off metal1 and the `argocd` application reads Healthy.
 - Remaining risk: metal0 left the cluster from 2026-12-13 to 2026-12-28, and
   its Longhorn copies sit on a mechanical HDD (HW-005). Without it, metal2
   and metal3 have 19.7 GiB of allocatable memory, and losing either leaves
