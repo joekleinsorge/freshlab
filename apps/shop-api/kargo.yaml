@@ -164,6 +164,12 @@ spec:
 # Lets the rollout portal (platform/rollout-portal) show this pipeline and
 # create Promotions, including rollbacks to earlier Freight. Kargo's webhook
 # requires the custom `promote` verb on the target Stage.
+#
+# Inject errors (the portal's errorDemo for shop-api) also admits 1.2.1, the
+# build that fails on purpose, by creating its Freight, follows its
+# Promotions, and deletes that one Freight once dev is back on its earlier
+# build. RBAC cannot limit create to a name; Kargo names every Freight after
+# its contents, so the delete rule names 1.2.1's.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -176,10 +182,14 @@ rules:
     verbs: [get, promote]
   - apiGroups: [kargo.akuity.io]
     resources: [freights]
-    verbs: [get, list]
+    verbs: [get, list, create]
+  - apiGroups: [kargo.akuity.io]
+    resources: [freights]
+    resourceNames: [d91d2f40e6c189bec29fade49d194a743fcdfeda]
+    verbs: [delete]
   - apiGroups: [kargo.akuity.io]
     resources: [promotions]
-    verbs: [create]
+    verbs: [create, list]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

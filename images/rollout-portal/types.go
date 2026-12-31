@@ -54,11 +54,21 @@ type Rollout struct {
 	Spec     struct {
 		Replicas *int32 `json:"replicas"`
 		Paused   bool   `json:"paused"`
+		Template struct {
+			Spec struct {
+				Containers []struct {
+					Image string `json:"image"`
+				} `json:"containers"`
+			} `json:"spec"`
+		} `json:"template"`
 		Strategy struct {
 			Canary *struct {
 				StableService string                       `json:"stableService"`
 				CanaryService string                       `json:"canaryService"`
 				Steps         []map[string]json.RawMessage `json:"steps"`
+				// AbortScaleDownDelaySeconds is how long an aborted canary's
+				// pods keep running; nil means Argo Rollouts' 30 s.
+				AbortScaleDownDelaySeconds *int32 `json:"abortScaleDownDelaySeconds"`
 			} `json:"canary"`
 		} `json:"strategy"`
 	} `json:"spec"`
@@ -209,16 +219,23 @@ type FreightRef struct {
 	Name string `json:"name"`
 }
 
+type FreightOrigin struct {
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+}
+
+type FreightImage struct {
+	RepoURL string `json:"repoURL"`
+	Tag     string `json:"tag"`
+	Digest  string `json:"digest"`
+}
+
 type Freight struct {
-	Metadata     ObjectMeta `json:"metadata"`
-	Alias        string     `json:"alias"`
-	DiscoveredAt *time.Time `json:"discoveredAt"`
-	Images       []struct {
-		RepoURL string `json:"repoURL"`
-		Tag     string `json:"tag"`
-		Digest  string `json:"digest"`
-	} `json:"images"`
-	Status struct {
+	Metadata     ObjectMeta     `json:"metadata"`
+	Alias        string         `json:"alias"`
+	DiscoveredAt *time.Time     `json:"discoveredAt"`
+	Images       []FreightImage `json:"images"`
+	Status       struct {
 		VerifiedIn  map[string]json.RawMessage `json:"verifiedIn"`
 		ApprovedFor map[string]json.RawMessage `json:"approvedFor"`
 		CurrentlyIn map[string]json.RawMessage `json:"currentlyIn"`
@@ -279,4 +296,9 @@ type Promotion struct {
 		Stage   string `json:"stage"`
 		Freight string `json:"freight"`
 	} `json:"spec"`
+	Status *PromotionStatus `json:"status,omitempty"`
+}
+
+type PromotionList struct {
+	Items []Promotion `json:"items"`
 }

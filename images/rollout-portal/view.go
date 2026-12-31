@@ -123,6 +123,7 @@ type EnvView struct {
 	Actions     []ActionView     `json:"actions"`
 	Errors      []ErrorView      `json:"errors"`
 	Activity    []EventView      `json:"activity"`
+	ErrorDemo   *DemoView        `json:"errorDemo,omitempty"`
 }
 
 type CommitView struct {
@@ -484,6 +485,7 @@ type envInput struct {
 	DeployFailed *deployFailure // the last deploy did not finish
 	RollbackTo   string         // an earlier version this environment can return to, if any
 	Previous     string         // the version the last rollout replaced, if it was a different one
+	Broken       string         // a version broken on purpose for the error demo, which never takes all traffic
 	Now          time.Time
 	Argo         string
 }
@@ -691,6 +693,7 @@ func envActions(in envInput, running bool) []ActionView {
 		canary = "the new version"
 	}
 	stable := in.Versions[ro.Status.StableRS]
+	broken := func(v string) bool { return in.Broken != "" && v == in.Broken }
 	if can(ActionPause) {
 		out = append(out, ActionView{ID: string(ActionPause), Label: "Pause"})
 	}
@@ -700,7 +703,7 @@ func envActions(in envInput, running bool) []ActionView {
 	if can(ActionSkip) {
 		out = append(out, ActionView{ID: string(ActionSkip), Label: "Next step now"})
 	}
-	if can(ActionPromoteFull) {
+	if can(ActionPromoteFull) && !broken(canary) {
 		out = append(out, ActionView{ID: string(ActionPromoteFull), Label: "Send all traffic to " + canary,
 			Confirm: "Send all traffic to " + canary + " now, skipping the remaining steps?"})
 	}
@@ -708,11 +711,11 @@ func envActions(in envInput, running bool) []ActionView {
 		out = append(out, ActionView{ID: string(ActionAbort), Label: "Abort", Danger: true,
 			Confirm: "Abort the canary? All traffic goes back to " + stable + "."})
 	}
-	if can(ActionRetry) {
+	if can(ActionRetry) && !broken(canary) {
 		out = append(out, ActionView{ID: string(ActionRetry), Label: "Retry " + canary,
 			Confirm: "Retry the canary of " + canary + " from the first step?"})
 	}
-	if f := in.DeployFailed; f != nil && !running {
+	if f := in.DeployFailed; f != nil && !running && !broken(f.Version) {
 		out = append(out, ActionView{ID: "retry-deploy", Label: "Retry the deploy", Version: f.Version})
 	}
 	if in.RollbackTo != "" && !running {

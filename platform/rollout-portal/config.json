@@ -86,7 +86,14 @@
           "argocdApp": "shop-api",
           "url": "https://shop-api.kleinsorge.dev/api/info"
         }
-      ]
+      ],
+      "errorDemo": {
+        "environment": "dev",
+        "version": "1.2.1",
+        "digest": "sha256:62475ffc4b5822b6f1fa2ac8aff9dc3a62905d41bf43319a100c0dd4cead2971",
+        "warehouse": "shop-api",
+        "note": "It fails half of its requests from 70 s after it starts."
+      }
     }
   ]
 }

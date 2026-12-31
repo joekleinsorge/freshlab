@@ -1,0 +1,1365 @@
+{
+ "rollout": {
+  "apiVersion": "argoproj.io/v1alpha1",
+  "kind": "Rollout",
+  "metadata": {
+   "annotations": {
+    "argocd.argoproj.io/tracking-id": "shop-api-dev:argoproj.io/Rollout:shop-api-dev/shop-api",
+    "rollout.argoproj.io/revision": "4"
+   },
+   "creationTimestamp": "2026-12-28T03:08:07Z",
+   "generation": 4,
+   "labels": {
+    "app.kubernetes.io/name": "shop-api",
+    "app.kubernetes.io/part-of": "shop"
+   },
+   "name": "shop-api",
+   "namespace": "shop-api-dev",
+   "resourceVersion": "146598950",
+   "uid": "d4f63552-6ad1-42c9-b9e7-aa4fd05cacab"
+  },
+  "spec": {
+   "progressDeadlineAbort": true,
+   "progressDeadlineSeconds": 600,
+   "replicas": 2,
+   "revisionHistoryLimit": 3,
+   "selector": {
+    "matchLabels": {
+     "app": "shop-api"
+    }
+   },
+   "strategy": {
+    "canary": {
+     "abortScaleDownDelaySeconds": 120,
+     "analysis": {
+      "args": [
+       {
+        "name": "canary-hash",
+        "valueFrom": {
+         "podTemplateHashValue": "Latest"
+        }
+       },
+       {
+        "name": "namespace",
+        "valueFrom": {
+         "fieldRef": {
+          "fieldPath": "metadata.namespace"
+         }
+        }
+       }
+      ],
+      "startingStep": 1,
+      "templates": [
+       {
+        "templateName": "shop-api-canary-health"
+       }
+      ]
+     },
+     "canaryService": "shop-api-canary",
+     "stableService": "shop-api-stable",
+     "steps": [
+      {
+       "setWeight": 10
+      },
+      {
+       "pause": {
+        "duration": "60s"
+       }
+      },
+      {
+       "setWeight": 25
+      },
+      {
+       "pause": {
+        "duration": "60s"
+       }
+      },
+      {
+       "setWeight": 50
+      },
+      {
+       "pause": {
+        "duration": "60s"
+       }
+      },
+      {
+       "setWeight": 75
+      },
+      {
+       "pause": {
+        "duration": "60s"
+       }
+      },
+      {
+       "setWeight": 100
+      }
+     ],
+     "trafficRouting": {
+      "plugins": {
+       "argoproj-labs/gatewayAPI": {
+        "httpRoute": "shop-api",
+        "namespace": "shop-api-dev"
+       }
+      }
+     }
+    }
+   },
+   "template": {
+    "metadata": {
+     "labels": {
+      "app": "shop-api",
+      "app.kubernetes.io/part-of": "shop"
+     }
+    },
+    "spec": {
+     "automountServiceAccountToken": false,
+     "containers": [
+      {
+       "env": [
+        {
+         "name": "DATABASE_URL",
+         "value": "postgres://shop@shop-postgres:5432/shop?sslmode=disable"
+        },
+        {
+         "name": "SYNTHETIC_RETAIN",
+         "value": "2000"
+        },
+        {
+         "name": "OTEL_EXPORTER_OTLP_ENDPOINT",
+         "value": "http://alloy.alloy.svc.cluster.local:4318"
+        }
+       ],
+       "image": "ghcr.io/joekleinsorge/shop-api@sha256:93263d8d02362a3255988d9707f945ab18a2dac30e035df1e9746004514c5ab5",
+       "imagePullPolicy": "IfNotPresent",
+       "livenessProbe": {
+        "httpGet": {
+         "path": "/healthz",
+         "port": "http"
+        },
+        "periodSeconds": 10
+       },
+       "name": "shop-api",
+       "ports": [
+        {
+         "containerPort": 8081,
+         "name": "http",
+         "protocol": "TCP"
+        }
+       ],
+       "readinessProbe": {
+        "httpGet": {
+         "path": "/healthz",
+         "port": "http"
+        },
+        "periodSeconds": 5
+       },
+       "resources": {
+        "limits": {
+         "cpu": "250m",
+         "memory": "128Mi"
+        },
+        "requests": {
+         "cpu": "10m",
+         "memory": "24Mi"
+        }
+       },
+       "securityContext": {
+        "allowPrivilegeEscalation": false,
+        "capabilities": {
+         "drop": [
+          "ALL"
+         ]
+        },
+        "readOnlyRootFilesystem": true,
+        "seccompProfile": {
+         "type": "RuntimeDefault"
+        }
+       }
+      }
+     ],
+     "securityContext": {
+      "runAsGroup": 65532,
+      "runAsNonRoot": true,
+      "runAsUser": 65532,
+      "seccompProfile": {
+       "type": "RuntimeDefault"
+      }
+     }
+    }
+   }
+  },
+  "status": {
+   "HPAReplicas": 2,
+   "availableReplicas": 2,
+   "blueGreen": {},
+   "canary": {
+    "weights": {
+     "canary": {
+      "podTemplateHash": "6cdd6544bc",
+      "serviceName": "shop-api-canary",
+      "weight": 0
+     },
+     "stable": {
+      "podTemplateHash": "6cdd6544bc",
+      "serviceName": "shop-api-stable",
+      "weight": 100
+     },
+     "verified": true
+    }
+   },
+   "conditions": [
+    {
+     "lastTransitionTime": "2026-12-28T03:18:57Z",
+     "lastUpdateTime": "2026-12-28T03:18:57Z",
+     "message": "Rollout has minimum availability",
+     "reason": "AvailableReason",
+     "status": "True",
+     "type": "Available"
+    },
+    {
+     "lastTransitionTime": "2026-12-28T04:21:23Z",
+     "lastUpdateTime": "2026-12-28T04:21:23Z",
+     "message": "RolloutCompleted",
+     "reason": "RolloutCompleted",
+     "status": "True",
+     "type": "Completed"
+    },
+    {
+     "lastTransitionTime": "2026-12-28T04:21:23Z",
+     "lastUpdateTime": "2026-12-28T04:21:23Z",
+     "message": "Rollout is paused",
+     "reason": "RolloutPaused",
+     "status": "False",
+     "type": "Paused"
+    },
+    {
+     "lastTransitionTime": "2026-12-28T04:22:47Z",
+     "lastUpdateTime": "2026-12-28T04:22:47Z",
+     "message": "Rollout is healthy",
+     "reason": "RolloutHealthy",
+     "status": "True",
+     "type": "Healthy"
+    },
+    {
+     "lastTransitionTime": "2026-12-28T04:21:23Z",
+     "lastUpdateTime": "2026-12-28T04:22:47Z",
+     "message": "ReplicaSet \"shop-api-6cdd6544bc\" has successfully progressed.",
+     "reason": "NewReplicaSetAvailable",
+     "status": "True",
+     "type": "Progressing"
+    }
+   ],
+   "currentPodHash": "6cdd6544bc",
+   "currentStepHash": "bbc4b9dd9",
+   "currentStepIndex": 9,
+   "duration": {
+    "completionStatus": "Aborted",
+    "finishedAt": "2026-12-28T04:20:47Z",
+    "rolloutStartedAt": "2026-12-28T04:19:04Z"
+   },
+   "observedGeneration": "4",
+   "phase": "Healthy",
+   "readyReplicas": 2,
+   "replicas": 2,
+   "selector": "app=shop-api",
+   "stableRS": "6cdd6544bc",
+   "updatedReplicas": 2
+  }
+ },
+ "replicasets": {
+  "items": [
+   {
+    "apiVersion": "apps/v1",
+    "kind": "ReplicaSet",
+    "metadata": {
+     "annotations": {
+      "argocd.argoproj.io/tracking-id": "shop-api-dev:argoproj.io/Rollout:shop-api-dev/shop-api",
+      "rollout.argoproj.io/desired-replicas": "2",
+      "rollout.argoproj.io/revision": "1"
+     },
+     "creationTimestamp": "2026-12-28T03:08:09Z",
+     "generation": 3,
+     "labels": {
+      "app": "shop-api",
+      "app.kubernetes.io/part-of": "shop",
+      "rollouts-pod-template-hash": "665d5f7f86"
+     },
+     "name": "shop-api-665d5f7f86",
+     "namespace": "shop-api-dev",
+     "ownerReferences": [
+      {
+       "apiVersion": "argoproj.io/v1alpha1",
+       "blockOwnerDeletion": true,
+       "controller": true,
+       "kind": "Rollout",
+       "name": "shop-api",
+       "uid": "d4f63552-6ad1-42c9-b9e7-aa4fd05cacab"
+      }
+     ],
+     "resourceVersion": "146583463",
+     "uid": "bad51a84-bf75-465e-a0a7-2ce5d6a79b32"
+    },
+    "spec": {
+     "replicas": 0,
+     "selector": {
+      "matchLabels": {
+       "app": "shop-api",
+       "rollouts-pod-template-hash": "665d5f7f86"
+      }
+     },
+     "template": {
+      "metadata": {
+       "labels": {
+        "app": "shop-api",
+        "app.kubernetes.io/part-of": "shop",
+        "rollouts-pod-template-hash": "665d5f7f86"
+       }
+      },
+      "spec": {
+       "automountServiceAccountToken": false,
+       "containers": [
+        {
+         "env": [
+          {
+           "name": "DATABASE_URL",
+           "value": "postgres://shop@shop-postgres:5432/shop?sslmode=disable"
+          },
+          {
+           "name": "SYNTHETIC_RETAIN",
+           "value": "2000"
+          },
+          {
+           "name": "OTEL_EXPORTER_OTLP_ENDPOINT",
+           "value": "http://alloy.alloy.svc.cluster.local:4318"
+          }
+         ],
+         "image": "ghcr.io/joekleinsorge/shop-api@sha256:aad78fbc4659f894a8597e97043e291b111d8e81a02c2aa617b683709f0fb20b",
+         "imagePullPolicy": "IfNotPresent",
+         "livenessProbe": {
+          "failureThreshold": 3,
+          "httpGet": {
+           "path": "/healthz",
+           "port": "http",
+           "scheme": "HTTP"
+          },
+          "periodSeconds": 10,
+          "successThreshold": 1,
+          "timeoutSeconds": 1
+         },
+         "name": "shop-api",
+         "ports": [
+          {
+           "containerPort": 8081,
+           "name": "http",
+           "protocol": "TCP"
+          }
+         ],
+         "readinessProbe": {
+          "failureThreshold": 3,
+          "httpGet": {
+           "path": "/healthz",
+           "port": "http",
+           "scheme": "HTTP"
+          },
+          "periodSeconds": 5,
+          "successThreshold": 1,
+          "timeoutSeconds": 1
+         },
+         "resources": {
+          "limits": {
+           "cpu": "250m",
+           "memory": "128Mi"
+          },
+          "requests": {
+           "cpu": "10m",
+           "memory": "24Mi"
+          }
+         },
+         "securityContext": {
+          "allowPrivilegeEscalation": false,
+          "capabilities": {
+           "drop": [
+            "ALL"
+           ]
+          },
+          "readOnlyRootFilesystem": true,
+          "seccompProfile": {
+           "type": "RuntimeDefault"
+          }
+         },
+         "terminationMessagePath": "/dev/termination-log",
+         "terminationMessagePolicy": "File"
+        }
+       ],
+       "dnsPolicy": "ClusterFirst",
+       "restartPolicy": "Always",
+       "schedulerName": "default-scheduler",
+       "securityContext": {
+        "runAsGroup": 65532,
+        "runAsNonRoot": true,
+        "runAsUser": 65532,
+        "seccompProfile": {
+         "type": "RuntimeDefault"
+        }
+       },
+       "terminationGracePeriodSeconds": 30
+      }
+     }
+    },
+    "status": {
+     "observedGeneration": 3,
+     "replicas": 0,
+     "terminatingReplicas": 0
+    }
+   },
+   {
+    "apiVersion": "apps/v1",
+    "kind": "ReplicaSet",
+    "metadata": {
+     "annotations": {
+      "argocd.argoproj.io/tracking-id": "shop-api-dev:argoproj.io/Rollout:shop-api-dev/shop-api",
+      "rollout.argoproj.io/desired-replicas": "2",
+      "rollout.argoproj.io/revision": "4",
+      "rollout.argoproj.io/revision-history": "2"
+     },
+     "creationTimestamp": "2026-12-28T04:02:30Z",
+     "generation": 3,
+     "labels": {
+      "app": "shop-api",
+      "app.kubernetes.io/part-of": "shop",
+      "rollouts-pod-template-hash": "6cdd6544bc"
+     },
+     "name": "shop-api-6cdd6544bc",
+     "namespace": "shop-api-dev",
+     "ownerReferences": [
+      {
+       "apiVersion": "argoproj.io/v1alpha1",
+       "blockOwnerDeletion": true,
+       "controller": true,
+       "kind": "Rollout",
+       "name": "shop-api",
+       "uid": "d4f63552-6ad1-42c9-b9e7-aa4fd05cacab"
+      }
+     ],
+     "resourceVersion": "146597513",
+     "uid": "9c9826ea-2ce8-4b28-97ce-f02256a7fd84"
+    },
+    "spec": {
+     "replicas": 2,
+     "selector": {
+      "matchLabels": {
+       "app": "shop-api",
+       "rollouts-pod-template-hash": "6cdd6544bc"
+      }
+     },
+     "template": {
+      "metadata": {
+       "labels": {
+        "app": "shop-api",
+        "app.kubernetes.io/part-of": "shop",
+        "rollouts-pod-template-hash": "6cdd6544bc"
+       }
+      },
+      "spec": {
+       "automountServiceAccountToken": false,
+       "containers": [
+        {
+         "env": [
+          {
+           "name": "DATABASE_URL",
+           "value": "postgres://shop@shop-postgres:5432/shop?sslmode=disable"
+          },
+          {
+           "name": "SYNTHETIC_RETAIN",
+           "value": "2000"
+          },
+          {
+           "name": "OTEL_EXPORTER_OTLP_ENDPOINT",
+           "value": "http://alloy.alloy.svc.cluster.local:4318"
+          }
+         ],
+         "image": "ghcr.io/joekleinsorge/shop-api@sha256:93263d8d02362a3255988d9707f945ab18a2dac30e035df1e9746004514c5ab5",
+         "imagePullPolicy": "IfNotPresent",
+         "livenessProbe": {
+          "failureThreshold": 3,
+          "httpGet": {
+           "path": "/healthz",
+           "port": "http",
+           "scheme": "HTTP"
+          },
+          "periodSeconds": 10,
+          "successThreshold": 1,
+          "timeoutSeconds": 1
+         },
+         "name": "shop-api",
+         "ports": [
+          {
+           "containerPort": 8081,
+           "name": "http",
+           "protocol": "TCP"
+          }
+         ],
+         "readinessProbe": {
+          "failureThreshold": 3,
+          "httpGet": {
+           "path": "/healthz",
+           "port": "http",
+           "scheme": "HTTP"
+          },
+          "periodSeconds": 5,
+          "successThreshold": 1,
+          "timeoutSeconds": 1
+         },
+         "resources": {
+          "limits": {
+           "cpu": "250m",
+           "memory": "128Mi"
+          },
+          "requests": {
+           "cpu": "10m",
+           "memory": "24Mi"
+          }
+         },
+         "securityContext": {
+          "allowPrivilegeEscalation": false,
+          "capabilities": {
+           "drop": [
+            "ALL"
+           ]
+          },
+          "readOnlyRootFilesystem": true,
+          "seccompProfile": {
+           "type": "RuntimeDefault"
+          }
+         },
+         "terminationMessagePath": "/dev/termination-log",
+         "terminationMessagePolicy": "File"
+        }
+       ],
+       "dnsPolicy": "ClusterFirst",
+       "restartPolicy": "Always",
+       "schedulerName": "default-scheduler",
+       "securityContext": {
+        "runAsGroup": 65532,
+        "runAsNonRoot": true,
+        "runAsUser": 65532,
+        "seccompProfile": {
+         "type": "RuntimeDefault"
+        }
+       },
+       "terminationGracePeriodSeconds": 30
+      }
+     }
+    },
+    "status": {
+     "availableReplicas": 2,
+     "fullyLabeledReplicas": 2,
+     "observedGeneration": 3,
+     "readyReplicas": 2,
+     "replicas": 2,
+     "terminatingReplicas": 0
+    }
+   },
+   {
+    "apiVersion": "apps/v1",
+    "kind": "ReplicaSet",
+    "metadata": {
+     "annotations": {
+      "argocd.argoproj.io/tracking-id": "shop-api-dev:argoproj.io/Rollout:shop-api-dev/shop-api",
+      "rollout.argoproj.io/desired-replicas": "2",
+      "rollout.argoproj.io/revision": "3"
+     },
+     "creationTimestamp": "2026-12-28T04:19:04Z",
+     "generation": 3,
+     "labels": {
+      "app": "shop-api",
+      "app.kubernetes.io/part-of": "shop",
+      "rollouts-pod-template-hash": "7d59647cd5"
+     },
+     "name": "shop-api-7d59647cd5",
+     "namespace": "shop-api-dev",
+     "ownerReferences": [
+      {
+       "apiVersion": "argoproj.io/v1alpha1",
+       "blockOwnerDeletion": true,
+       "controller": true,
+       "kind": "Rollout",
+       "name": "shop-api",
+       "uid": "d4f63552-6ad1-42c9-b9e7-aa4fd05cacab"
+      }
+     ],
+     "resourceVersion": "146599824",
+     "uid": "3539449d-fc0a-4b83-85cb-8c352afb1a60"
+    },
+    "spec": {
+     "replicas": 0,
+     "selector": {
+      "matchLabels": {
+       "app": "shop-api",
+       "rollouts-pod-template-hash": "7d59647cd5"
+      }
+     },
+     "template": {
+      "metadata": {
+       "labels": {
+        "app": "shop-api",
+        "app.kubernetes.io/part-of": "shop",
+        "rollouts-pod-template-hash": "7d59647cd5"
+       }
+      },
+      "spec": {
+       "automountServiceAccountToken": false,
+       "containers": [
+        {
+         "env": [
+          {
+           "name": "DATABASE_URL",
+           "value": "postgres://shop@shop-postgres:5432/shop?sslmode=disable"
+          },
+          {
+           "name": "SYNTHETIC_RETAIN",
+           "value": "2000"
+          },
+          {
+           "name": "OTEL_EXPORTER_OTLP_ENDPOINT",
+           "value": "http://alloy.alloy.svc.cluster.local:4318"
+          }
+         ],
+         "image": "ghcr.io/joekleinsorge/shop-api@sha256:62475ffc4b5822b6f1fa2ac8aff9dc3a62905d41bf43319a100c0dd4cead2971",
+         "imagePullPolicy": "IfNotPresent",
+         "livenessProbe": {
+          "failureThreshold": 3,
+          "httpGet": {
+           "path": "/healthz",
+           "port": "http",
+           "scheme": "HTTP"
+          },
+          "periodSeconds": 10,
+          "successThreshold": 1,
+          "timeoutSeconds": 1
+         },
+         "name": "shop-api",
+         "ports": [
+          {
+           "containerPort": 8081,
+           "name": "http",
+           "protocol": "TCP"
+          }
+         ],
+         "readinessProbe": {
+          "failureThreshold": 3,
+          "httpGet": {
+           "path": "/healthz",
+           "port": "http",
+           "scheme": "HTTP"
+          },
+          "periodSeconds": 5,
+          "successThreshold": 1,
+          "timeoutSeconds": 1
+         },
+         "resources": {
+          "limits": {
+           "cpu": "250m",
+           "memory": "128Mi"
+          },
+          "requests": {
+           "cpu": "10m",
+           "memory": "24Mi"
+          }
+         },
+         "securityContext": {
+          "allowPrivilegeEscalation": false,
+          "capabilities": {
+           "drop": [
+            "ALL"
+           ]
+          },
+          "readOnlyRootFilesystem": true,
+          "seccompProfile": {
+           "type": "RuntimeDefault"
+          }
+         },
+         "terminationMessagePath": "/dev/termination-log",
+         "terminationMessagePolicy": "File"
+        }
+       ],
+       "dnsPolicy": "ClusterFirst",
+       "restartPolicy": "Always",
+       "schedulerName": "default-scheduler",
+       "securityContext": {
+        "runAsGroup": 65532,
+        "runAsNonRoot": true,
+        "runAsUser": 65532,
+        "seccompProfile": {
+         "type": "RuntimeDefault"
+        }
+       },
+       "terminationGracePeriodSeconds": 30
+      }
+     }
+    },
+    "status": {
+     "observedGeneration": 3,
+     "replicas": 0,
+     "terminatingReplicas": 0
+    }
+   }
+  ]
+ },
+ "stage": {
+  "apiVersion": "kargo.akuity.io/v1alpha1",
+  "kind": "Stage",
+  "metadata": {
+   "annotations": {
+    "argocd.argoproj.io/tracking-id": "shop-api:kargo.akuity.io/Stage:kargo-shop-api/dev",
+    "kargo.akuity.io/argocd-context": "[{\"name\":\"shop-api-dev\",\"namespace\":\"argocd\"}]"
+   },
+   "creationTimestamp": "2026-12-28T03:08:10Z",
+   "finalizers": [
+    "kargo.akuity.io/finalizer"
+   ],
+   "generation": 1,
+   "name": "dev",
+   "namespace": "kargo-shop-api",
+   "resourceVersion": "146610163",
+   "uid": "e37c0fde-6666-426e-9d4a-e371a381527c"
+  },
+  "spec": {
+   "promotionTemplate": {
+    "spec": {
+     "steps": [
+      {
+       "task": {
+        "name": "promote"
+       },
+       "vars": [
+        {
+         "name": "app",
+         "value": "shop-api-dev"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "requestedFreight": [
+    {
+     "origin": {
+      "kind": "Warehouse",
+      "name": "shop-api"
+     },
+     "sources": {
+      "direct": true
+     }
+    }
+   ],
+   "verification": {
+    "analysisTemplates": [
+     {
+      "name": "shop-api-stage-health"
+     }
+    ],
+    "args": [
+     {
+      "name": "namespace",
+      "value": "shop-api-dev"
+     }
+    ]
+   }
+  },
+  "status": {
+   "autoPromotionEnabled": true,
+   "autoPromotionHolds": {
+    "Warehouse/shop-api": {
+     "actor": "kubernetes:system:admin",
+     "createdAt": "2026-12-28T04:21:14Z",
+     "freightName": "878720a8ed8d330220b9f55ae11d011ef7489cb1",
+     "origin": {
+      "kind": "Warehouse",
+      "name": "shop-api"
+     },
+     "promotionName": "dev.01maxe33rngfwvj5tchfs27hz9.878720a"
+    }
+   },
+   "conditions": [
+    {
+     "lastTransitionTime": "2026-12-28T03:08:10Z",
+     "message": "Freight has been verified",
+     "observedGeneration": 1,
+     "reason": "Verified",
+     "status": "True",
+     "type": "Ready"
+    },
+    {
+     "lastTransitionTime": "2026-12-28T03:08:10Z",
+     "message": "Stage is healthy (performed 1 health checks)",
+     "observedGeneration": 1,
+     "reason": "Healthy",
+     "status": "True",
+     "type": "Healthy"
+    },
+    {
+     "lastTransitionTime": "2026-12-28T03:08:10Z",
+     "message": "Freight has been verified",
+     "observedGeneration": 1,
+     "reason": "Verified",
+     "status": "True",
+     "type": "Verified"
+    }
+   ],
+   "effectiveAutoPromotionHolds": {
+    "Warehouse/shop-api": {
+     "actor": "kubernetes:system:admin",
+     "createdAt": "2026-12-28T04:21:14Z",
+     "freightName": "878720a8ed8d330220b9f55ae11d011ef7489cb1",
+     "origin": {
+      "kind": "Warehouse",
+      "name": "shop-api"
+     },
+     "promotionName": "dev.01maxe33rngfwvj5tchfs27hz9.878720a"
+    }
+   },
+   "freightHistory": [
+    {
+     "id": "e2e92de50d89640ad75b85c12f1fecd576c1e236",
+     "items": {
+      "Warehouse/shop-api": {
+       "images": [
+        {
+         "digest": "sha256:93263d8d02362a3255988d9707f945ab18a2dac30e035df1e9746004514c5ab5",
+         "repoURL": "ghcr.io/joekleinsorge/shop-api",
+         "tag": "1.1.1"
+        }
+       ],
+       "name": "878720a8ed8d330220b9f55ae11d011ef7489cb1",
+       "origin": {
+        "kind": "Warehouse",
+        "name": "shop-api"
+       }
+      }
+     },
+     "verificationHistory": [
+      {
+       "analysisRun": {
+        "name": "dev.01maxd0t9shtkh3q5e8mj1e1ek.e2e92de",
+        "namespace": "kargo-shop-api",
+        "phase": "Successful"
+       },
+       "finishTime": "2026-12-28T04:21:23Z",
+       "id": "4ad2e799-bb57-4c9b-8bf5-624daadd9af9",
+       "phase": "Successful",
+       "startTime": "2026-12-28T04:21:23Z"
+      }
+     ]
+    },
+    {
+     "id": "30d1d4a5125b17bc62af210ed26281ea9021389c",
+     "items": {
+      "Warehouse/shop-api": {
+       "images": [
+        {
+         "digest": "sha256:62475ffc4b5822b6f1fa2ac8aff9dc3a62905d41bf43319a100c0dd4cead2971",
+         "repoURL": "ghcr.io/joekleinsorge/shop-api",
+         "tag": "1.2.1"
+        }
+       ],
+       "name": "d91d2f40e6c189bec29fade49d194a743fcdfeda",
+       "origin": {
+        "kind": "Warehouse",
+        "name": "shop-api"
+       }
+      }
+     },
+     "verificationHistory": [
+      {
+       "analysisRun": {
+        "name": "dev.01maxdz5pzxkertvt7q21tctpg.30d1d4a",
+        "namespace": "kargo-shop-api",
+        "phase": "Successful"
+       },
+       "finishTime": "2026-12-28T04:20:35Z",
+       "id": "f67c9e8e-ebc6-4958-9b8e-63629dd3e624",
+       "phase": "Successful",
+       "startTime": "2026-12-28T04:19:05Z"
+      }
+     ]
+    },
+    {
+     "id": "e2e92de50d89640ad75b85c12f1fecd576c1e236",
+     "items": {
+      "Warehouse/shop-api": {
+       "images": [
+        {
+         "digest": "sha256:93263d8d02362a3255988d9707f945ab18a2dac30e035df1e9746004514c5ab5",
+         "repoURL": "ghcr.io/joekleinsorge/shop-api",
+         "tag": "1.1.1"
+        }
+       ],
+       "name": "878720a8ed8d330220b9f55ae11d011ef7489cb1",
+       "origin": {
+        "kind": "Warehouse",
+        "name": "shop-api"
+       }
+      }
+     },
+     "verificationHistory": [
+      {
+       "analysisRun": {
+        "name": "dev.01maxd0t9shtkh3q5e8mj1e1ek.e2e92de",
+        "namespace": "kargo-shop-api",
+        "phase": "Successful"
+       },
+       "finishTime": "2026-12-28T04:04:00Z",
+       "id": "6f7ef213-88ad-47e3-aa61-879b7b16cafc",
+       "phase": "Successful",
+       "startTime": "2026-12-28T04:02:30Z"
+      }
+     ]
+    },
+    {
+     "id": "3206964fa961392c48e732ba726271e8af2d715e",
+     "items": {
+      "Warehouse/shop-api": {
+       "images": [
+        {
+         "digest": "sha256:aad78fbc4659f894a8597e97043e291b111d8e81a02c2aa617b683709f0fb20b",
+         "repoURL": "ghcr.io/joekleinsorge/shop-api",
+         "tag": "1.0.1"
+        }
+       ],
+       "name": "6d22bf2181c9d5b1fbf3a6f2f5761e16149ff8ce",
+       "origin": {
+        "kind": "Warehouse",
+        "name": "shop-api"
+       }
+      }
+     },
+     "verificationHistory": [
+      {
+       "analysisRun": {
+        "name": "dev.01maxc2892vtpj16xjkx807w2d.3206964",
+        "namespace": "kargo-shop-api",
+        "phase": "Successful"
+       },
+       "finishTime": "2026-12-28T03:47:18Z",
+       "id": "4fc1a903-a345-4018-a33f-4bda158931da",
+       "phase": "Successful",
+       "startTime": "2026-12-28T03:45:48Z"
+      }
+     ]
+    }
+   ],
+   "freightSummary": "878720a8ed8d330220b9f55ae11d011ef7489cb1",
+   "health": {
+    "output": [
+     {
+      "applicationStatuses": [
+       {
+        "Name": "shop-api-dev",
+        "Namespace": "argocd",
+        "health": {
+         "status": "Healthy"
+        },
+        "operationState": {
+         "finishedAt": "2026-12-28T04:21:23Z",
+         "message": "successfully synced (all tasks run)",
+         "operation": {
+          "info": [
+           {
+            "name": "Reason",
+            "value": "Promotion triggered a sync of this Application resource."
+           },
+           {
+            "name": "kargo.akuity.io/promotion",
+            "value": "dev.01maxe33rngfwvj5tchfs27hz9.878720a"
+           }
+          ],
+          "initiatedBy": {
+           "username": "system:admin"
+          },
+          "retry": {
+           "backoff": {
+            "duration": "1m",
+            "factor": 2,
+            "maxDuration": "16m"
+           },
+           "limit": 10
+          },
+          "sync": {
+           "syncOptions": [
+            "CreateNamespace=true",
+            "ApplyOutOfSyncOnly=true",
+            "ServerSideApply=true",
+            "RespectIgnoreDifferences=true"
+           ]
+          }
+         },
+         "phase": "Succeeded",
+         "syncResult": {
+          "revision": "53a3aa8569227dff4a119ec2b29d0d042bc5b9aa",
+          "source": {
+           "repoURL": "https://github.com/joekleinsorge/freshlab",
+           "targetRevision": "main"
+          }
+         }
+        },
+        "sync": {
+         "revision": "90da3640173ea167ec7fee4e5b5acafb1e2e8127",
+         "status": "Synced"
+        }
+       }
+      ]
+     }
+    ],
+    "status": "Healthy"
+   },
+   "lastPromotion": {
+    "finishedAt": "2026-12-28T04:21:23Z",
+    "freight": {
+     "images": [
+      {
+       "digest": "sha256:93263d8d02362a3255988d9707f945ab18a2dac30e035df1e9746004514c5ab5",
+       "repoURL": "ghcr.io/joekleinsorge/shop-api",
+       "tag": "1.1.1"
+      }
+     ],
+     "name": "878720a8ed8d330220b9f55ae11d011ef7489cb1",
+     "origin": {
+      "kind": "Warehouse",
+      "name": "shop-api"
+     }
+    },
+    "name": "dev.01maxe33rngfwvj5tchfs27hz9.878720a",
+    "status": {
+     "currentStep": 4,
+     "finishedAt": "2026-12-28T04:21:23Z",
+     "freight": {
+      "images": [
+       {
+        "digest": "sha256:93263d8d02362a3255988d9707f945ab18a2dac30e035df1e9746004514c5ab5",
+        "repoURL": "ghcr.io/joekleinsorge/shop-api",
+        "tag": "1.1.1"
+       }
+      ],
+      "name": "878720a8ed8d330220b9f55ae11d011ef7489cb1",
+      "origin": {
+       "kind": "Warehouse",
+       "name": "shop-api"
+      }
+     },
+     "freightCollection": {
+      "id": "e2e92de50d89640ad75b85c12f1fecd576c1e236",
+      "items": {
+       "Warehouse/shop-api": {
+        "images": [
+         {
+          "digest": "sha256:93263d8d02362a3255988d9707f945ab18a2dac30e035df1e9746004514c5ab5",
+          "repoURL": "ghcr.io/joekleinsorge/shop-api",
+          "tag": "1.1.1"
+         }
+        ],
+        "name": "878720a8ed8d330220b9f55ae11d011ef7489cb1",
+        "origin": {
+         "kind": "Warehouse",
+         "name": "shop-api"
+        }
+       }
+      }
+     },
+     "healthChecks": [
+      {
+       "config": {
+        "apps": [
+         {
+          "desiredRevisions": [
+           ""
+          ],
+          "name": "shop-api-dev",
+          "namespace": "argocd"
+         }
+        ]
+       },
+       "uses": "argocd-update"
+      }
+     ],
+     "phase": "Succeeded",
+     "startedAt": "2026-12-28T04:21:14Z",
+     "state": {
+      "task-1::push": {
+       "branch": "main",
+       "commit": "53a3aa8569227dff4a119ec2b29d0d042bc5b9aa",
+       "commitURL": "https://github.com/joekleinsorge/freshlab/commit/53a3aa8569227dff4a119ec2b29d0d042bc5b9aa"
+      },
+      "task-1::step-1": {
+       "commits": {
+        "./repo": "1463ab4c21a599061e448163ed5fadfc2fc45bc3"
+       }
+      },
+      "task-1::step-2": {
+       "commitMessage": "Updated ./repo/apps/shop-api-dev/kustomization.yaml\n\n- images.0.digest: sha256:93263d8d02362a3255988d9707f945ab18a2dac30e035df1e9746004514c5ab5"
+      },
+      "task-1::step-3": {
+       "commit": "53a3aa8569227dff4a119ec2b29d0d042bc5b9aa"
+      },
+      "task-1::step-5": {
+       "apps": [
+        {
+         "name": "shop-api-dev",
+         "namespace": "argocd"
+        }
+       ]
+      }
+     },
+     "stepExecutionMetadata": [
+      {
+       "alias": "task-1::step-1",
+       "finishedAt": "2026-12-28T04:21:18Z",
+       "startedAt": "2026-12-28T04:21:14Z",
+       "status": "Succeeded"
+      },
+      {
+       "alias": "task-1::step-2",
+       "finishedAt": "2026-12-28T04:21:18Z",
+       "startedAt": "2026-12-28T04:21:18Z",
+       "status": "Succeeded"
+      },
+      {
+       "alias": "task-1::step-3",
+       "finishedAt": "2026-12-28T04:21:19Z",
+       "startedAt": "2026-12-28T04:21:18Z",
+       "status": "Succeeded"
+      },
+      {
+       "alias": "task-1::push",
+       "finishedAt": "2026-12-28T04:21:21Z",
+       "startedAt": "2026-12-28T04:21:19Z",
+       "status": "Succeeded"
+      },
+      {
+       "alias": "task-1::step-5",
+       "finishedAt": "2026-12-28T04:21:23Z",
+       "startedAt": "2026-12-28T04:21:21Z",
+       "status": "Succeeded"
+      }
+     ]
+    }
+   },
+   "observedGeneration": 1
+  }
+ },
+ "freights": {
+  "items": [
+   {
+    "alias": "unhinged-newt",
+    "apiVersion": "kargo.akuity.io/v1alpha1",
+    "discoveredAt": "2026-12-28T03:08:14Z",
+    "images": [
+     {
+      "digest": "sha256:aad78fbc4659f894a8597e97043e291b111d8e81a02c2aa617b683709f0fb20b",
+      "repoURL": "ghcr.io/joekleinsorge/shop-api",
+      "tag": "1.0.1"
+     }
+    ],
+    "kind": "Freight",
+    "metadata": {
+     "creationTimestamp": "2026-12-28T03:08:14Z",
+     "generation": 1,
+     "labels": {
+      "kargo.akuity.io/alias": "unhinged-newt"
+     },
+     "name": "6d22bf2181c9d5b1fbf3a6f2f5761e16149ff8ce",
+     "namespace": "kargo-shop-api",
+     "resourceVersion": "146583785",
+     "uid": "25883acf-5594-4bb8-b34e-ddb2884a2ec5"
+    },
+    "origin": {
+     "kind": "Warehouse",
+     "name": "shop-api"
+    },
+    "status": {
+     "verifiedIn": {
+      "dev": {
+       "longestSoak": "16m42.344532316s",
+       "verifiedAt": "2026-12-28T03:47:18Z"
+      },
+      "prod": {
+       "longestSoak": "14m27.479903687s",
+       "verifiedAt": "2026-12-28T03:54:36Z"
+      }
+     }
+    }
+   },
+   {
+    "alias": "fancy-ladybird",
+    "apiVersion": "kargo.akuity.io/v1alpha1",
+    "discoveredAt": "2026-12-28T04:02:21Z",
+    "images": [
+     {
+      "digest": "sha256:93263d8d02362a3255988d9707f945ab18a2dac30e035df1e9746004514c5ab5",
+      "repoURL": "ghcr.io/joekleinsorge/shop-api",
+      "tag": "1.1.1"
+     }
+    ],
+    "kind": "Freight",
+    "metadata": {
+     "creationTimestamp": "2026-12-28T04:02:21Z",
+     "generation": 1,
+     "labels": {
+      "kargo.akuity.io/alias": "fancy-ladybird"
+     },
+     "name": "878720a8ed8d330220b9f55ae11d011ef7489cb1",
+     "namespace": "kargo-shop-api",
+     "resourceVersion": "146597520",
+     "uid": "264e8948-135f-4737-bb21-561478c6feca"
+    },
+    "origin": {
+     "kind": "Warehouse",
+     "name": "shop-api"
+    },
+    "status": {
+     "currentlyIn": {
+      "dev": {
+       "since": "2026-12-28T04:21:23Z"
+      },
+      "prod": {
+       "since": "2026-12-28T04:07:33Z"
+      }
+     },
+     "verifiedIn": {
+      "dev": {
+       "longestSoak": "16m35.070746711s",
+       "verifiedAt": "2026-12-28T04:04:00Z"
+      },
+      "prod": {
+       "verifiedAt": "2026-12-28T04:13:09Z"
+      }
+     }
+    }
+   }
+  ]
+ },
+ "promotions": {
+  "items": [
+   {
+    "apiVersion": "kargo.akuity.io/v1alpha1",
+    "kind": "Promotion",
+    "metadata": {
+     "name": "dev.01max9xegxkpqk0rhve98gpfh9.6d22bf2",
+     "namespace": "kargo-shop-api",
+     "creationTimestamp": "2026-12-28T03:08:14Z"
+    },
+    "spec": {
+     "stage": "dev",
+     "freight": "6d22bf2181c9d5b1fbf3a6f2f5761e16149ff8ce"
+    },
+    "status": {
+     "finishedAt": "2026-12-28T03:08:18Z",
+     "message": "step \"task-1::step-5\" met error threshold of 1: error running step \"task-1::step-5\": Argo CD Application \"shop-api-dev\" in namespace \"argocd\" is not authorized",
+     "phase": "Errored"
+    }
+   },
+   {
+    "apiVersion": "kargo.akuity.io/v1alpha1",
+    "kind": "Promotion",
+    "metadata": {
+     "name": "dev.01maxc22zxjbrcwykj1tq6dkqq.6d22bf2",
+     "namespace": "kargo-shop-api",
+     "creationTimestamp": "2026-12-28T03:45:43Z"
+    },
+    "spec": {
+     "stage": "dev",
+     "freight": "6d22bf2181c9d5b1fbf3a6f2f5761e16149ff8ce"
+    },
+    "status": {
+     "finishedAt": "2026-12-28T03:45:48Z",
+     "phase": "Succeeded"
+    }
+   },
+   {
+    "apiVersion": "kargo.akuity.io/v1alpha1",
+    "kind": "Promotion",
+    "metadata": {
+     "name": "dev.01maxd0j1rqp5y5fv4ybr5bsch.878720a",
+     "namespace": "kargo-shop-api",
+     "creationTimestamp": "2026-12-28T04:02:21Z"
+    },
+    "spec": {
+     "stage": "dev",
+     "freight": "878720a8ed8d330220b9f55ae11d011ef7489cb1"
+    },
+    "status": {
+     "finishedAt": "2026-12-28T04:02:30Z",
+     "phase": "Succeeded"
+    }
+   },
+   {
+    "apiVersion": "kargo.akuity.io/v1alpha1",
+    "kind": "Promotion",
+    "metadata": {
+     "name": "dev.01maxdyxx59y0k92tvcw3h73xh.d91d2f4",
+     "namespace": "kargo-shop-api",
+     "creationTimestamp": "2026-12-28T04:18:57Z"
+    },
+    "spec": {
+     "stage": "dev",
+     "freight": "d91d2f40e6c189bec29fade49d194a743fcdfeda"
+    },
+    "status": {
+     "finishedAt": "2026-12-28T04:19:04Z",
+     "phase": "Succeeded"
+    }
+   },
+   {
+    "apiVersion": "kargo.akuity.io/v1alpha1",
+    "kind": "Promotion",
+    "metadata": {
+     "name": "dev.01maxe33rngfwvj5tchfs27hz9.878720a",
+     "namespace": "kargo-shop-api",
+     "creationTimestamp": "2026-12-28T04:21:14Z"
+    },
+    "spec": {
+     "stage": "dev",
+     "freight": "878720a8ed8d330220b9f55ae11d011ef7489cb1"
+    },
+    "status": {
+     "finishedAt": "2026-12-28T04:21:23Z",
+     "phase": "Succeeded"
+    }
+   },
+   {
+    "apiVersion": "kargo.akuity.io/v1alpha1",
+    "kind": "Promotion",
+    "metadata": {
+     "name": "prod.01maxcfd864ymymt382vdv1n49.6d22bf2",
+     "namespace": "kargo-shop-api",
+     "creationTimestamp": "2026-12-28T03:52:59Z"
+    },
+    "spec": {
+     "stage": "prod",
+     "freight": "6d22bf2181c9d5b1fbf3a6f2f5761e16149ff8ce"
+    },
+    "status": {
+     "finishedAt": "2026-12-28T03:53:05Z",
+     "phase": "Succeeded"
+    }
+   },
+   {
+    "apiVersion": "kargo.akuity.io/v1alpha1",
+    "kind": "Promotion",
+    "metadata": {
+     "name": "prod.01maxd9trgn290zn9pm8a4gcys.878720a",
+     "namespace": "kargo-shop-api",
+     "creationTimestamp": "2026-12-28T04:07:25Z"
+    },
+    "spec": {
+     "stage": "prod",
+     "freight": "878720a8ed8d330220b9f55ae11d011ef7489cb1"
+    },
+    "status": {
+     "finishedAt": "2026-12-28T04:07:33Z",
+     "phase": "Succeeded"
+    }
+   }
+  ]
+ }
+}
