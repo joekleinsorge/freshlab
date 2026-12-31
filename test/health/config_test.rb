@@ -64,7 +64,9 @@ media_policy = (reliability_policy.fetch("volumes") + reliability_policy.fetch("
 check(media_policy && media_policy.fetch("min_replicas") >= 2,
       "Frigate media claim #{frigate_media_claim_name.inspect} needs a reliability-policy entry with min_replicas >= 2")
 values = YAML.load_file("system/istio-system/values.yaml")
-bootstrap_namespaces = YAML.load_stream(File.read("freshlab-secrets/namespaces.yaml")).compact
+bootstrap_namespaces = YAML.load_file("freshlab-secrets/kustomization.yaml").fetch("resources")
+  .flat_map { |file| YAML.load_stream(File.read(File.join("freshlab-secrets", file))).compact }
+  .select { |d| d["kind"] == "Namespace" }
 gateway = routes.find { |d| d["kind"] == "Gateway" && d.dig("metadata", "name") == "freshlab" }
 check(gateway, "Shared public Gateway is missing")
 check(gateway.dig("metadata", "annotations", "external-dns.kubernetes.io/target") == values["publicGatewayAddress"],
@@ -189,6 +191,20 @@ check(root_applicationset&.dig("spec", "syncPolicy", "preserveResourcesOnDeletio
 namespace_option = root_applicationset.dig("spec", "template", "spec", "syncPolicy", "syncOptions").first
 check(namespace_option.include?('eq .path.basename "remind"') && namespace_option.include?("CreateNamespace=false"),
       "Remind must use its SOPS-owned namespace without requesting forbidden Namespace creation")
+
+# A Namespace two apps declare raises Argo CD's SharedResourceWarning. Moving a
+# live one from the Istio chart to freshlab-secrets still needs one change where
+# both declare it: Argo CD prunes by tracking id, so Istio keeps its declaration
+# until freshlab-secrets' id is on the live Namespace. List such a Namespace in
+# namespaces_in_handoff for that change only.
+namespaces_in_handoff = []
+doubly_declared = routes.select { |d| d["kind"] == "Namespace" }.map { |d| d.dig("metadata", "name") } &
+                  bootstrap_namespaces.map { |d| d.dig("metadata", "name") }
+check((doubly_declared - namespaces_in_handoff).empty?,
+      "Istio and freshlab-secrets both declare Namespaces: #{(doubly_declared - namespaces_in_handoff).sort.join(', ')}; " \
+      "list them under externallyManagedNamespaces once their tracking id names freshlab-secrets")
+stale_handoffs = namespaces_in_handoff - doubly_declared
+check(stale_handoffs.empty?, "Finished handoffs left in namespaces_in_handoff: #{stale_handoffs.sort.join(', ')}")
 
 values.fetch("appRoutes").each do |route|
   next if route["createNamespace"] == false
