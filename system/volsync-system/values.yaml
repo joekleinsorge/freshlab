@@ -340,3 +340,9 @@ backups:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
+      # A mover that waits while Jellyfin is off starts the moment its pod
+      # returns. VolSync then replaces the Job to pin it to that pod's node,
+      # which kills the mover and leaves its Restic lock (2026-12-28). Changing
+      # this value makes VolSync run its stale-lock unlock before the next
+      # backup; Restic counts a lock as stale 30 minutes after its last refresh.
+      unlock: jellyfin-restic-lock-20261228
