@@ -21,7 +21,9 @@ list; both read every page of GitHub's compare, so long ranges are complete.
 When GitHub does not answer, the page says so and links to the
 comparison. The deploy pipeline (Kargo) stays behind the page: it supplies the
 build behind a version and carries out Promote, Roll back and Retry the deploy,
-but none of its words appear.
+but none of its words appear. Each stage also shows how long its stable version
+has been active when a verified handoff is known; after a portal restart it may
+say the active time is unavailable if the required history has expired.
 
 Buttons appear only when they act:
 
@@ -48,15 +50,21 @@ The header's picker lists every app in `config.json` and keeps the choice in
 the URL as `?app=`. While a canary runs, and for 10 minutes after it is
 promoted or stopped, a full-width **Live traffic** band sits under the line:
 
-- a route map from the gateway to the stable and canary versions, with one
-  white dot for every two requests, a red dot and a cross at the end for each
-  failed one, and per side the version, share of requests, set weight, req/s,
-  success and p95;
-- the canary's share of requests over time against the weight the rollout
-  set, with each health check marked; from the promotion (the Rollout's
-  `Completed` condition) the new version holds 100%;
+- a route map from the gateway to the stable and canary Services, with line
+  width showing each Service's measured share and nominally one dot for every
+  two requests. At high rates both routes are sampled down proportionally; a
+  red dot and cross mark a sampled failure. Each side shows the Service, share,
+  set weight, req/s, success and p95. The rollout's versions remain in the stage
+  status; the gateway cannot identify which version answered a request. A
+  dashed track means no measured traffic; a missing gateway reading is named
+  separately;
+- the canary Service's measured share of requests over time against the
+  weight the rollout set, with each health check marked. After promotion, a
+  separately marked 100% segment follows the Rollout's `Completed` condition;
+  it is inferred from rollout completion, not measured Service traffic;
 - the gateway's most recent requests (time, method, path, status, duration,
-  the version that answered).
+  and the stable or canary Service that received them). The access log does
+  not identify the version that answered each request.
 
 An idle environment keeps one line: `All traffic on <version>` and its rate.
 With reduced motion the dots are not drawn and the numbers remain; motion

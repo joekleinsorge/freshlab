@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -73,19 +74,23 @@ type DetailView struct {
 }
 
 type EnvTraffic struct {
-	Env     string      `json:"env"`
-	Total   float64     `json:"total"` // requests per second into this environment
-	Stable  *SideView   `json:"stable,omitempty"`
-	Canary  *SideView   `json:"canary,omitempty"`
-	Detail  *DetailView `json:"detail,omitempty"`
-	Message string      `json:"message,omitempty"` // why there are no numbers
+	Env           string      `json:"env"`
+	Total         float64     `json:"total"` // requests per second into this environment
+	Stable        *SideView   `json:"stable,omitempty"`
+	Canary        *SideView   `json:"canary,omitempty"`
+	Detail        *DetailView `json:"detail,omitempty"`
+	Message       string      `json:"message,omitempty"` // why there are no numbers
+	GatewayStatus string      `json:"gatewayStatus,omitempty"`
+	RouteKey      string      `json:"routeKey,omitempty"`
+	ServiceKey    string      `json:"serviceKey,omitempty"`
 }
 
 type TrafficResponse struct {
-	Enabled bool         `json:"enabled"`
-	Warm    bool         `json:"warm"` // the gateway has been read twice, so rates mean something
-	Envs    []EnvTraffic `json:"envs"`
-	Time    time.Time    `json:"time"`
+	Enabled       bool         `json:"enabled"`
+	Warm          bool         `json:"warm"` // the gateway has been read twice, so rates mean something
+	GatewayStatus string       `json:"gatewayStatus,omitempty"`
+	Envs          []EnvTraffic `json:"envs"`
+	Time          time.Time    `json:"time"`
 }
 
 // rateWindow smooths the 2 s reads over ten seconds, so the numbers move
@@ -121,8 +126,8 @@ func (s *Server) handleTraffic(w http.ResponseWriter, r *http.Request) {
 		detail[name] = true
 	}
 	s.traffic.gateway.Touch()
-	readings, warm := s.traffic.gateway.Window(rateWindow)
-	resp.Warm = warm
+	_, resp.GatewayStatus = s.traffic.gateway.WindowState(rateWindow)
+	resp.Warm = resp.GatewayStatus == "measured"
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
 
@@ -132,7 +137,7 @@ func (s *Server) handleTraffic(w http.ResponseWriter, r *http.Request) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			envs[i] = s.envTraffic(ctx, &app.Environments[i], readings, detail[app.Environments[i].Name])
+			envs[i] = s.envTraffic(ctx, &app.Environments[i], detail[app.Environments[i].Name])
 		}()
 	}
 	wg.Wait()
@@ -140,7 +145,19 @@ func (s *Server) handleTraffic(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func (s *Server) envTraffic(ctx context.Context, env *EnvConfig, readings map[serviceKey]Reading, wantDetail bool) EnvTraffic {
+func trafficRouteKey(ro *Rollout) string {
+	return fmt.Sprintf("%s/%s/%s/%t", ro.Metadata.UID, ro.Status.StableRS, ro.Status.CurrentPodHash, ro.Status.Abort)
+}
+
+func trafficServiceKey(ro *Rollout) string {
+	c := ro.Spec.Strategy.Canary
+	if c == nil || c.StableService == "" || c.CanaryService == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s/%s/%s", ro.Metadata.UID, c.StableService, c.CanaryService)
+}
+
+func (s *Server) envTraffic(ctx context.Context, env *EnvConfig, wantDetail bool) EnvTraffic {
 	out := EnvTraffic{Env: env.Name}
 	var ro Rollout
 	if err := s.kube.Get(ctx, rolloutPath(env.Namespace, env.Rollout), &ro); err != nil {
@@ -154,6 +171,10 @@ func (s *Server) envTraffic(ctx context.Context, env *EnvConfig, readings map[se
 	}
 	stable := serviceKey{env.Namespace, c.StableService}
 	canary := serviceKey{env.Namespace, c.CanaryService}
+	out.RouteKey = trafficRouteKey(&ro)
+	out.ServiceKey = trafficServiceKey(&ro)
+	readings, status := s.traffic.gateway.WindowState(rateWindow)
+	out.GatewayStatus = status
 	out.Total = readings[stable].Rate + readings[canary].Rate
 	out.Stable = side(readings, stable, out.Total)
 	out.Canary = side(readings, canary, out.Total)

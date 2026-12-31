@@ -1,0 +1,327 @@
+{
+  "rollout": {
+    "metadata": {
+      "name": "rollout-demo",
+      "namespace": "rollout-demo-dev",
+      "uid": "50d2a274-83f0-499b-bbae-72cfa9adc645",
+      "annotations": {
+        "argocd.argoproj.io/tracking-id": "rollout-demo-dev:argoproj.io/Rollout:rollout-demo-dev/rollout-demo",
+        "rollout.argoproj.io/revision": "11"
+      }
+    },
+    "spec": {
+      "strategy": {
+        "canary": {
+          "abortScaleDownDelaySeconds": 120,
+          "analysis": {
+            "args": [
+              {
+                "name": "canary-hash",
+                "valueFrom": {
+                  "podTemplateHashValue": "Latest"
+                }
+              },
+              {
+                "name": "namespace",
+                "valueFrom": {
+                  "fieldRef": {
+                    "fieldPath": "metadata.namespace"
+                  }
+                }
+              }
+            ],
+            "startingStep": 1,
+            "templates": [
+              {
+                "templateName": "rollout-demo-canary-health"
+              }
+            ]
+          },
+          "canaryService": "rollout-demo-canary",
+          "stableService": "rollout-demo-stable",
+          "steps": [
+            {
+              "setWeight": 10
+            },
+            {
+              "pause": {
+                "duration": "60s"
+              }
+            },
+            {
+              "setWeight": 25
+            },
+            {
+              "pause": {
+                "duration": "60s"
+              }
+            },
+            {
+              "setWeight": 50
+            },
+            {
+              "pause": {
+                "duration": "60s"
+              }
+            },
+            {
+              "setWeight": 75
+            },
+            {
+              "pause": {
+                "duration": "60s"
+              }
+            },
+            {
+              "setWeight": 100
+            }
+          ],
+          "trafficRouting": {
+            "plugins": {
+              "argoproj-labs/gatewayAPI": {
+                "httpRoute": "rollout-demo",
+                "namespace": "rollout-demo-dev"
+              }
+            }
+          }
+        }
+      }
+    },
+    "status": {
+      "HPAReplicas": 2,
+      "availableReplicas": 2,
+      "blueGreen": {},
+      "canary": {
+        "weights": {
+          "canary": {
+            "podTemplateHash": "58b56f47b5",
+            "serviceName": "rollout-demo-canary",
+            "weight": 0
+          },
+          "stable": {
+            "podTemplateHash": "58b56f47b5",
+            "serviceName": "rollout-demo-stable",
+            "weight": 100
+          },
+          "verified": true
+        }
+      },
+      "conditions": [
+        {
+          "lastTransitionTime": "2026-12-28T01:35:28Z",
+          "lastUpdateTime": "2026-12-28T01:35:28Z",
+          "message": "Rollout has minimum availability",
+          "reason": "AvailableReason",
+          "status": "True",
+          "type": "Available"
+        },
+        {
+          "lastTransitionTime": "2026-12-28T02:09:45Z",
+          "lastUpdateTime": "2026-12-28T02:09:45Z",
+          "message": "Rollout is paused",
+          "reason": "RolloutPaused",
+          "status": "False",
+          "type": "Paused"
+        },
+        {
+          "lastTransitionTime": "2026-12-28T02:09:53Z",
+          "lastUpdateTime": "2026-12-28T02:09:53Z",
+          "message": "RolloutCompleted",
+          "reason": "RolloutCompleted",
+          "status": "True",
+          "type": "Completed"
+        },
+        {
+          "lastTransitionTime": "2026-12-28T02:10:23Z",
+          "lastUpdateTime": "2026-12-28T02:10:23Z",
+          "message": "Rollout is healthy",
+          "reason": "RolloutHealthy",
+          "status": "True",
+          "type": "Healthy"
+        },
+        {
+          "lastTransitionTime": "2026-12-28T02:09:45Z",
+          "lastUpdateTime": "2026-12-28T02:10:23Z",
+          "message": "ReplicaSet \"rollout-demo-58b56f47b5\" has successfully progressed.",
+          "reason": "NewReplicaSetAvailable",
+          "status": "True",
+          "type": "Progressing"
+        }
+      ],
+      "currentPodHash": "58b56f47b5",
+      "currentStepHash": "bbc4b9dd9",
+      "currentStepIndex": 9,
+      "duration": {
+        "completionStatus": "FastPromoted",
+        "finishedAt": "2026-12-28T02:09:53Z",
+        "rolloutStartedAt": "2026-12-28T02:06:36Z"
+      },
+      "observedGeneration": "15",
+      "phase": "Healthy",
+      "readyReplicas": 2,
+      "replicas": 2,
+      "selector": "app=rollout-demo",
+      "stableRS": "58b56f47b5",
+      "updatedReplicas": 2
+    }
+  },
+  "replicaSets": {
+    "items": [
+      {
+        "metadata": {
+          "name": "rollout-demo-558c6cf9cc",
+          "namespace": "rollout-demo-dev",
+          "uid": "7cccdb44-547f-4a73-9f60-e68e1731ff7f",
+          "labels": {
+            "app": "rollout-demo",
+            "rollouts-pod-template-hash": "558c6cf9cc"
+          },
+          "annotations": {
+            "argocd.argoproj.io/tracking-id": "rollout-demo-dev:argoproj.io/Rollout:rollout-demo-dev/rollout-demo",
+            "rollout.argoproj.io/desired-replicas": "2",
+            "rollout.argoproj.io/revision": "7",
+            "scale-down-deadline": "2026-12-27T03:12:32Z"
+          },
+          "ownerReferences": [
+            {
+              "apiVersion": "argoproj.io/v1alpha1",
+              "blockOwnerDeletion": true,
+              "controller": true,
+              "kind": "Rollout",
+              "name": "rollout-demo",
+              "uid": "50d2a274-83f0-499b-bbae-72cfa9adc645"
+            }
+          ],
+          "creationTimestamp": "2026-12-27T03:09:56Z"
+        },
+        "spec": {
+          "template": {
+            "spec": {
+              "containers": [
+                {
+                  "image": "ghcr.io/joekleinsorge/rollout-demo@sha256:12986da1e1ba8f5a8538a0f9c379cf6b70772570f220a38b6358e98daf1afd33"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "metadata": {
+          "name": "rollout-demo-58b56f47b5",
+          "namespace": "rollout-demo-dev",
+          "uid": "a9f451c6-5e20-4656-8d50-4787913b2084",
+          "labels": {
+            "app": "rollout-demo",
+            "rollouts-pod-template-hash": "58b56f47b5"
+          },
+          "annotations": {
+            "argocd.argoproj.io/tracking-id": "rollout-demo-dev:argoproj.io/Rollout:rollout-demo-dev/rollout-demo",
+            "rollout.argoproj.io/desired-replicas": "2",
+            "rollout.argoproj.io/revision": "11",
+            "rollout.argoproj.io/revision-history": "9"
+          },
+          "ownerReferences": [
+            {
+              "apiVersion": "argoproj.io/v1alpha1",
+              "blockOwnerDeletion": true,
+              "controller": true,
+              "kind": "Rollout",
+              "name": "rollout-demo",
+              "uid": "50d2a274-83f0-499b-bbae-72cfa9adc645"
+            }
+          ],
+          "creationTimestamp": "2026-12-27T03:28:47Z"
+        },
+        "spec": {
+          "template": {
+            "spec": {
+              "containers": [
+                {
+                  "image": "ghcr.io/joekleinsorge/rollout-demo@sha256:5db99ee80a22c7bc747a348d06dd8e87da33e78e6edbb43ab33dcc3a8a063d91"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "metadata": {
+          "name": "rollout-demo-66558d5647",
+          "namespace": "rollout-demo-dev",
+          "uid": "859c75cd-0812-4c19-bdea-a620f4639afe",
+          "labels": {
+            "app": "rollout-demo",
+            "rollouts-pod-template-hash": "66558d5647"
+          },
+          "annotations": {
+            "argocd.argoproj.io/tracking-id": "rollout-demo-dev:argoproj.io/Rollout:rollout-demo-dev/rollout-demo",
+            "rollout.argoproj.io/desired-replicas": "2",
+            "rollout.argoproj.io/revision": "6",
+            "scale-down-deadline": "2026-12-27T03:05:21Z"
+          },
+          "ownerReferences": [
+            {
+              "apiVersion": "argoproj.io/v1alpha1",
+              "blockOwnerDeletion": true,
+              "controller": true,
+              "kind": "Rollout",
+              "name": "rollout-demo",
+              "uid": "50d2a274-83f0-499b-bbae-72cfa9adc645"
+            }
+          ],
+          "creationTimestamp": "2026-12-27T03:02:34Z"
+        },
+        "spec": {
+          "template": {
+            "spec": {
+              "containers": [
+                {
+                  "image": "ghcr.io/joekleinsorge/rollout-demo@sha256:12986da1e1ba8f5a8538a0f9c379cf6b70772570f220a38b6358e98daf1afd33"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "metadata": {
+          "name": "rollout-demo-894454fd5",
+          "namespace": "rollout-demo-dev",
+          "uid": "19c4d80d-7604-4755-9a91-9f40032dafe9",
+          "labels": {
+            "app": "rollout-demo",
+            "rollouts-pod-template-hash": "894454fd5"
+          },
+          "annotations": {
+            "argocd.argoproj.io/tracking-id": "rollout-demo-dev:argoproj.io/Rollout:rollout-demo-dev/rollout-demo",
+            "rollout.argoproj.io/desired-replicas": "2",
+            "rollout.argoproj.io/revision": "10"
+          },
+          "ownerReferences": [
+            {
+              "apiVersion": "argoproj.io/v1alpha1",
+              "blockOwnerDeletion": true,
+              "controller": true,
+              "kind": "Rollout",
+              "name": "rollout-demo",
+              "uid": "50d2a274-83f0-499b-bbae-72cfa9adc645"
+            }
+          ],
+          "creationTimestamp": "2026-12-27T03:34:58Z"
+        },
+        "spec": {
+          "template": {
+            "spec": {
+              "containers": [
+                {
+                  "image": "ghcr.io/joekleinsorge/rollout-demo@sha256:12986da1e1ba8f5a8538a0f9c379cf6b70772570f220a38b6358e98daf1afd33"
+                }
+              ]
+            }
+          }
+        }
+      }
+    ]
+  }
+}

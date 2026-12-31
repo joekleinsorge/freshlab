@@ -6,7 +6,7 @@
   const state = {
     json: '', data: null, openKeys: new Set(), busy: false, toastTimer: null,
     app: new URLSearchParams(location.search).get('app') || '',
-    traffic: null, bands: new Map(),
+    traffic: null, trafficSeq: 0, trafficApplied: 0, bands: new Map(),
   };
   const page = document.getElementById('page');
 
@@ -43,6 +43,13 @@
     if (s < 3600) return Math.floor(s / 60) + ' min ago';
     if (s < 86400) return Math.floor(s / 3600) + ' h ago';
     return Math.floor(s / 86400) + ' d ago';
+  }
+  function activeTime(t) {
+    const elapsed = Math.max(0, Math.floor((Date.now() - new Date(t).getTime()) / 1000));
+    if (elapsed < 60) return `${elapsed} s`;
+    if (elapsed < 3600) return `${Math.floor(elapsed / 60)} min`;
+    if (elapsed < 86400) return `${Math.floor(elapsed / 3600)} h`;
+    return `${Math.floor(elapsed / 86400)} d`;
   }
   function countdown(t) {
     const s = Math.round((new Date(t) - Date.now()) / 1000);
@@ -88,7 +95,7 @@
     const fn = a.version
       ? () => post(base + '/deploy', { version: a.version })
       : () => post(`${base}/rollout/${a.id}`);
-    const btn = h('button', { type: 'button', class: a.danger ? 'danger' : '' }, a.label);
+    const btn = h('button', { type: 'button', class: a.id === 'rollback' ? 'rollback' : a.danger ? 'danger' : '' }, a.label);
     btn.addEventListener('click', () => run(btn, fn, a.confirm));
     return btn;
   }
@@ -183,11 +190,17 @@
   // The idle line's rate comes from the gateway, which the page asks every
   // 2 s; until it answers the line shows the version alone.
   function envTraffic(name) {
-    return state.traffic && state.traffic.envs.find((e) => e.env === name);
+    if (!state.traffic) return null;
+    const env = state.traffic.envs.find((e) => e.env === name);
+    const gateway = state.traffic.gatewayStatus || (state.traffic.warm ? 'measured' : 'warming');
+    return env && { ...env, gatewayStatus: env.gatewayStatus || gateway };
+  }
+  function unavailableTraffic(traffic) {
+    return { ...traffic, warm: false, gatewayStatus: 'unavailable', envs: traffic.envs.map((env) => ({ ...env, gatewayStatus: 'unavailable' })) };
   }
   function rateSuffix(name) {
     const t = envTraffic(name);
-    return t && t.stable && state.traffic.warm ? ` · ${(Math.round(t.total * 10) / 10).toFixed(1)} req/s` : '';
+    return t && t.stable && t.gatewayStatus === 'measured' ? ` · ${(Math.round(t.total * 10) / 10).toFixed(1)} req/s` : '';
   }
 
   function envColumn(app, env) {
@@ -201,6 +214,13 @@
       null,
       h('div', { class: 'version' }, shown, env.canary && !env.canary.failed && h('span', { class: 'tag' }, 'canary')),
       h('p', { class: 'status' }, h('span', { class: 'state ' + env.status }, env.statusText), ' · ' + pods));
+    const validSince = env.activeSince && Number.isFinite(new Date(env.activeSince).getTime());
+    const prefix = env.canary ? `${env.version} active for ` : 'Active for ';
+    col.append(validSince
+      ? folded(`${env.name}:active-time`, h('span', {}, prefix,
+        h('span', { 'data-active-since': env.activeSince }, activeTime(env.activeSince))),
+        h('span', {}, `Started ${new Date(env.activeSince).toLocaleString()}`))
+      : h('p', { class: 'active-time' }, 'Active time unavailable'));
     col.append(...errorPanels(app, env));
     if (env.canary) col.append(canaryPanel(app, env));
     else {
@@ -246,6 +266,13 @@
 
   function linkColumn(app, link, from, to) {
     const col = h('div', { class: 'link' }, h('div', { class: 'label' }, 'What changed'), null);
+    if (link.promote) {
+      const btn = h('button', { type: 'button', class: 'promote' }, link.promote.label);
+      btn.addEventListener('click', () => run(btn,
+        () => post(`/api/apps/${encodeURIComponent(app.name)}/envs/${encodeURIComponent(to.name)}/deploy`, { version: link.promote.version }),
+        `Promote ${link.promote.version} to ${to.name}?`));
+      col.append(h('div', { class: 'buttons' }, btn));
+    }
     const c = link.changes;
     if (link.same) {
       col.append(h('div', { class: 'version nothing' }, 'Nothing'), h('p', { class: 'sub' }, link.note));
@@ -271,20 +298,6 @@
 
   function railCell(env) {
     return h('div', { class: 'rail-cell' }, h('i', { class: 'node ' + env.status }));
-  }
-
-  function railLink(app, link, to) {
-    const cell = h('div', { class: 'rail-cell' });
-    if (link.promote) {
-      const btn = h('button', { type: 'button', class: 'pill' }, link.promote.label);
-      btn.addEventListener('click', () => run(btn,
-        () => post(`/api/apps/${encodeURIComponent(app.name)}/envs/${encodeURIComponent(to.name)}/deploy`, { version: link.promote.version }),
-        `Promote ${link.promote.version} to ${to.name}?`));
-      cell.append(btn);
-    } else {
-      cell.append(h('span', { class: 'pill' }, link.hint ? 'Not ready to promote' : 'Nothing to promote'));
-    }
-    return cell;
   }
 
   function picker() {
@@ -339,7 +352,7 @@
     rail.style.gridTemplateColumns = grid.style.gridTemplateColumns;
     app.envs.forEach((env, i) => {
       rail.append(railCell(env));
-      if (i < n - 1) rail.append(railLink(app, app.links[i], app.envs[i + 1]));
+      if (i < n - 1) rail.append(h('div', { class: 'rail-cell' }));
     });
     railRow.append(rail);
 
@@ -390,19 +403,23 @@
 
   function tick() {
     document.querySelectorAll('[data-until]').forEach((el) => { el.textContent = countdown(el.dataset.until); });
+    document.querySelectorAll('[data-active-since]').forEach((el) => { el.textContent = activeTime(el.dataset.activeSince); });
   }
 
   // Which environments show a band decides what the traffic read asks for.
   async function refreshTraffic() {
     if (document.hidden || !state.data) return;
     const app = state.data.apps[0];
+    const key = state.json;
+    const seq = ++state.trafficSeq;
+    const current = () => seq > state.trafficApplied && key === state.json && !document.hidden && state.app === app.name && state.data && state.data.apps[0].name === app.name;
     const detail = app.envs.filter((e) => e.band).map((e) => e.name).join(',');
     try {
       const resp = await fetch(`/api/apps/${encodeURIComponent(app.name)}/traffic?detail=${encodeURIComponent(detail)}`, { cache: 'no-store' });
-      if (!resp.ok) return;
+      if (!resp.ok) throw new Error(resp.statusText);
       const traffic = await resp.json();
-      // The reader may have switched apps while this answer was on its way.
-      if (!state.data || state.data.apps[0].name !== app.name) return;
+      if (!current()) return;
+      state.trafficApplied = seq;
       const wasEnabled = state.traffic && state.traffic.enabled;
       state.traffic = traffic;
       if (!wasEnabled && state.traffic.enabled && detail) { state.json = ''; return refresh(); }
@@ -412,11 +429,29 @@
         if (b) b.update(env, envTraffic(env.name));
       }
     } catch (err) {
-      // The numbers are a bonus; the page keeps working without them.
+      if (!current() || !state.traffic) return;
+      state.trafficApplied = seq;
+      state.traffic = unavailableTraffic(state.traffic);
+      document.querySelectorAll('[data-rate]').forEach((n) => { n.textContent = ''; });
+      for (const env of app.envs) {
+        const b = state.bands.get(`${app.name}/${env.name}`);
+        if (b) b.update(env, envTraffic(env.name));
+      }
     }
   }
 
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); refreshTraffic(); } });
+  document.addEventListener('visibilitychange', () => {
+    state.trafficApplied = ++state.trafficSeq;
+    if (!document.hidden) {
+      if (state.traffic) state.traffic = unavailableTraffic(state.traffic);
+      if (state.data) for (const env of state.data.apps[0].envs) {
+        const b = state.bands.get(`${state.data.apps[0].name}/${env.name}`);
+        if (b) b.update(env, envTraffic(env.name));
+      }
+      refresh();
+      refreshTraffic();
+    }
+  });
   window.addEventListener('popstate', () => {
     state.app = new URLSearchParams(location.search).get('app') || '';
     state.json = '';

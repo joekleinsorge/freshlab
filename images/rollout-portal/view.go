@@ -97,29 +97,32 @@ type ErrorView struct {
 // BandView says the Live traffic band is showing for an environment: while a
 // canary runs and for ten minutes after it ends.
 type BandView struct {
-	Stable  string     `json:"stable"`  // the version that took the rest of the traffic
-	Canary  string     `json:"canary"`  // the version the canary carried
-	Outcome string     `json:"outcome"` // running, stopped or finished
-	EndedAt *time.Time `json:"endedAt,omitempty"`
+	Stable     string     `json:"stable"`  // the version that took the rest of the traffic
+	Canary     string     `json:"canary"`  // the version the canary carried
+	Outcome    string     `json:"outcome"` // running, stopped or finished
+	EndedAt    *time.Time `json:"endedAt,omitempty"`
+	RouteKey   string     `json:"routeKey"`
+	ServiceKey string     `json:"serviceKey"`
 }
 
 type EnvView struct {
-	Name       string           `json:"name"`
-	URL        string           `json:"url,omitempty"`
-	ArgoCDURL  string           `json:"argocdURL,omitempty"`
-	Version    string           `json:"version"`
-	Status     string           `json:"status"` // healthy, canary, paused, failed, degraded, starting, unknown
-	StatusText string           `json:"statusText"`
-	Pods       PodsView         `json:"pods"`
-	SettledAt  *time.Time       `json:"settledAt,omitempty"`
-	Canary     *CanaryView      `json:"canary,omitempty"`
-	Traffic    []TrafficSegment `json:"traffic,omitempty"`
-	Band       *BandView        `json:"band,omitempty"`
-	Checks     *ChecksView      `json:"checks,omitempty"`
-	NextCanary *PlanView        `json:"nextCanary,omitempty"`
-	Actions    []ActionView     `json:"actions"`
-	Errors     []ErrorView      `json:"errors"`
-	Activity   []EventView      `json:"activity"`
+	Name        string           `json:"name"`
+	URL         string           `json:"url,omitempty"`
+	ArgoCDURL   string           `json:"argocdURL,omitempty"`
+	Version     string           `json:"version"`
+	Status      string           `json:"status"` // healthy, canary, paused, failed, degraded, starting, unknown
+	StatusText  string           `json:"statusText"`
+	Pods        PodsView         `json:"pods"`
+	SettledAt   *time.Time       `json:"settledAt,omitempty"`
+	ActiveSince *time.Time       `json:"activeSince,omitempty"`
+	Canary      *CanaryView      `json:"canary,omitempty"`
+	Traffic     []TrafficSegment `json:"traffic,omitempty"`
+	Band        *BandView        `json:"band,omitempty"`
+	Checks      *ChecksView      `json:"checks,omitempty"`
+	NextCanary  *PlanView        `json:"nextCanary,omitempty"`
+	Actions     []ActionView     `json:"actions"`
+	Errors      []ErrorView      `json:"errors"`
+	Activity    []EventView      `json:"activity"`
 }
 
 type CommitView struct {
@@ -600,7 +603,7 @@ func buildEnvView(in envInput) EnvView {
 // bandView decides whether the Live traffic band shows. A canary that is
 // still running always shows; an ended one shows for bandLinger.
 func bandView(stable, canary string, running bool, ro *Rollout, now time.Time) *BandView {
-	b := &BandView{Stable: stable, Canary: canary, Outcome: "running", EndedAt: rolloutEnded(ro)}
+	b := &BandView{Stable: stable, Canary: canary, Outcome: "running", EndedAt: rolloutEnded(ro), RouteKey: trafficRouteKey(ro), ServiceKey: trafficServiceKey(ro)}
 	switch {
 	case running && !ro.Status.Abort:
 		b.EndedAt = nil
@@ -792,9 +795,10 @@ func imageDigest(image string) string {
 
 // podSet is one of a Rollout's ReplicaSets.
 type podSet struct {
-	Hash     string
-	Image    string
-	Revision int
+	Hash      string
+	Image     string
+	Revision  int
+	CreatedAt time.Time
 }
 
 // replicaSetsOf returns the Rollout's own ReplicaSets, newest revision first.
@@ -812,7 +816,7 @@ func replicaSetsOf(rollout string, sets []ReplicaSet) []podSet {
 			continue
 		}
 		rev, _ := strconv.Atoi(rs.Metadata.Annotations["rollout.argoproj.io/revision"])
-		out = append(out, podSet{Hash: hash, Image: rs.Spec.Template.Spec.Containers[0].Image, Revision: rev})
+		out = append(out, podSet{Hash: hash, Image: rs.Spec.Template.Spec.Containers[0].Image, Revision: rev, CreatedAt: rs.Metadata.CreationTimestamp})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Revision > out[j].Revision })
 	return out

@@ -394,6 +394,7 @@ func (s *Server) envView(app *AppConfig, d *envData, freight []Freight, freightE
 		}
 	}
 	ev := buildEnvView(in)
+	ev.ActiveSince = s.steps.ActiveSince(d.cfg.Namespace, d.cfg.Rollout, d.ro, d.events, d.sets)
 	switch {
 	case freightErr != nil:
 		ev.Errors = append(ev.Errors, ErrorView{Headline: "Deploys are unavailable right now.", Detail: freightErr.Error()})

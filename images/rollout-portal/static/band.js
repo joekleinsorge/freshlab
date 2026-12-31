@@ -1,8 +1,4 @@
 'use strict';
-// The Live traffic band: a route map from the gateway to the stable and
-// canary versions with one dot per request, a chart of the canary's share of
-// requests over time, and the gateway's most recent requests.
-//
 // The product's settings: stable is green and the canary purple (the line's
 // own colours), motion is calm (one dot for every two requests), and the set
 // weight, the history chart and the recent requests all show.
@@ -62,85 +58,88 @@
     const mapLayer = el('g');
     const map = el('svg', { class: 'route-map', viewBox: '0 0 750 236', width: '100%', role: 'img' }, mapLayer, dotsLayer);
     const head = html('div', { class: 'band-head' });
+    const stopReason = html('p', { class: 'band-stop-reason', hidden: true });
     const chartBox = html('section', { class: 'section chart-box' });
     const recentBox = html('section', { class: 'section' });
-    const root = html('section', { class: 'band', 'aria-label': `Live traffic to ${appName} in ${envName}` }, head, map, chartBox, recentBox);
+    const root = html('section', { class: 'band', 'aria-label': `Live traffic to ${appName} in ${envName}` }, head, stopReason, map, chartBox, recentBox);
     const self = { root, env: null, traffic: null, dots: [], acc: { stable: 0, canary: 0 }, rates: { stable: 0, canary: 0 }, failure: { stable: 0, canary: 0 } };
 
-    function terminal(role, side, v, info) {
+    function terminal(role, side, info) {
       const [x, y] = END[role];
       const g = el('g');
       const canary = role === 'canary';
-      g.append(el('circle', { cx: x, cy: y, r: 12, fill: canary && !info.stopped ? CANARY : '#fff', stroke: canary && info.stopped ? RED : INK, 'stroke-width': 5 }));
-      g.append(el('text', { x: x + 26, y: y - 14, 'font-size': 24, 'font-weight': 700, fill: INK, 'letter-spacing': -0.5 }, v,
-        el('tspan', { class: 'm', 'font-size': 12, 'font-weight': 600, fill: canary ? CANARY : MUTED, dx: 10 }, role)));
-      if (canary && info.stopped) {
-        g.append(el('text', { x: x + 26, y: y + 9, 'font-size': 13.5, fill: INK },
-          el('tspan', { fill: RED, 'font-weight': 600 }, 'Stopped'), info.why && el('tspan', { fill: MUTED }, ' · ' + info.why)));
-        g.append(el('text', { x: x + 26, y: y + 29, 'font-size': 12.5, class: 'm', fill: MUTED }, `all traffic back on ${info.stableVersion}`));
-        return g;
-      }
+      g.append(el('circle', { cx: x, cy: y, r: 12, fill: canary ? CANARY : '#fff', stroke: INK, 'stroke-width': 5 }));
+      g.append(el('text', { x: x + 26, y: y - 14, 'font-size': 20, 'font-weight': 700, fill: INK, 'letter-spacing': -0.5 }, canary ? 'Canary service' : 'Stable service'));
       const line2 = el('text', { x: x + 26, y: y + 9, 'font-size': 13.5, fill: INK },
-        el('tspan', { 'font-weight': 600, 'font-size': 16 }, `${pct(side.share)} of requests`),
+        el('tspan', { 'font-weight': 600, 'font-size': 16 }, info.measured ? `${pct(side.share)} of requests` : info.label),
         info.set != null && SETTINGS.setWeight ? el('tspan', { fill: MUTED }, ` · set ${info.set}%`) : null);
       const ok = side.success == null ? 'no requests' : pct(side.success) + ' ok';
       const p95 = side.p95Ms == null ? 'p95 –' : `p95 ${side.p95Ms < 10 ? side.p95Ms.toFixed(1) : Math.round(side.p95Ms)} ms`;
-      g.append(line2, el('text', { x: x + 26, y: y + 29, 'font-size': 12.5, class: 'm', fill: MUTED }, `${rateText(side.rate)} · ${ok} · ${p95}`));
+      g.append(line2, el('text', { x: x + 26, y: y + 29, 'font-size': 12.5, class: 'm', fill: MUTED }, info.measured ? `${rateText(side.rate)} · ${ok} · ${p95}` : p95));
       return g;
     }
 
+    function matchingTraffic() {
+      const key = self.env.band.serviceKey;
+      return key && self.traffic && self.traffic.serviceKey === key ? self.traffic : null;
+    }
+
     function drawMap() {
-      const { env, traffic } = self;
+      const { env } = self;
+      const traffic = matchingTraffic();
       const b = env.band;
-      const t = traffic && traffic.stable ? traffic : null;
+      const t = traffic && traffic.stable && traffic.gatewayStatus === 'measured' ? traffic : null;
       const stopped = b.outcome === 'stopped';
       const finished = b.outcome === 'finished';
       const empty = { rate: 0, share: 0, success: null, p95Ms: null };
-      const sSide = (t && t.stable) || empty;
-      const cSide = (t && t.canary) || empty;
-      const lane = (path, colour, extra) => el('polyline', Object.assign({ points: points(path), fill: 'none', stroke: colour, 'stroke-width': 10, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, extra));
+      const sSide = (traffic && traffic.stable) || empty;
+      const cSide = (traffic && traffic.canary) || empty;
+      const measured = !!t && t.total > 0;
+      const fraction = (side) => Math.max(0, Math.min(1, Number.isFinite(side.share) ? side.share : 0));
+      const lane = (path, colour, side) => {
+        const f = measured ? fraction(side) : 0;
+        return el('polyline', { points: points(path), fill: 'none', stroke: f > 0 ? colour : LINE,
+          'stroke-width': f > 0 ? 6 + 12 * f : 2, 'stroke-dasharray': f > 0 ? null : '5 6',
+          'vector-effect': 'non-scaling-stroke', 'stroke-linejoin': 'round', 'stroke-linecap': 'round' });
+      };
+      const label = t ? 'No requests' : traffic && traffic.gatewayStatus === 'unavailable' ? 'Gateway unavailable' : 'Waiting for gateway';
       const g = el('g');
-      g.append(lane(LANES.stable, GREEN));
-      if (finished) g.append(el('polyline', { points: points(LANES.canary), fill: 'none', stroke: LINE, 'stroke-width': 2, 'stroke-dasharray': '5 6' }));
-      else g.append(lane(LANES.canary, CANARY, stopped ? { 'stroke-opacity': 0.28 } : {}));
+      g.append(lane(LANES.stable, GREEN, sSide));
+      g.append(lane(LANES.canary, CANARY, cSide));
       g.append(el('text', { x: GW[0], y: GW[1] - 34, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 600, fill: INK }, 'Gateway'));
       g.append(el('circle', { cx: GW[0], cy: GW[1], r: 15, fill: '#fff', stroke: INK, 'stroke-width': 5 }));
-      g.append(el('text', { x: GW[0], y: GW[1] + 44, 'text-anchor': 'middle', 'font-size': 16, 'font-weight': 700, fill: INK }, rateText(t ? t.total : 0)));
+      g.append(el('text', { x: GW[0], y: GW[1] + 44, 'text-anchor': 'middle', 'font-size': 16, 'font-weight': 700, fill: INK }, t ? rateText(t.total) : '–'));
       g.append(el('text', { x: GW[0], y: GW[1] + 62, 'text-anchor': 'middle', 'font-size': 11, class: 'm', fill: FAINT }, 'coming in'));
 
       const stableSet = stopped || finished ? null : 100 - env.canary.weight;
-      g.append(terminal('stable', sSide, b.stable, { set: finished ? null : stableSet }));
-      if (finished) {
-        g.append(el('circle', { cx: 472, cy: 180, r: 7, fill: '#fff', stroke: LINE, 'stroke-width': 2 }));
-        g.append(el('text', { x: 498, y: 185, 'font-size': 13.5, fill: MUTED }, 'No canary running'));
-      } else {
-        const failing = env.checks && env.checks.rows.find((r) => r.state === 'fail');
-        g.append(terminal('canary', cSide, b.canary, {
-          set: stopped ? null : env.canary.weight, stopped, stableVersion: b.stable,
-          why: failing ? `${failing.label} ${failing.reading}${failing.need ? ', needs ' + failing.need.replace('at least ', '') : ''}` : '',
-        }));
-      }
+      g.append(terminal('stable', sSide, { set: stableSet, measured, label }));
+      g.append(terminal('canary', cSide, { set: stopped || finished ? null : env.canary.weight, measured, label }));
       mapLayer.replaceChildren(g);
-      const total = t ? t.total : 0;
-      map.setAttribute('aria-label', `Route map: the gateway takes ${rateText(total)}; ${pct(sSide.share)} go to ${b.stable}, stable, and ${pct(cSide.share)} to ${b.canary}, canary.`);
-      self.rates = { stable: sSide.rate, canary: finished ? 0 : cSide.rate };
+      map.setAttribute('aria-label', measured
+        ? `Route map: the gateway takes ${rateText(t.total)}; ${pct(fraction(sSide))} go to the stable service and ${pct(fraction(cSide))} to the canary service.`
+        : `Route map: ${label}.`);
+      self.rates = { stable: measured && fraction(sSide) > 0 ? sSide.rate : 0, canary: measured && fraction(cSide) > 0 ? cSide.rate : 0 };
       self.failure = { stable: sSide.success == null ? 0 : 1 - sSide.success, canary: cSide.success == null ? 0 : 1 - cSide.success };
     }
 
     function drawHead() {
       const b = self.env.band;
-      const meta = b.outcome === 'finished' ? `All traffic on ${b.canary} · rollout finished`
-        : b.outcome === 'stopped' ? `Canary of ${b.canary} stopped · all traffic back on ${b.stable}`
+      const meta = b.outcome === 'finished' ? `Rollout finished · version ${b.canary}`
+        : b.outcome === 'stopped' ? `Canary of ${b.canary} stopped`
           : !self.env.canary.weight ? `Canary of ${b.canary} · starting` : `Canary of ${b.canary} · ${self.env.canary.weight}% set`;
       head.replaceChildren(html('span', { class: 'label' }, self.env.name), html('h3', {}, 'Live traffic ', html('span', { class: 'band-app' }, 'to ' + appName)),
         html('span', { class: 'when' }, meta));
+      const failing = b.outcome === 'stopped' && self.env.checks && self.env.checks.rows.find((r) => r.state === 'fail');
+      stopReason.hidden = !failing;
+      stopReason.replaceChildren(...(failing ? [`${failing.label}: ${failing.reading}${failing.need ? ' · needs ' + failing.need : ''}`] : []));
     }
 
     function drawChart() {
       chartBox.hidden = !SETTINGS.history;
       if (!SETTINGS.history) return;
-      const d = self.traffic && self.traffic.detail;
+      const traffic = matchingTraffic();
       const b = self.env.band;
+      const d = traffic && traffic.routeKey === b.routeKey && traffic.detail;
       const colour = CANARY;
       const W = { x0: 50, x1: 735, y0: 22, y1: 122, check: 146 };
       const from = d ? d.from : 0;
@@ -157,11 +156,18 @@
         for (let t = Math.ceil(from / tickEvery) * tickEvery; t <= to; t += tickEvery) {
           g.append(el('text', { x: X(t), y: W.check + 20, 'text-anchor': 'middle', 'font-size': 11, class: 'm', fill: FAINT }, minuteFmt.format(new Date(t))));
         }
-        const pts = d.history.map((p) => [X(p.t), Y(p.share)]);
-        if (pts.length > 1) {
-          const line = pts.map((q) => q.map((n) => n.toFixed(1)).join(',')).join(' ');
-          g.append(el('polygon', { points: `${line} ${pts[pts.length - 1][0].toFixed(1)},${Y(0)} ${pts[0][0].toFixed(1)},${Y(0)}`, fill: colour, 'fill-opacity': 0.14 }));
+        const promotedAt = b.outcome === 'finished' && b.endedAt ? new Date(b.endedAt).getTime() : null;
+        const measured = d.history.filter((p) => promotedAt === null || p.t < promotedAt).map((p) => [X(p.t), Y(p.share)]);
+        if (measured.length > 1) {
+          const line = measured.map((q) => q.map((n) => n.toFixed(1)).join(',')).join(' ');
+          g.append(el('polygon', { points: `${line} ${measured[measured.length - 1][0].toFixed(1)},${Y(0)} ${measured[0][0].toFixed(1)},${Y(0)}`, fill: colour, 'fill-opacity': 0.14 }));
           g.append(el('polyline', { points: line, fill: 'none', stroke: colour, 'stroke-width': 2, 'stroke-linejoin': 'round' }));
+        }
+        const inferred = promotedAt === null ? [] : d.history.filter((p) => p.t >= promotedAt);
+        if (inferred.length) {
+          const start = X(Math.max(from, promotedAt));
+          const end = X(inferred[inferred.length - 1].t);
+          g.append(el('line', { x1: start, x2: end, y1: Y(1), y2: Y(1), stroke: colour, 'stroke-width': 5, 'stroke-dasharray': '3 4', 'vector-effect': 'non-scaling-stroke' }));
         }
         if (SETTINGS.setWeight && d.set.length) {
           const path = [];
@@ -190,32 +196,39 @@
         }
       }
       const chart = el('svg', { class: 'chart', viewBox: '0 0 750 176', width: '100%', role: 'img',
-        'aria-label': `Share of requests to ${b.canary} over time, measured at the gateway${SETTINGS.setWeight ? ' against the weight the rollout set' : ''}.` }, g);
+        'aria-label': `Canary service share over time: solid purple is measured at the gateway${b.outcome === 'finished' ? '; dashed purple is 100% inferred from rollout completion, not measured service traffic' : ''}${SETTINGS.setWeight ? '; dashed black is the set weight' : ''}.` }, g);
       const keys = html('span', { class: 'keys' },
-        html('span', { class: 'key' }, html('i', { class: 'swatch' }), 'measured'),
+        html('span', { class: 'key' }, html('i', { class: 'swatch' }), 'service measured'),
+        b.outcome === 'finished' ? html('span', { class: 'key' }, html('i', { class: 'inferred' }), 'promotion inferred') : null,
         SETTINGS.setWeight ? html('span', { class: 'key' }, html('i', { class: 'dash' }), 'set') : null);
-      chartBox.replaceChildren(html('div', { class: 'section-head' }, html('h4', {}, `Share of requests to ${b.canary}`), keys), chart,
+      chartBox.replaceChildren(html('div', { class: 'section-head' }, html('h4', {}, 'Canary service share'), keys), chart,
         ...(d ? d.errors.filter((e) => e.startsWith('History')).map((e) => html('p', { class: 'sub' }, e)) : []));
     }
 
     function drawRecent() {
       recentBox.hidden = !SETTINGS.recentRequests;
       if (!SETTINGS.recentRequests) return;
-      const d = self.traffic && self.traffic.detail;
-      const b = self.env.band;
+      const traffic = matchingTraffic();
+      const d = traffic && traffic.detail;
       const rows = d ? d.recent : [];
       const list = html('ul', { class: 'requests' }, rows.map((r) => html('li', {},
         html('span', { class: 't' }, clockFmt.format(new Date(r.time))),
         html('span', {}, `${r.method} ${r.path}`),
         html('span', { class: 'code' + (r.status >= 500 || r.status === 0 ? ' bad' : '') }, String(r.status)),
         html('span', { class: 'ms' }, r.durationMs + ' ms'),
-        html('span', { class: 'v' }, html('i', { class: r.role }), r.role === 'canary' ? b.canary : b.stable))));
+        html('span', { class: 'v' }, html('i', { class: r.role }), r.role))));
       const none = !rows.length ? html('p', { class: 'sub' }, d ? 'No requests in the last few minutes.' : 'Waiting for the gateway…') : null;
       recentBox.replaceChildren(html('div', { class: 'section-head' }, html('h4', {}, 'Recent requests'), html('span', { class: 'meta' }, 'from the gateway’s access log')),
         list, ...(none ? [none] : []), ...(d ? d.errors.filter((e) => e.startsWith('Recent')).map((e) => html('p', { class: 'sub' }, e)) : []));
     }
 
     self.update = (env, traffic) => {
+      const previous = self.env && self.env.band;
+      if (previous && previous.serviceKey !== env.band.serviceKey) {
+        dotsLayer.replaceChildren();
+        self.dots = [];
+        self.acc = { stable: 0, canary: 0 };
+      }
       self.env = env;
       if (traffic !== undefined) self.traffic = traffic;
       drawHead();
@@ -230,14 +243,15 @@
         if (self.dots.length) { dotsLayer.replaceChildren(); self.dots = []; }
         return;
       }
+      const totalRate = (self.rates.stable + self.rates.canary) * SETTINGS.dotsPerRequest;
+      const scale = totalRate > MAX_DOTS_PER_SECOND ? MAX_DOTS_PER_SECOND / totalRate : 1;
       for (const role of ['stable', 'canary']) {
-        const rate = Math.min(self.rates[role] * SETTINGS.dotsPerRequest, MAX_DOTS_PER_SECOND);
+        const rate = self.rates[role] * SETTINGS.dotsPerRequest * scale;
         self.acc[role] += dt * rate;
         while (self.acc[role] >= 1) {
           self.acc[role] -= 1;
           const failed = Math.random() < self.failure[role];
-          const c = el('circle', { r: failed ? 3.6 : 2.8, fill: failed ? RED : '#fff' });
-          if (failed) { c.setAttribute('stroke', '#fff'); c.setAttribute('stroke-width', 1.2); }
+          const c = el('circle', { r: 2.8, fill: failed ? RED : '#fff', stroke: failed ? '#fff' : INK, 'stroke-width': failed ? 1.2 : 0.7 });
           dotsLayer.append(c);
           self.dots.push({ el: c, role, age: -Math.random() * dt, life: TRAVEL_S * (0.92 + Math.random() * 0.16), failed });
         }

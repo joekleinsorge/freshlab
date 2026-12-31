@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -39,10 +40,15 @@ const maxReadGap = 10 * time.Second
 const stepRetention = time.Hour
 
 type stepTrack struct {
-	last    stepState
-	lastAt  time.Time
-	watched []watchSpan
-	events  []Event // what it saw, written as the controller writes it
+	uid                string
+	stable             string
+	activeSince        *time.Time
+	changedStable      bool
+	stableChangedAfter time.Time
+	last               stepState
+	lastAt             time.Time
+	watched            []watchSpan
+	events             []Event // what it saw, written as the controller writes it
 }
 
 type watchSpan struct{ from, to time.Time }
@@ -106,6 +112,24 @@ func (l *StepLog) Observe(ns, name string, ro *Rollout, at time.Time) {
 		t = &stepTrack{}
 		l.tracks[key] = t
 	}
+	if t.uid != ro.Metadata.UID {
+		*t = stepTrack{uid: ro.Metadata.UID}
+	}
+	if t.stable != ro.Status.StableRS {
+		t.changedStable = t.stable != ""
+		t.stableChangedAfter = t.lastAt.Truncate(time.Second)
+		t.stable, t.activeSince = ro.Status.StableRS, nil
+	}
+	if t.activeSince == nil && t.changedStable && t.stable != "" && !ro.Status.Abort && !inProgress(ro) && ro.Status.CurrentPodHash == t.stable {
+		for _, c := range ro.Status.Conditions {
+			if c.Type == "Completed" && c.Status == "True" && !c.LastTransitionTime.IsZero() && !c.LastTransitionTime.Before(t.stableChangedAfter) && !c.LastTransitionTime.After(at) {
+				stamp := c.LastTransitionTime
+				t.activeSince = &stamp
+				t.changedStable = false
+				break
+			}
+		}
+	}
 	cur := readStepState(ro)
 	if len(t.watched) > 0 && at.Sub(t.lastAt) <= maxReadGap {
 		t.watched[len(t.watched)-1].to = at
@@ -124,6 +148,105 @@ func (l *StepLog) Observe(ns, name string, ro *Rollout, at time.Time) {
 	for len(t.events) > 0 && t.events[0].when().Before(cutoff) {
 		t.events = t.events[1:]
 	}
+}
+
+// SwitchService events may be deduplicated, so repeated or ambiguous events cannot date an activation.
+func (l *StepLog) ActiveSince(ns, name string, ro *Rollout, events []Event, sets []podSet) *time.Time {
+	if l == nil || ro.Metadata.UID == "" || ro.Status.StableRS == "" {
+		return nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	t := l.tracks[ns+"/"+name]
+	if t == nil || t.uid != ro.Metadata.UID || t.stable != ro.Status.StableRS {
+		return nil
+	}
+	// A recorded switch can contradict an older completion, even when the revision matches.
+	var hasStableSwitch bool
+	if c := ro.Spec.Strategy.Canary; c != nil && c.StableService != "" {
+		prefix := "Switched selector for service '" + c.StableService + "' from '"
+		for _, e := range events {
+			if e.Reason == "SwitchService" && e.InvolvedObject.UID == ro.Metadata.UID && strings.HasPrefix(e.Message, prefix) {
+				hasStableSwitch = true
+				break
+			}
+		}
+	}
+	if t.activeSince == nil && !hasStableSwitch && !inProgress(ro) && !ro.Status.Abort && ro.Status.CurrentPodHash == t.stable {
+		d := ro.Status.Duration
+		revision, _ := strconv.Atoi(ro.Metadata.Annotations["rollout.argoproj.io/revision"])
+		// A newly created ReplicaSet could not have been the stable revision before this rollout.
+		if d != nil && d.RolloutStartedAt != nil && d.FinishedAt != nil && (d.CompletionStatus == "Promoted" || d.CompletionStatus == "FastPromoted") {
+			for _, set := range sets {
+				if revision <= 0 || set.Hash != t.stable || set.Revision != revision || set.CreatedAt.IsZero() || !set.CreatedAt.After(*d.RolloutStartedAt) || set.CreatedAt.After(*d.FinishedAt) {
+					continue
+				}
+				for _, c := range ro.Status.Conditions {
+					if c.Type == "Completed" && c.Status == "True" && c.LastTransitionTime.Equal(*d.FinishedAt) && !c.LastTransitionTime.Before(t.stableChangedAfter) && !c.LastTransitionTime.After(t.lastAt) {
+						stamp := c.LastTransitionTime
+						t.activeSince = &stamp
+					}
+				}
+			}
+		}
+	}
+	if t.activeSince == nil && ro.Spec.Strategy.Canary != nil {
+		service := ro.Spec.Strategy.Canary.StableService
+		if service == "" {
+			return nil
+		}
+		suffix := " to '" + ro.Status.StableRS + "'"
+		prefix := "Switched selector for service '" + service + "' from '"
+		newest := newestServiceSwitch(events, ro.Metadata.UID, prefix, t.stableChangedAfter, t.lastAt)
+		var found *time.Time
+		if newest != nil && strings.HasSuffix(newest.Message, suffix) && newest.Count == 1 && newest.FirstTimestamp != nil && newest.FirstTimestamp.Equal(*newest.LastTimestamp) {
+			stamp := *newest.FirstTimestamp
+			found = &stamp
+		}
+		if found != nil && !inProgress(ro) {
+			// A completed condition can also change after an abort without a stable handoff.
+			for _, c := range ro.Status.Conditions {
+				if c.Type == "Completed" && c.Status == "True" && !c.LastTransitionTime.IsZero() {
+					delta := found.Sub(c.LastTransitionTime)
+					if delta >= 0 && delta <= 5*time.Second {
+						stamp := c.LastTransitionTime
+						t.activeSince = &stamp
+					}
+				}
+			}
+		} else {
+			t.activeSince = found
+		}
+	}
+	if t.activeSince == nil {
+		return nil
+	}
+	stamp := *t.activeSince
+	return &stamp
+}
+
+// newestServiceSwitch considers every destination before deciding whether it matches the current stable hash.
+func newestServiceSwitch(events []Event, uid, prefix string, after, at time.Time) *Event {
+	var newest *Event
+	for i := range events {
+		e := &events[i]
+		if e.Reason != "SwitchService" || e.InvolvedObject.UID != uid || !strings.HasPrefix(e.Message, prefix) {
+			continue
+		}
+		if e.LastTimestamp == nil || e.LastTimestamp.IsZero() || e.LastTimestamp.After(at) {
+			return nil
+		}
+		if !after.IsZero() && !e.LastTimestamp.After(after) {
+			continue
+		}
+		if newest != nil && e.LastTimestamp.Equal(*newest.LastTimestamp) {
+			return nil
+		}
+		if newest == nil || e.LastTimestamp.After(*newest.LastTimestamp) {
+			newest = e
+		}
+	}
+	return newest
 }
 
 // stepEvents writes the events the controller would have sent between two

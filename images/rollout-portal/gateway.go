@@ -33,6 +33,7 @@ type Gateway struct {
 	prev    map[string]map[seriesKey]float64 // pod -> last counter per series
 	samples []gatewaySample
 	touched time.Time
+	failed  bool
 }
 
 // Keeping ten minutes of two-second samples is a few hundred small maps.
@@ -93,6 +94,11 @@ func (g *Gateway) Sample(ctx context.Context) {
 	var pods PodList
 	path := "/api/v1/namespaces/" + g.namespace + "/pods?labelSelector=" + url.QueryEscape(g.selector)
 	if err := g.kube.Get(ctx, path, &pods); err != nil {
+		g.mu.Lock()
+		g.samples = nil
+		g.prev = map[string]map[seriesKey]float64{}
+		g.failed = true
+		g.mu.Unlock()
 		return
 	}
 	now := g.now()
@@ -118,8 +124,20 @@ func (g *Gateway) Sample(ctx context.Context) {
 
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if n := len(g.samples); n > 0 && now.Sub(g.samples[n-1].At) > 3*g.every {
+		g.samples = nil
+		g.prev = map[string]map[seriesKey]float64{}
+	}
 	counts := map[serviceKey]serviceCount{}
 	seen := map[string]bool{}
+	for i, p := range pods.Items {
+		if p.Status.Phase == "Running" && p.Status.PodIP != "" && results[i] == nil {
+			g.samples = nil
+			g.prev = map[string]map[seriesKey]float64{}
+			g.failed = true
+			return
+		}
+	}
 	for _, r := range results {
 		if r == nil {
 			continue
@@ -157,8 +175,10 @@ func (g *Gateway) Sample(ctx context.Context) {
 	if len(seen) == 0 {
 		// No pod answered: leave a gap rather than a sample of zeros.
 		g.samples = g.samples[:0]
+		g.failed = true
 		return
 	}
+	g.failed = false
 	g.samples = append(g.samples, gatewaySample{At: now, Elapsed: elapsed, Counts: counts})
 	if len(g.samples) > maxGatewaySamples {
 		g.samples = g.samples[len(g.samples)-maxGatewaySamples:]
@@ -266,13 +286,24 @@ type Reading struct {
 // Window sums the samples taken in the last d. Warm is false until at least
 // two samples exist, because the first read only sets the baseline.
 func (g *Gateway) Window(d time.Duration) (map[serviceKey]Reading, bool) {
+	readings, status := g.WindowState(d)
+	return readings, status == "measured"
+}
+
+func (g *Gateway) WindowState(d time.Duration) (map[serviceKey]Reading, string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.failed || len(g.samples) > 0 && g.now().Sub(g.samples[len(g.samples)-1].At) > 3*g.every {
+		return nil, "unavailable"
+	}
+	if len(g.samples) == 0 {
+		return nil, "warming"
+	}
 	cutoff := g.now().Add(-d)
 	var span time.Duration
 	sums := map[serviceKey]serviceCount{}
 	for _, s := range g.samples {
-		if s.At.Before(cutoff) || s.Elapsed == 0 {
+		if s.At.Before(cutoff) || s.Elapsed <= 0 {
 			continue
 		}
 		span += s.Elapsed
@@ -284,11 +315,11 @@ func (g *Gateway) Window(d time.Duration) (map[serviceKey]Reading, bool) {
 		}
 	}
 	if span == 0 {
-		return nil, false
+		return nil, "warming"
 	}
 	out := make(map[serviceKey]Reading, len(sums))
 	for k, c := range sums {
 		out[k] = Reading{Rate: c.Total / span.Seconds(), Failed: c.Failed / span.Seconds()}
 	}
-	return out, true
+	return out, "measured"
 }
