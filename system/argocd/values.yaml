@@ -516,12 +516,17 @@ argocd-apps:
               kind: ReplicationSource
               jsonPointers:
                 - /spec/trigger/manual
-            # Ignore tracking annotations only. Namespace security and mesh
-            # labels are desired configuration and must be reconciled.
+            # Namespace security and mesh labels are desired configuration and
+            # must be reconciled; annotations are controller metadata.
+            # freshlab-secrets still compares the tracking id, so it takes
+            # over every Namespace it declares. Argo CD prunes by that id:
+            # with it, another app can stop declaring one of those Namespaces
+            # without deleting it. Other apps keep ignoring the id, so two
+            # declarations never re-apply it back and forth.
             - group: ''
               kind: Namespace
               jqPathExpressions:
-                - '.metadata.annotations'
+                - '{{ if eq .path.basename "freshlab-secrets" }}.metadata.annotations | select(. != null) | .[keys[] | select(. != "argocd.argoproj.io/tracking-id")]{{ else }}.metadata.annotations{{ end }}'
             - group: apps
               kind: Deployment
               jqPathExpressions:

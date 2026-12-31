@@ -6,6 +6,15 @@ All Kubernetes Secret manifests live in `freshlab-secrets` as SOPS-encrypted
 files. Argo CD renders that directory through KSOPS and reconciles it before
 the rest of the platform and application layers.
 
+`freshlab-secrets` also declares the Namespaces its Secrets go into. It is the
+only app that compares a Namespace's Argo CD tracking id, so it takes over each
+Namespace it declares. Argo CD prunes by that id. When the Istio chart also
+declares one of these Namespaces, list it under `externallyManagedNamespaces`
+in `system/istio-system/values.yaml`; Istio still renders its HTTPRoute. First
+check that the live Namespace's `argocd.argoproj.io/tracking-id` annotation
+names `freshlab-secrets`. While it names `istio-system`, dropping Istio's
+declaration prunes the Namespace and everything in it.
+
 The local, gitignored `key.txt` is the bootstrap identity. `system/bootstrap.yml`
 copies it to the `argocd/sops-age` Secret before Argo CD starts; do not commit
 that file. If Argo CD is unavailable, use `freshlab-secrets/apply-all-k8s-secrets.sh`

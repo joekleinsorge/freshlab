@@ -227,7 +227,30 @@ appsets.each do |appset|
           "Argo must reconcile namespace security and mesh labels")
   end
 end
-executor = argo.find { |d| d["kind"] == "Role" && d["metadata"]["name"] == "freshlab-workflow-executor" }
+# Argo CD prunes a Namespace by its tracking id. freshlab-secrets must compare
+# that id so it takes over the Namespaces it declares; another app can then
+# drop a duplicate declaration without deleting the Namespace.
+namespace_ignore = root_applicationset.dig("spec", "template", "spec", "ignoreDifferences").find { |r| r["kind"] == "Namespace" }
+namespace_filters = namespace_ignore&.dig("jqPathExpressions", 0).to_s
+  .match(/\A\{\{ if eq \.path\.basename "freshlab-secrets" \}\}(.+)\{\{ else \}\}(.+)\{\{ end \}\}\z/)
+check(namespace_filters, "The Namespace ignore rule must give freshlab-secrets its own annotation filter")
+istio_tracked_namespace = {
+  "apiVersion" => "v1", "kind" => "Namespace",
+  "metadata" => {"name" => "authelia", "annotations" => {
+    "argocd.argoproj.io/tracking-id" => "istio-system:/Namespace:istio-system/authelia",
+    "kubectl.kubernetes.io/last-applied-configuration" => '{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"authelia"}}'
+  }}
+}
+compared_annotations = lambda do |path|
+  output, status = Open3.capture2("jq", "-c", "del(#{path}) | .metadata.annotations", stdin_data: JSON.generate(istio_tracked_namespace))
+  check(status.success?, "jq cannot apply the Namespace ignore path #{path}")
+  JSON.parse(output)
+end
+check(compared_annotations.call(namespace_filters[1]) == {"argocd.argoproj.io/tracking-id" => "istio-system:/Namespace:istio-system/authelia"},
+      "freshlab-secrets must compare the Namespace tracking id and ignore other annotations")
+check(compared_annotations.call(namespace_filters[2]).nil?,
+      "Other apps must ignore every Namespace annotation, including the tracking id")
+executor =argo.find { |d| d["kind"] == "Role" && d["metadata"]["name"] == "freshlab-workflow-executor" }
 check(executor && executor["rules"] == [{"apiGroups"=>["argoproj.io"], "resources"=>["workflowtaskresults"], "verbs"=>["create", "patch"]}],
       "Workflow executor must have only namespace-scoped result permissions")
 config = argo.find { |d| d["kind"] == "ConfigMap" && d["metadata"]["name"].end_with?("workflow-controller-configmap") }
