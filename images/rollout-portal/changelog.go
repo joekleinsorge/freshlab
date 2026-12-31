@@ -25,6 +25,11 @@ type ReleaseView struct {
 	Additions    int    `json:"additions"`
 	Deletions    int    `json:"deletions"`
 	DiffURL      string `json:"diffURL,omitempty"`
+	// CountedSince is set when the counts also cover earlier releases that
+	// have none of their own: the version they are counted from.
+	CountedSince string `json:"countedSince,omitempty"`
+	// CountedIn names the later release whose counts include this one.
+	CountedIn string `json:"countedIn,omitempty"`
 }
 
 var (
@@ -57,6 +62,18 @@ func parseChangelog(section string) (ReleaseView, bool) {
 		}
 	}
 	return rel, seen && rel.Version != ""
+}
+
+// parseRelease reads the changelog label of the image tagged version. Labels
+// written before the release script added the "## <version>" heading, such as
+// the demo shop's 1.0.0, 1.1.0 and 1.2.0 images, hold only the groups; they
+// are read as that version's, with no date.
+func parseRelease(section, version string) (ReleaseView, bool) {
+	if rel, ok := parseChangelog(section); ok {
+		return rel, true
+	}
+	rel, ok := parseChangelog("## " + version + "\n" + section)
+	return rel, ok && len(rel.Groups) > 0
 }
 
 // semverLess orders MAJOR.MINOR.PATCH strings; ok is false when either is not one.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -185,5 +186,185 @@ func TestReleaseTotalsComeFromTheImageWhenGitHubCannotSeeTheRepo(t *testing.T) {
 	}
 	if _, ok := parseDiffStat("7,312"); ok {
 		t.Error("a label with two numbers parsed")
+	}
+}
+
+// shopWebLabels are the labels published on ghcr.io/joekleinsorge/shop-web.
+// The .0 images were released before the release script wrote a version
+// heading, and only the .1 images carry a diffstat label.
+var shopWebLabels = map[string]map[string]string{
+	"1.0.0": {"org.opencontainers.image.version": "1.0.0", "org.opencontainers.image.revision": "rev100",
+		"dev.kleinsorge.shop-web.note": "First release: browse, cart and checkout",
+		"dev.kleinsorge.changelog":     "### New\n- Server-rendered storefront with cart and checkout"},
+	"1.1.0": {"org.opencontainers.image.version": "1.1.0", "org.opencontainers.image.revision": "rev110",
+		"dev.kleinsorge.shop-web.note": "New product page",
+		"dev.kleinsorge.changelog":     "### Maintenance\n- Update Go module dependencies\n\n### New\n- New product page with large image, perks and quantity form"},
+	"1.2.0": {"org.opencontainers.image.version": "1.2.0", "org.opencontainers.image.revision": "rev120",
+		"dev.kleinsorge.shop-web.note": "Known bad: 600 ms pages from 70 s",
+		"dev.kleinsorge.changelog":     "### New\n- Suggest related products on the product page"},
+	"1.0.1": {"org.opencontainers.image.version": "1.0.1", "org.opencontainers.image.revision": "rev101",
+		"dev.kleinsorge.shop-web.note": "Dial the API gateway directly and forward synthetic traffic",
+		"dev.kleinsorge.changelog":     "## 1.0.1 - 2026-12-27\n\n### Fixed\n- Allow direct gateway dialing and mark synthetic traffic\n- Keep patch release banners readable",
+		"dev.kleinsorge.diffstat":      "5,106,9"},
+	"1.1.1": {"org.opencontainers.image.version": "1.1.1", "org.opencontainers.image.revision": "rev111",
+		"dev.kleinsorge.shop-web.note": "Dial the API gateway directly and forward synthetic traffic",
+		"dev.kleinsorge.changelog":     "## 1.1.1 - 2026-12-27\n\n### Fixed\n- Allow direct gateway dialing and mark synthetic traffic\n- Keep patch release banners readable",
+		"dev.kleinsorge.diffstat":      "5,106,9"},
+	"1.2.1": {"org.opencontainers.image.version": "1.2.1", "org.opencontainers.image.revision": "rev121",
+		"dev.kleinsorge.shop-web.note": "Dial the API gateway directly while preserving the demo latency fault",
+		"dev.kleinsorge.changelog":     "## 1.2.1 - 2026-12-27\n\n### Fixed\n- Allow direct gateway dialing and mark synthetic traffic\n- Keep patch release banners readable",
+		"dev.kleinsorge.diffstat":      "5,106,9"},
+}
+
+// taggedRegistry serves repo's tags in the order ghcr.io lists them, each
+// tag's labels from labels.
+func taggedRegistry(t *testing.T, repo string, tags []string, labels map[string]map[string]string) *Registry {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/token":
+			_, _ = w.Write([]byte(`{"token":"t","expires_in":300}`))
+		case r.URL.Path == "/v2/"+repo+"/tags/list":
+			_ = json.NewEncoder(w).Encode(map[string][]string{"tags": tags})
+		case strings.HasPrefix(r.URL.Path, "/v2/"+repo+"/manifests/"):
+			fmt.Fprintf(w, `{"config":{"digest":"sha256:cfg-%s"}}`, strings.TrimPrefix(r.URL.Path, "/v2/"+repo+"/manifests/"))
+		case strings.HasPrefix(r.URL.Path, "/v2/"+repo+"/blobs/sha256:cfg-"):
+			l, ok := labels[strings.TrimPrefix(r.URL.Path, "/v2/"+repo+"/blobs/sha256:cfg-")]
+			if !ok {
+				w.WriteHeader(404)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"config": map[string]any{"Labels": l}})
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return NewRegistry(srv.URL)
+}
+
+// privateGitHub answers every call the way api.github.com answers an
+// anonymous client for a private repository.
+func privateGitHub(t *testing.T) *GitHub {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(404)
+		_, _ = w.Write([]byte(`{"message":"Not Found"}`))
+	}))
+	t.Cleanup(srv.Close)
+	return NewGitHub(srv.URL, "https://github.com")
+}
+
+func TestParseReleaseReadsALabelWithoutItsHeadingAsTheTagsRelease(t *testing.T) {
+	rel, ok := parseRelease(shopWebLabels["1.1.0"]["dev.kleinsorge.changelog"], "1.1.0")
+	if !ok || rel.Version != "1.1.0" || rel.Date != "" || len(rel.Groups) != 2 ||
+		rel.Groups[0].Name != "Maintenance" || rel.Groups[1].Name != "New" ||
+		rel.Groups[1].Entries[0] != "New product page with large image, perks and quantity form" {
+		t.Fatalf("release = %+v ok=%v", rel, ok)
+	}
+	if rel, ok := parseRelease(rolloutDemoSection, "9.9.9"); !ok || rel.Version != "1.1.0" || rel.Date != "2026-12-23" {
+		t.Errorf("a section with its heading keeps the heading's version and date: %+v", rel)
+	}
+	if _, ok := parseRelease("not a changelog", "1.1.0"); ok {
+		t.Error("text with no groups parsed as a release")
+	}
+}
+
+// Intent: during a demo shop canary from 1.0.1 to 1.1.1 or from 1.1.1 to
+// 1.2.1, What changed lists the releases with file and line counts instead of
+// Unknown. The repository is private, so GitHub answers 404, and the .0
+// release between carries neither a version heading nor a diffstat label.
+func TestShopCanaryListsEachReleaseAndCountsTheUnlabelledOneInTheNext(t *testing.T) {
+	tags := []string{"1.0.0", "1.1.0", "1.2.0", "1.0.1", "1.1.1", "1.2.1"}
+	s := &Server{gh: privateGitHub(t), reg: taggedRegistry(t, "joekleinsorge/shop-web", tags, shopWebLabels)}
+	app := &AppConfig{Repo: "joekleinsorge/demo-shop", SourcePath: "internal/web", Image: "ghcr.io/joekleinsorge/shop-web"}
+	for _, tc := range []struct{ base, head, between, note string }{
+		{"1.0.1", "1.1.1", "1.1.0", "New product page"},
+		{"1.1.1", "1.2.1", "1.2.0", "Known bad: 600 ms pages from 70 s"},
+	} {
+		base, err := s.reg.Info(context.Background(), "joekleinsorge/shop-web", tc.base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		head, err := s.reg.Info(context.Background(), "joekleinsorge/shop-web", tc.head)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cv := s.changes(context.Background(), app, base, head)
+		if cv.Error != nil || len(cv.Releases) != 2 {
+			t.Fatalf("%s to %s: changes = %+v", tc.base, tc.head, cv)
+		}
+		newer, older := cv.Releases[0], cv.Releases[1]
+		if newer.Version != tc.head || newer.Date != "2026-12-27" || !newer.Totals ||
+			newer.FilesChanged != 5 || newer.Additions != 106 || newer.Deletions != 9 ||
+			newer.CountedSince != tc.base || newer.CountedIn != "" ||
+			newer.DiffURL != "https://github.com/joekleinsorge/demo-shop/compare/"+base.Revision+"..."+head.Revision {
+			t.Errorf("%s to %s: newer release = %+v", tc.base, tc.head, newer)
+		}
+		if older.Version != tc.between || older.Note != tc.note || len(older.Groups) == 0 || older.Totals ||
+			older.CountedIn != tc.head || older.CountedSince != "" ||
+			older.DiffURL != "https://github.com/joekleinsorge/demo-shop/compare/"+base.Revision+"...rev"+strings.ReplaceAll(tc.between, ".", "") {
+			t.Errorf("%s to %s: release between = %+v", tc.base, tc.head, older)
+		}
+	}
+}
+
+// A release with no counts is credited to the next one only when that one
+// has counts; when the newest has none either, every release says so.
+func TestReleasesWithoutAnyCountsAreNotCreditedToEachOther(t *testing.T) {
+	labels := map[string]map[string]string{}
+	for v, l := range shopWebLabels {
+		labels[v] = map[string]string{}
+		for k, val := range l {
+			if k != "dev.kleinsorge.diffstat" {
+				labels[v][k] = val
+			}
+		}
+	}
+	tags := []string{"1.0.0", "1.1.0", "1.0.1", "1.1.1"}
+	s := &Server{gh: privateGitHub(t), reg: taggedRegistry(t, "joekleinsorge/shop-web", tags, labels)}
+	app := &AppConfig{Repo: "joekleinsorge/demo-shop", SourcePath: "internal/web", Image: "ghcr.io/joekleinsorge/shop-web"}
+	head, err := s.reg.Info(context.Background(), "joekleinsorge/shop-web", "1.1.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rels := s.releases(context.Background(), app, ImageInfo{Version: "1.0.1", Revision: "rev101"}, head)
+	if len(rels) != 2 {
+		t.Fatalf("releases = %+v", rels)
+	}
+	for _, r := range rels {
+		if r.Totals || r.CountedIn != "" || r.CountedSince != "" {
+			t.Errorf("release %s = %+v, want no counts and no credit", r.Version, r)
+		}
+	}
+}
+
+// A public repository's releases are each counted by GitHub, so a release
+// without a heading or a diffstat label still gets counts of its own.
+func TestPublicReleaseWithoutItsHeadingIsCountedOnItsOwn(t *testing.T) {
+	labels := map[string]map[string]string{
+		"1.0.0": {"org.opencontainers.image.version": "1.0.0", "org.opencontainers.image.revision": "prodrev"},
+		"1.0.5": {"org.opencontainers.image.version": "1.0.5", "org.opencontainers.image.revision": "midrev",
+			"dev.kleinsorge.changelog": "### Fixed\n- Retry on 429"},
+		"1.1.0": {"org.opencontainers.image.version": "1.1.0", "org.opencontainers.image.revision": "devrev",
+			"dev.kleinsorge.changelog": rolloutDemoSection},
+	}
+	s := &Server{gh: fakeRange(t), reg: taggedRegistry(t, "o/rollout-demo", []string{"1.0.0", "1.0.5", "1.1.0"}, labels)}
+	app := &AppConfig{Repo: "o/r", SourcePath: "images/app", Image: "ghcr.io/o/rollout-demo"}
+	head, err := s.reg.Info(context.Background(), "o/rollout-demo", "1.1.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rels := s.releases(context.Background(), app, ImageInfo{Version: "1.0.0", Revision: "prodrev"}, head)
+	if len(rels) != 2 || rels[1].Version != "1.0.5" || rels[1].Groups[0].Name != "Fixed" {
+		t.Fatalf("releases = %+v", rels)
+	}
+	for _, r := range rels {
+		if !r.Totals || r.FilesChanged != 1 || r.CountedIn != "" || r.CountedSince != "" {
+			t.Errorf("release %s = %+v, want its own counts", r.Version, r)
+		}
+	}
+	if rels[0].DiffURL != "https://github.com/o/r/compare/midrev...devrev" {
+		t.Errorf("1.1.0 diff = %s, want it from 1.0.5", rels[0].DiffURL)
 	}
 }

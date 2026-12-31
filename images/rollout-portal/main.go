@@ -488,6 +488,13 @@ func (s *Server) changes(ctx context.Context, app *AppConfig, base, head ImageIn
 // first, from the changelog labels on their images. It returns nil, so the
 // caller falls back to commits, unless head and each release between carry a
 // changelog: a gap would hide changes.
+//
+// A release with no counts of its own (no diffstat label, and GitHub cannot
+// compare a private repository) is still listed, and the next release that
+// has counts covers it: that release's diff and GitHub count start from the
+// last counted release, and its diffstat label must count from there too.
+// Falling back to commits instead would show Unknown for a private
+// repository, whose commits GitHub does not list to the portal.
 func (s *Server) releases(ctx context.Context, app *AppConfig, base, head ImageInfo) []ReleaseView {
 	if head.Changelog == "" || s.reg == nil || app.Image == "" {
 		return nil
@@ -515,7 +522,8 @@ func (s *Server) releases(ctx context.Context, app *AppConfig, base, head ImageI
 		return 1
 	})
 	var out []ReleaseView
-	prevRev := base.Revision
+	prevRev, prevVersion := base.Revision, base.Version
+	uncounted := 0 // how many releases at the end of out wait for counts
 	for _, v := range versions {
 		info := head
 		if v != head.Version {
@@ -523,7 +531,7 @@ func (s *Server) releases(ctx context.Context, app *AppConfig, base, head ImageI
 				return nil
 			}
 		}
-		rel, ok := parseChangelog(info.Changelog)
+		rel, ok := parseRelease(info.Changelog, v)
 		if !ok || info.Revision == "" {
 			return nil
 		}
@@ -535,10 +543,20 @@ func (s *Server) releases(ctx context.Context, app *AppConfig, base, head ImageI
 			d, err = s.gh.Diff(ctx, app.Repo, app.SourcePath, prevRev, info.Revision)
 			ok = err == nil
 		}
-		if ok {
-			rel.Totals, rel.FilesChanged, rel.Additions, rel.Deletions = true, d.Files, d.Additions, d.Deletions
+		if !ok {
+			out = append(out, rel)
+			uncounted++
+			continue
 		}
-		prevRev = info.Revision
+		rel.Totals, rel.FilesChanged, rel.Additions, rel.Deletions = true, d.Files, d.Additions, d.Deletions
+		if uncounted > 0 {
+			rel.CountedSince = prevVersion
+			for i := len(out) - uncounted; i < len(out); i++ {
+				out[i].CountedIn = v
+			}
+		}
+		uncounted = 0
+		prevRev, prevVersion = info.Revision, v
 		out = append(out, rel)
 	}
 	slices.Reverse(out)

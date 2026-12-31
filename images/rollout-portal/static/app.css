@@ -152,6 +152,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px soli
 .release ul { margin: 4px 0 0; padding-left: 18px; font-size: 13px; }
 .release li { padding: 1px 0; overflow-wrap: anywhere; }
 .release .files { margin: 8px 0 0; font: 400 12px var(--mono); color: var(--muted); }
+.release .files a { white-space: nowrap; }
 .more { margin: 10px 0 0; font-size: 13px; }
 
 .activity { margin: 0; padding: 0; list-style: none; font-size: 13px; }
