@@ -16,7 +16,9 @@ cached. When the newer build and every release between carry a
 `dev.kleinsorge.changelog` label (written by `scripts/release-image`), What
 changed lists each release instead, from the registry's tags: version, date, the
 `dev.kleinsorge.<app>.note` headline, grouped entries, and the files changed in
-`sourcePath` with a link to the diff. Images without the label keep the commit
+`sourcePath` with a link to the diff. A label without its `## <version>`
+heading, as on the demo shop's 1.0.0, 1.1.0 and 1.2.0 images, is read as the
+tagged version's release, with no date. Images without the label keep the commit
 list; both read every page of GitHub's compare, so long ranges are complete.
 When GitHub does not answer, the page says so and links to the
 comparison. The deploy pipeline (Kargo) stays behind the page: it supplies the
@@ -197,9 +199,14 @@ the page is public inside the home network.
 
 An app whose repository is private cannot be compared by the portal. Its
 release images carry a `dev.kleinsorge.diffstat` label, `files,additions,deletions`
-for that release against the one before it under the app's folder, and What
-changed shows those totals. Without the label or GitHub's answer it says the
-counts are unavailable and keeps the diff link.
+under the app's folder, and What changed shows those totals. A release with
+neither the label nor GitHub's answer is still listed, and the next release
+that has counts covers it: What changed says `Included in 1.1.1's line counts`
+on it, and `since 1.0.1` on the release whose counts and diff link run from the
+last counted release. So the label counts a release against the previous
+release that carries one, which for the demo shop is the previous `.1` release
+(1.1.1 against 1.0.1), not its own `.0`. When no later release has counts
+either, each says the counts are unavailable and keeps the diff link.
 
 ## Releasing
 

@@ -265,9 +265,16 @@
     return dateFmt.format(new Date(y, m - 1, day));
   }
 
+  function releaseCounts(r) {
+    if (r.totals) {
+      const since = r.countedSince ? ` since ${r.countedSince}` : '';
+      return `${plural(r.filesChanged, 'file')} changed, +${r.additions} \u2212${r.deletions}${since} \u00b7 `;
+    }
+    return r.countedIn ? `Included in ${r.countedIn}'s line counts \u00b7 ` : 'Line counts unavailable \u00b7 ';
+  }
+
   function releaseBlock(r) {
-    const files = r.diffURL && h('p', { class: 'files' },
-      r.totals ? `${plural(r.filesChanged, 'file')} changed, +${r.additions} \u2212${r.deletions} \u00b7 ` : 'Line counts unavailable \u00b7 ',
+    const files = r.diffURL && h('p', { class: 'files' }, releaseCounts(r),
       h('a', { href: r.diffURL, target: '_blank', rel: 'noopener' }, 'See the diff \u2197'));
     return h('div', { class: 'release' },
       h('h5', {}, r.version, r.date && h('span', { class: 'meta' }, releaseDate(r.date))),
