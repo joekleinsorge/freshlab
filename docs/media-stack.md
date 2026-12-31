@@ -52,6 +52,13 @@ which Git does not manage. To turn an app off, set `replicas` to `0` and mark it
 
 ## Autobrr
 
+Autobrr's gateway policy denies requests from outside the household network.
+Its ingress policy admits the shared gateway on the application port and keeps
+node health probes separate. The application also checks the immediate peer
+against its configured CIDR; gateway and network policies do not replace that
+check. When the gateway's pod addresses fall outside that CIDR, the household
+link returns 403 even if the TCP readiness probe succeeds.
+
 Autobrr runs as UID/GID 65532 with a read-only root filesystem. The pod's
 `fsGroup` gives it read/write access to `/config`, including files left by the
 previous root container. It changes group ownership and permissions, not the
