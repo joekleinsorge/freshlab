@@ -1461,6 +1461,27 @@ and regenerates GRUB.
   (`maxSurge: 0`, `maxUnavailable: 1`), so two of three serve during a
   rollout. After reconciliation: confirm the Deployment reaches 3 updated
   and available pods off metal1 and the `argocd` application reads Healthy.
+- Checked 2026-12-31 17:58-18:02 UTC: Argo CD applied the strategy at
+  17:58:40 and the rollout finished at 17:59:35 with 3 updated and available
+  pods, two serving throughout; `argocd` read Synced and Healthy. All three
+  new pods landed on metal3. The Deployment creates each replacement in the
+  same second its old pod starts stopping, and the stopping pod keeps its
+  node for about 30 seconds under the old required anti-affinity, so each
+  replacement could go only where no old pod stood; preferred anti-affinity
+  let them share metal3. At 18:02 Redis still had one master with sentinel
+  quorum, and Argo CD answered.
+- 18:10-18:11 UTC: two of the metal3 pods were evicted one at a time,
+  within the disruption budget. Each replacement went to the node with no
+  HAProxy pod, metal0 and then metal2, and was Ready within 12 seconds. At
+  18:11 one HAProxy pod ran on each of metal0, metal2 and metal3, all three
+  Service endpoints were ready, Redis server-2 on metal0 was the one master
+  with two replicas and sentinel quorum, and `argocd` read Healthy.
+- Any later HAProxy rollout or node drain can stack the pods again:
+  inter-pod anti-affinity counts a stopping pod, so a replacement can find
+  every node holding one HAProxy pod and join a running one. After one, check
+  `kubectl -n argocd get pods -l app=redis-ha-haproxy -o wide`. If two or
+  more share a node while another schedulable node has none, evict one
+  stacked pod at a time, waiting for each replacement to be Ready.
 - Remaining risk: metal0 left the cluster from 2026-12-13 to 2026-12-28, and
   its Longhorn copies sit on a mechanical HDD (HW-005). Without it, metal2
   and metal3 have 19.7 GiB of allocatable memory, and losing either leaves
