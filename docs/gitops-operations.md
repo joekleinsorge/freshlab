@@ -13,17 +13,12 @@ only as a recovery measure.
 
 ## Deployment order
 
-The root ApplicationSet uses progressive syncs:
-
-1. Argo CD and Gateway API CRDs.
-2. SOPS-managed Secrets.
-3. Remaining system controllers.
-4. Shared platform services.
-5. User-facing applications.
-
-Each layer must become Healthy before the next one starts. System workloads
-remain trusted to manage cluster-scoped resources; platform and apps are
-restricted by dedicated AppProjects.
+The root ApplicationSet uses the `AllAtOnce` strategy, so it syncs all
+applications it generates without waiting for health-gated layers. Argo CD
+application dependencies and readiness still matter operationally: inspect
+application health and events when a service does not become ready. System
+workloads remain trusted to manage cluster-scoped resources; platform and apps
+are restricted by dedicated AppProjects.
 
 ## Access
 
