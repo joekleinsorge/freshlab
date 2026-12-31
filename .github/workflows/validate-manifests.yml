@@ -107,6 +107,7 @@ jobs:
       - name: Check health configuration regressions
         run: |
           ruby test/health/config_test.rb
+          ruby test/health/autobrr_access_test.rb
           ruby test/health/manifest_test.rb
           ruby test/health/grafana_test.rb
           python3 -m unittest discover -s test/health -p '*_test.py'

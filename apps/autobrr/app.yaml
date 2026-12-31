@@ -103,6 +103,26 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  name: allow-gateway-ingress
+  namespace: autobrr
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: autobrr
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: istio-system
+          podSelector:
+            matchLabels:
+              gateway.networking.k8s.io/gateway-name: freshlab
+      ports: [{protocol: TCP, port: 7474}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
   name: allow-node-health-probes
   namespace: autobrr
 spec:

@@ -6,7 +6,6 @@ protectedNamespaces:
   - arc-runners
 
 networkPolicyNamespaces:
-  - autobrr
   - disney-alerts
   - excalidraw
   - frigate
