@@ -11,3 +11,12 @@ freshlab_reboot_watchdog_sec: 10min
 # a powered-off node can be started with `make wake HOSTS=<node>`.  It cannot
 # reset a hung node; the hardware watchdog above covers that.
 freshlab_wake_on_lan: true
+
+# Weekly trim on a node whose system disk is a hard drive.  On metal0's drive
+# one discard took from 0.2 ms to 160 ms depending on where it landed, not on
+# its size.  Uncapped, a trim kept the drive 99% busy and a test pod took 35 s
+# to start (2.8 s with no trim); capped at 2 a second the pod took 5.6 s.
+freshlab_fstrim_discards_per_second: 2
+# Free extents smaller than this are left untrimmed.  On metal0 they were 78%
+# of the 46,476 free extents but held 3% of the free space.
+freshlab_fstrim_minimum: 1MiB

@@ -27,7 +27,11 @@ metal:
         metal1: {ansible_host: 192.168.1.101, disk: nvme0n1, network_interface: enp2s0, mac_address: 'b0:4f:13:06:82:1d', disable_pcie_aspm: true}
         metal2: {ansible_host: 192.168.1.102, disk: nvme0n1, network_interface: enp2s0, mac_address: 'b0:4f:13:06:08:33', disable_pcie_aspm: true}
         metal3: {ansible_host: 192.168.1.103, disk: nvme0n1, network_interface: enp2s0, mac_address: 'b0:4f:13:06:82:ee', disable_pcie_aspm: true}
-    # Leave the unavailable worker out of provisioning until it is safe to rejoin.
+    workers:
+      hosts:
+        # A SATA hard drive and a different NIC from the voters; read from
+        # lsblk and ip -br link on 2026-12-31.
+        metal0: {ansible_host: 192.168.1.100, disk: sda, network_interface: enp1s0, mac_address: '8c:04:ba:a4:15:86'}
 # Host running the freshlab-ops GitHub runner and host health timer
 # (metal/operations.yml). The worker runner is out of service.
 ops_runners:

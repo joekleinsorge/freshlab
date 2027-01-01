@@ -272,6 +272,68 @@
     - multipathd.socket
   tags: ['storage']
 
+# On 2026-12-28 metal0 booted after missing a weekly run, so fstrim.timer
+# (Persistent=true) trimmed at boot.  Its SATA hard drive then spent 9.9 s of
+# every 10 s on discards for 20 minutes, and containerd timed out creating the
+# sandboxes of 26 of its 30 pods until the run was stopped.  NVMe system disks
+# keep Ubuntu's defaults.
+- name: Keep the weekly filesystem trim from starving a hard drive
+  when: ansible_facts['devices'][disk]['rotational'] == '1'
+  block:
+    - name: Ensure fstrim drop-in directories exist
+      ansible.builtin.file:
+        path: "/etc/systemd/system/{{ item }}.d"
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+      loop:
+        - fstrim.timer
+        - fstrim.service
+
+    - name: Skip a missed weekly trim instead of running it at boot
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/fstrim.timer.d/freshlab.conf
+        content: |
+          # Managed by Freshlab (metal/roles/prerequisites).
+          [Timer]
+          Persistent=false
+        owner: root
+        group: root
+        mode: '0644'
+      register: fstrim_timer_dropin
+
+    # A SATA TRIM is not queued with other commands, so a steady stream of
+    # them makes every other request wait.  mq-deadline sends idle-class
+    # requests only while nothing else is queued or in flight, but one goes
+    # out each time the queue empties, so the drive still spent 99% of its
+    # time on discards; the rate cap bounds that.  It names the root
+    # filesystem's device; /boot and /boot/efi hold few free extents.
+    # ExecStart repeats Ubuntu's command with --minimum added.
+    - name: Run fstrim at idle I/O priority and a capped discard rate
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/fstrim.service.d/freshlab.conf
+        content: |
+          # Managed by Freshlab (metal/roles/prerequisites).
+          [Service]
+          IOSchedulingClass=idle
+          IOWriteIOPSMax=/ {{ freshlab_fstrim_discards_per_second }}
+          ExecStart=
+          ExecStart=/sbin/fstrim --listed-in /etc/fstab:/proc/self/mountinfo --verbose --quiet-unsupported --minimum {{ freshlab_fstrim_minimum }}
+        owner: root
+        group: root
+        mode: '0644'
+      register: fstrim_service_dropin
+
+    - name: Reschedule the weekly trim with the drop-ins
+      ansible.builtin.systemd_service:
+        name: fstrim.timer
+        enabled: true
+        state: "{{ 'restarted' if (fstrim_timer_dropin.changed or fstrim_service_dropin.changed) else 'started' }}"
+        daemon_reload: "{{ fstrim_timer_dropin.changed or fstrim_service_dropin.changed }}"
+      when: not ansible_check_mode
+  tags: ['storage', 'fstrim']
+
 - name: Pre-flight system checks
   block:
     - name: Check system memory
