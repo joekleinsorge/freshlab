@@ -69,9 +69,16 @@ privilegedNamespaces:
 # single GitOps owner prevents the route chart and bootstrap application from
 # continuously competing over the same Namespace metadata.
 externallyManagedNamespaces:
+  - authelia
   - autobrr
+  - dex
+  - disney-alerts
+  - frigate
+  - grafana
   - hermes
+  - immich
   - jellyfin
+  - kindle-weather
   - kube-prometheus-stack
   - paperless
   - plex

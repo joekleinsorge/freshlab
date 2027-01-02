@@ -8,12 +8,26 @@ the rest of the platform and application layers.
 
 `freshlab-secrets` also declares the Namespaces its Secrets go into. It is the
 only app that compares a Namespace's Argo CD tracking id, so it takes over each
-Namespace it declares. Argo CD prunes by that id. When the Istio chart also
-declares one of these Namespaces, list it under `externallyManagedNamespaces`
-in `system/istio-system/values.yaml`; Istio still renders its HTTPRoute. First
-check that the live Namespace's `argocd.argoproj.io/tracking-id` annotation
-names `freshlab-secrets`. While it names `istio-system`, dropping Istio's
-declaration prunes the Namespace and everything in it.
+Namespace it declares. Argo CD prunes by that id. The Istio chart does not
+declare these Namespaces: they are listed under `externallyManagedNamespaces`
+in `system/istio-system/values.yaml`, and Istio still renders their
+HTTPRoutes. `test/health/config_test.rb` fails when both declare a Namespace.
+
+A Namespace that does not exist yet needs one change: declare it in
+`freshlab-secrets/namespaces.yaml` and list it under
+`externallyManagedNamespaces`. Moving a live Namespace from the Istio chart to
+`freshlab-secrets` takes two changes:
+
+1. Declare it in `freshlab-secrets/namespaces.yaml` with the labels the Istio
+   chart gives it, and add it to `namespaces_in_handoff` in
+   `test/health/config_test.rb`.
+2. After that syncs, check that the live Namespace's
+   `argocd.argoproj.io/tracking-id` annotation names `freshlab-secrets` and its
+   UID is unchanged. Then list it under `externallyManagedNamespaces` and
+   remove it from `namespaces_in_handoff`.
+
+While the tracking id names `istio-system`, dropping Istio's declaration prunes
+the Namespace and everything in it.
 
 The local, gitignored `key.txt` is the bootstrap identity. `system/bootstrap.yml`
 copies it to the `argocd/sops-age` Secret before Argo CD starts; do not commit
