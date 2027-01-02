@@ -6,3 +6,14 @@
   become: true
   roles:
     - operations_runner
+
+- name: Remove the host health check from hosts outside ops_runners
+  # metal0 kept the timer it had as an ops runner, with October's policy code,
+  # and failed every five minutes beside metal3's current check.
+  hosts: metal:!ops_runners
+  become: true
+  tasks:
+    - name: Remove the host health timer and its files
+      ansible.builtin.include_role:
+        name: operations_runner
+        tasks_from: remove_host_health
