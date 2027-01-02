@@ -309,6 +309,29 @@ rebuild, make sure metal1's Longhorn node reads `allowScheduling: false`, so
 Longhorn builds a new copy elsewhere instead of reusing the failed one on
 metal1. Delete the failed metal1 copy once the new one is healthy.
 
+Longhorn never cleans up stale copy directories on metal1. While a node has
+`evictionRequested: true`, Longhorn 1.13 stops looking for orphaned replica
+directories on it and deletes their orphan records without deleting the data,
+and cordoned metal1 runs no instance manager that could delete them. A copy
+deleted while metal1 was down therefore stays on its disk until removed by
+hand: 18 directories, 12.2 GiB, from the 2026-12-27 freeze were found on
+2027-01-02.
+To check, compare metal1's directories with the replica records:
+
+```sh
+pod=$(kubectl --context freshlab -n longhorn get pods -l app=longhorn-manager \
+  --field-selector spec.nodeName=metal1 -o name)
+kubectl --context freshlab -n longhorn exec "$pod" -c longhorn-manager -- \
+  ls /var/lib/longhorn/replicas
+kubectl --context freshlab -n longhorn get replicas.longhorn.io \
+  -o custom-columns=NODE:.spec.nodeID,DIR:.spec.dataDirectoryName
+```
+
+Remove a directory, one at a time with `rm -rf` in the same pod, only when no
+replica record names it and its volume has two good copies elsewhere whose
+newest snapshot is newer than the directory's last write and shares its
+snapshot chain.
+
 A VolSync cache needs no rebuild: replace it as in
 [Replace a legacy Restic source cache](operations/backups.md#replace-a-legacy-restic-source-cache).
 A Direct mover for an application scaled to zero stays Pending, because it

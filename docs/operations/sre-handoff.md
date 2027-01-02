@@ -1564,3 +1564,49 @@ and regenerates GRUB.
 - Next routine restart: confirm the folder count stays at six and the original
   Freshlab folder still contains the four dashboards. Do not restart Grafana
   just for this check.
+
+### Longhorn orphaned copies on metal1 and metal2, 2027-01-02 UTC
+
+- Impact: none for users. No live volume lost data, and the total size of
+  live volumes stayed flat throughout.
+- metal2: Longhorn's one-day auto-deletion (`orphanResourceAutoDeletion`)
+  had already removed all 13 of its orphaned copies at 18:35-18:36 UTC on
+  2026-12-28, a day after metal2 rejoined. Longhorn's disk usage on metal2
+  fell by 133.6 GiB to 87.4 GiB. That included the 113.5 GiB copy of the
+  retired Frigate recordings claim (`pvc-1ba6512b`), whose removal was
+  already chosen in [Retire the 110 GiB Frigate recordings
+  claim](#retire-the-110-gib-frigate-recordings-claim). At 01:44 UTC every one
+  of metal2's 47 copy directories belonged to a replica record.
+- metal1: 18 directories, 12.2 GiB, remained with no orphan record. While a
+  node has `evictionRequested: true`, Longhorn 1.13.1 stops looking for
+  orphans on it and deletes their records as not cleanable (`NodeEvicted`)
+  without deleting the data. Cordoned metal1 also runs no instance manager.
+  So auto-deletion never reaches metal1 while ADR 0004 keeps it evicted.
+- Checked before removal, 01:44-01:50 UTC: each directory was a stale copy of
+  a live volume, last written between 05:15 and 13:41 UTC on 2026-12-27, when
+  metal1 froze. Each volume had two good copies on metal2 and metal3; the
+  Hermes restic cache is detached with two stopped copies. On every volume,
+  metal3's copy had a newest snapshot from 2027-01-01 or 2027-01-02 on the
+  same parent as the metal1 copy's newest snapshot, so the live copies carry
+  on from the state metal1 held. metal3's copies kept running through the
+  freeze. All but Argo CD Redis's data and the restic cache had a successful
+  VolSync backup in the previous six hours.
+- Live, 01:51-01:52 UTC: the 18 directories were removed one at a time,
+  smallest first, through metal1's `longhorn-manager` pod. Before each one the
+  script rechecked that no replica or orphan record named it, that its volume
+  had two good copies elsewhere, that all three voters were Ready and that
+  etcd passed readiness. Each removal took under half a second. The
+  filesystem is mounted without `discard`, so no trim ran. Longhorn's
+  filesystem on metal1 went from 61.3 GiB to 49.1 GiB used.
+- After, 01:52 UTC: no node holds a copy directory without a replica record,
+  and no orphan record exists. The one replica record without a directory is
+  Plex's VolSync cache on metal2, which has never attached while Plex is at
+  zero. 28 attached volumes read healthy and 31 detached volumes are
+  unchanged. All four nodes are Ready and etcd passes readiness.
+- Git: the Longhorn values and the [rebuild
+  guide](../longhorn-rebuild-recovery.md#metal1-holds-no-copies) record that
+  an evicted node keeps its orphaned copies, with the check to run.
+- Remaining risk: a copy deleted while metal1 is down stays on its disk until
+  someone removes it. Nothing requires it now, since metal1 holds no copies.
+- Rollback: none. The removed directories held only data the live copies
+  also hold.

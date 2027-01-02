@@ -115,7 +115,10 @@ longhorn:
     # been orphaned for a day.  On 2026-11-27, 243 GB of stale replica directories
     # (including 101 GB from a deleted volume) pushed metal0 into kubelet
     # DiskPressure; it evicted the instance manager and faulted the volumes on
-    # it (NODE-002).  Orphans on failed or unknown nodes are never auto-deleted.
+    # it (NODE-002).  Orphans on failed or unknown nodes are never auto-deleted,
+    # and neither are those on a node with eviction requested, such as metal1:
+    # Longhorn 1.13 stops looking for orphans there and drops their records but
+    # keeps the data (docs/longhorn-rebuild-recovery.md#metal1-holds-no-copies).
     orphanResourceAutoDeletion: "replica-data;instance"
     orphanResourceAutoDeletionGracePeriod: 86400
     # Restore lost replicas of detached volumes too.  Apps scaled to zero (the
