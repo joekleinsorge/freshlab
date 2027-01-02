@@ -1,0 +1,53 @@
+---
+- name: Check for a host health timer
+  ansible.builtin.stat:
+    path: /etc/systemd/system/freshlab-host-health.timer
+  register: operations_host_health_timer
+
+- name: Stop and disable the host health timer
+  ansible.builtin.systemd_service:
+    name: freshlab-host-health.timer
+    state: stopped
+    enabled: false
+  when: operations_host_health_timer.stat.exists
+
+# Stopped before its files go, so a run already in progress cannot write its
+# metric file back after the removal below.
+- name: Stop a host health run in progress
+  ansible.builtin.systemd_service:
+    name: freshlab-host-health.service
+    state: stopped
+  when: operations_host_health_timer.stat.exists
+
+# systemd keeps listing a deleted unit whose last run failed, and the
+# failed-unit metrics collector would then report it.
+- name: Clear the host health service's failed state
+  ansible.builtin.command: systemctl reset-failed freshlab-host-health.service
+  changed_when: true
+  when: operations_host_health_timer.stat.exists
+
+- name: Find host health metric files
+  ansible.builtin.find:
+    paths: /var/lib/node_exporter/textfile_collector
+    patterns: freshlab-health.prom*
+  register: operations_host_health_metrics
+
+# A metric file left behind keeps exporting its last-run time, which ages
+# past 15 minutes and fires FreshlabHostHealthHeartbeatMissing.
+- name: Remove the host health units, wrapper, policy copy and metrics
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ operations_host_health_paths + operations_host_health_metrics.files | map(attribute='path') | list }}"
+  vars:
+    operations_host_health_paths:
+      - /etc/systemd/system/freshlab-host-health.timer
+      - /etc/systemd/system/freshlab-host-health.service
+      - /usr/local/bin/freshlab-host-health
+      - /opt/freshlab-health
+  register: operations_host_health_removed
+
+- name: Reload systemd after removing the host health units
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: operations_host_health_removed.changed

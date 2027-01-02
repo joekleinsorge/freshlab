@@ -53,7 +53,16 @@ See [the benchmark runbook](../../test/benchmark/README.md) for commands.
 
 `metal/operations.yml` provisions an unprivileged `freshlab-ops` GitHub runner and
 an independent five-minute systemd health timer on each host in the `ops_runners`
-inventory group. Metal3 is the only active runner while metal0 is out of service.
+inventory group, which holds only metal3. Its second play removes the health timer,
+its wrapper, its copy of the policy code and its metric file from every other
+`metal` host, so a host taken out of the group stops reporting old results. To run
+only that removal:
+
+```shell
+ansible-playbook -i metal/inventories/prod.yml -u lab metal/operations.yml \
+  --limit 'metal:!ops_runners'
+```
+
 The smoke check runs outside Kubernetes and does not rely on ARC. GitHub's
 independent watchdog still requires the latest completed main-branch smoke check
 to have succeeded within two hours. A newer failed or cancelled run cannot be
