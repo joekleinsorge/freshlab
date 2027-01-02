@@ -942,6 +942,18 @@ image_ttl_seconds = image_ttl.scan(/(\d+(?:\.\d+)?)(h|ms|m|s)/).sum { |n, unit| 
 check(image_ttl.match?(/\A(?:\d+(?:\.\d+)?(?:h|ms|m|s))+\z/) && image_ttl_seconds >= 24 * 3600,
       "kubelet minimum-image-ttl-duration=#{image_ttl.inspect} must keep unused images at least 24h, so a node " \
       "whose Longhorn data is over the collection line pulls a backup mover image at most once a day")
+# Cilium keeps net.ipv4.conf.all.rp_filter at 0 on every node. The
+# prerequisites role reloads its sysctl file on each run, so a higher value
+# there turns strict reverse-path filtering back on live for pod traffic.
+sysctl_tasks = YAML.load_file("metal/roles/prerequisites/tasks/main.yml")
+                   .select { |task| task.key?("ansible.builtin.sysctl") }
+sysctl_params = sysctl_tasks.flat_map { |task| task.dig("vars", "k8s_sysctl_params") || [] }
+check(!sysctl_params.empty?, "Expected the prerequisites role's Kubernetes sysctl list")
+sysctl_params.select { |param| param["name"] == "net.ipv4.conf.all.rp_filter" }.each do |param|
+  check(param["value"].to_s == "0",
+        "prerequisites sets net.ipv4.conf.all.rp_filter=#{param["value"]}; it must be 0 to match Cilium, " \
+        "or the role's sysctl reload turns reverse-path filtering on for pod traffic")
+end
 
 longhorn_default_settings = YAML.safe_load(
   render("system/longhorn").find { |d| d["kind"] == "ConfigMap" && d.dig("metadata", "name") == "longhorn-default-setting" }

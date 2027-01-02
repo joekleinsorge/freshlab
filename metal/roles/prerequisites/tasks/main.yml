@@ -508,7 +508,11 @@
       - { name: 'net.bridge.bridge-nf-call-ip6tables', value: '1' }
       - { name: 'net.bridge.bridge-nf-call-iptables', value: '1' }
       - { name: 'net.ipv4.ip_nonlocal_bind', value: '1' }
-      - { name: 'net.ipv4.conf.all.rp_filter', value: '1' }
+      # Cilium turns reverse-path filtering off in 99-zzz-override_cilium.conf
+      # because it can drop pod traffic, and the kernel applies the higher of
+      # the all and per-device values. reload re-applies this whole file live,
+      # so any value above 0 here switches filtering back on for every pod.
+      - { name: 'net.ipv4.conf.all.rp_filter', value: '0' }
       - { name: 'kernel.keys.root_maxkeys', value: '1000000' }
   tags: ['sysctl', 'kubernetes']
 
