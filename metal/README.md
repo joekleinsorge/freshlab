@@ -1,10 +1,8 @@
 # Freshlab metal provisioning
 
-Freshlab nodes run Ubuntu Server 26.04 LTS on amd64. The active inventory has
-three k3s control-plane nodes (`metal1` through `metal3`), preserving the
-odd-sized etcd quorum. The unavailable worker (`metal0`) stays out of active
-provisioning. Worker examples below require restoring its inventory entry after
-it passes the [rejoin checks](../docs/operations/resilience.md#hardware).
+Freshlab nodes run Ubuntu Server 26.04 LTS on amd64. The inventory has three
+k3s control-plane nodes (`metal1` through `metal3`), preserving the odd-sized
+etcd quorum, and one worker, `metal0`, whose system disk is a SATA hard drive.
 
 ## Install Ubuntu
 
@@ -149,6 +147,14 @@ rolling operating-system migration.
 Provisioning installs the k3s, Longhorn, and NFS host dependencies; disables
 swap and UFW; retains AppArmor; enables Ubuntu unattended security updates; and
 leaves reboots to the cluster's coordinated reboot tooling.
+
+On a node whose system disk is a hard drive, such as metal0, the weekly
+`fstrim` runs at idle disk priority, sends at most two discards a second and
+skips free extents under 1 MiB, and a run the node missed while it was down is
+skipped instead of run at boot. A full trim of metal0 then takes about two
+hours instead of keeping its disk busy. Before this, a boot-time trim kept
+metal0's SATA hard drive busy with discards for 20 minutes and its pods could
+not start. NVMe nodes keep Ubuntu's default trim.
 
 The NAS share is configured as a non-blocking systemd automount. A NAS outage
 therefore does not prevent a node from booting.
